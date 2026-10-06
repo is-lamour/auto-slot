@@ -69,14 +69,12 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
   (Docker Desktop must be running; if the container is gone: `docker run -d --name autoslot-test-pg -e POSTGRES_USER=autoslot -e POSTGRES_PASSWORD=autoslot -p 127.0.0.1:15432:5432 postgres:16-alpine`).
   Port 5432 on this machine belongs to an unrelated Odoo PostgreSQL — never use it.
 
-## 6. Next Priorities (Stage 1 of the pilot plan is done; continue with the rest of the admin UI)
-1. Admin management UI (backend API for all of it already exists in `admin_config.py`):
-   - Work Bays CRUD (`/admin/work-bays`, soft-archive only, `409 bay_has_active_bookings` on deactivation).
-   - Services CRUD (`/admin/services`, hide via `is_active=false`).
-   - Schedule (`GET/PUT /admin/schedule`, multiple windows per day for lunch, `POST/DELETE /admin/schedule/exceptions`).
-   - Org settings and theming (`GET/PATCH /admin/organization`: auto_confirm, slot_step, lead time, pending timeout, brand/radius) with a live widget preview.
-   - Needs navigation in `AdminLayout` (currently header only has the org name and "Выйти").
-2. Real-device smoke test (hotspot or tunnel with the user's OK) with a live Telegram bot; look at the admin panel visually with live data.
-3. Then pilot stages from the plan: deployment (Caddy + HTTPS, prod `.env`, webhook mode, backups, monitoring), CI, onboarding of the first STO.
+## 6. Next Priorities (Stage 1 and Stage 2 of the admin UI are done)
+Done in Stage 2 (this session, uncommitted): services, bays, schedule, settings screens + nav; see section 3. Verified only by tests/typecheck/build, not yet seen in a browser with live data.
+1. Visual check of the admin panel with live data (user wants to review it). Login needs a JWT: normally via the Telegram bot `/login` (needs BotFather token + owner binding, user has not confirmed the bot is configured). Fallback offered: seed "Nomad Auto" and mint a JWT for the demo org directly (no Telegram).
+2. Optional admin UI gaps: org settings `auto_confirm`, `slot_step_minutes`, `min_lead_minutes`, `pending_timeout_*` (API exists, no UI); header org name does not refresh after saving settings; mobile layout not checked on a real phone.
+3. Real-device smoke test (hotspot or tunnel with the user's OK) with a live Telegram bot.
+4. Pilot stages from the plan: deployment (Caddy + HTTPS, prod `.env`, webhook mode, backups, monitoring), CI, onboarding of the first STO.
+5. Commit the uncommitted work (Stage 1 + Stage 2 files) when the user asks.
 
 Start of next session: read this file, run `npm test` / `npm run typecheck` in `frontend/` to confirm the baseline (90 tests), then continue with item 1.
