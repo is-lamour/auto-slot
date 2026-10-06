@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Дизайн-токены ─────────────────────────────────────────────────────────
+   Нейтральная база «бетон + асфальт» и один акцент — бренд СТО.
+   Бренд и радиус переопределяются на корневом элементе страницы записи
+   (см. lib/theme.ts), всё остальное остаётся нейтральным. */
+:root {
+  --background: 210 6% 93%;
+  --surface: 0 0% 100%;
+  --foreground: 216 12% 12%;
+  --muted: 210 8% 96%;
+  --muted-foreground: 215 8% 40%;
+  --border: 210 8% 85%;
+  --brand: 45 100% 48%;
+  --brand-foreground: 216 12% 12%;
+  --danger: 0 70% 44%;
+  --success: 152 58% 28%;
+  --radius: 0.75rem;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: 216 14% 8%;
+    --surface: 216 12% 12%;
+    --foreground: 210 8% 93%;
+    --muted: 216 10% 16%;
+    --muted-foreground: 215 8% 64%;
+    --border: 216 10% 21%;
+    --danger: 0 80% 68%;
+    --success: 152 50% 55%;
+    color-scheme: dark;
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-feature-settings: "tnum" 1, "ss01" 1; /* моноширинные цифры: время и цены не «пляшут» */
+  }
+  :focus-visible {
+    outline: 2px solid hsl(var(--foreground));
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Горизонтальная лента дат без видимого скроллбара */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

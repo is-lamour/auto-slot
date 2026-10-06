@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-autoslot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autoslot}
+      POSTGRES_DB: ${POSTGRES_DB:-autoslot}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432" # только localhost; в проде уберите
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-autoslot} -d $${POSTGRES_DB:-autoslot}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # В контейнере БД доступна по имени сервиса, а не localhost
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-autoslot}:${POSTGRES_PASSWORD:-autoslot}@db:5432/${POSTGRES_DB:-autoslot}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:

@@ -1,0 +1,154 @@
+import secrets
+import uuid
+from datetime import date, datetime, time
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+UUID_PK = dict(primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()"))
+
+
+def new_bind_token() -> str:
+    return secrets.token_urlsafe(16)
+
+
+class Organization(Base):
+    """СТО / автосервис."""
+
+    __tablename__ = "organizations"
+    __table_args__ = (
+        CheckConstraint("slot_step_minutes > 0", name="slot_step_positive"),
+        CheckConstraint("min_lead_minutes >= 0", name="min_lead_non_negative"),
+        CheckConstraint("pending_timeout_minutes > 0", name="pending_timeout_positive"),
+        CheckConstraint(
+            "pending_timeout_action IN ('confirm', 'reject')", name="pending_timeout_action_valid"
+        ),
+        CheckConstraint("theme_radius IN ('sharp', 'soft', 'round')", name="theme_radius_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    phone: Mapped[str] = mapped_column(String(20))
+    address: Mapped[str] = mapped_column(String(300))
+    city: Mapped[str] = mapped_column(String(80))
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Almaty", server_default="Asia/Almaty")
+
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    # Одноразовый токен для привязки чата: t.me/<bot>?start=<token>. Ротируется после привязки.
+    telegram_bind_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_bind_token)
+
+    # --- настройки записи ---
+    auto_confirm: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    slot_step_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
+    min_lead_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
+    pending_timeout_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
+    # Что делать с pending, на которую владелец не ответил: 'confirm' | 'reject'
+    pending_timeout_action: Mapped[str] = mapped_column(
+        String(10), default="reject", server_default=text("'reject'")
+    )
+
+    # --- оформление страницы записи (всё необязательно: без темы виджет нейтральный) ---
+    theme_brand: Mapped[str | None] = mapped_column(String(7))  # "#RRGGBB"
+    theme_radius: Mapped[str | None] = mapped_column(String(10))  # sharp | soft | round
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    banner_url: Mapped[str | None] = mapped_column(String(500))
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WorkBay(Base):
+    """Рабочий пост / подъемник / яма."""
+
+    __tablename__ = "work_bays"
+
+    id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    # Порядок автоподбора поста: меньше — раньше
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+
+
+class Service(Base):
+    __tablename__ = "services"
+    __table_args__ = (CheckConstraint("duration_minutes > 0", name="duration_positive"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    price: Mapped[int] = mapped_column(Integer)  # тенге
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+
+
+class ScheduleRule(Base):
+    """Рабочее окно на день недели (0=Пн … 6=Вс).
+
+    На один день может быть несколько окон — так делается обеденный перерыв.
+    Если у дня есть строка с is_day_off=true или нет ни одной строки — день выходной.
+    """
+
+    __tablename__ = "schedule_rules"
+    __table_args__ = (
+        CheckConstraint("day_of_week BETWEEN 0 AND 6", name="day_of_week_range"),
+        CheckConstraint("is_day_off OR end_time > start_time", name="window_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    day_of_week: Mapped[int] = mapped_column(Integer)
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    is_day_off: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
+
+class ScheduleException(Base):
+    """Исключение из недельного графика на конкретную дату.
+
+    is_day_off=true — выходной (праздник, санитарный день);
+    is_day_off=false — разовая рабочая смена start_time–end_time: заменяет правила этого дня недели
+    целиком (например, работаем в обычно выходное воскресенье).
+    """
+
+    __tablename__ = "schedule_exceptions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "date"),
+        CheckConstraint(
+            "is_day_off OR (start_time IS NOT NULL AND end_time IS NOT NULL AND end_time > start_time)",
+            name="window_valid",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    date: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str | None] = mapped_column(String(200))
+    is_day_off: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    start_time: Mapped[time | None] = mapped_column(Time)
+    end_time: Mapped[time | None] = mapped_column(Time)

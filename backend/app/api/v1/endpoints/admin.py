@@ -1,0 +1,108 @@
+import datetime as dt
+import uuid
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_admin
+from app.core.database import get_session
+from app.core.errors import InvalidRequest
+from app.models import Booking, BookingStatus, Organization
+from app.schemas.admin import AdminBooking, BayRef, BookingStatusUpdate, QuickBookingCreate, ServiceRef
+from app.services import booking_service
+from app.services.telegram_service import telegram
+
+# Все роуты требуют входа и работают только в скоупе СТО из токена
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(get_current_admin)])
+
+MAX_RANGE_DAYS = 93
+
+
+def _to_admin_booking(booking: Booking, tz: ZoneInfo) -> AdminBooking:
+    return AdminBooking(
+        id=booking.id,
+        status=booking.status,
+        source=booking.source,
+        start_time=booking.start_time.astimezone(tz),
+        end_time=booking.end_time.astimezone(tz),
+        service=ServiceRef.model_validate(booking.service),
+        work_bay=BayRef.model_validate(booking.work_bay),
+        client_name=booking.client_name,
+        client_phone=booking.client_phone,
+        car_brand_model=booking.car_brand_model,
+        car_plate=booking.car_plate,
+        comment=booking.comment,
+        created_at=booking.created_at,
+    )
+
+
+@router.get("/bookings", response_model=list[AdminBooking], summary="Записи за период (календарь)")
+async def list_bookings(
+    from_date: dt.date = Query(description="Начало периода включительно, дата в часовом поясе СТО"),
+    to_date: dt.date = Query(description="Конец периода включительно"),
+    work_bay_id: uuid.UUID | None = Query(default=None),
+    status: list[BookingStatus] | None = Query(default=None, description="Можно повторять; без — все статусы"),
+    org: Organization = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_session),
+) -> list[AdminBooking]:
+    if to_date < from_date:
+        raise InvalidRequest("to_date не может быть раньше from_date")
+    if (to_date - from_date).days >= MAX_RANGE_DAYS:
+        raise InvalidRequest(f"Период не может быть длиннее {MAX_RANGE_DAYS} дней")
+    bookings = await booking_service.list_bookings(
+        session, org, from_date=from_date, to_date=to_date, work_bay_id=work_bay_id, statuses=status
+    )
+    tz = ZoneInfo(org.timezone)
+    return [_to_admin_booking(b, tz) for b in bookings]
+
+
+@router.post(
+    "/bookings/quick",
+    response_model=AdminBooking,
+    status_code=201,
+    summary="Quick Booking: запись, созданная мастером (сразу confirmed)",
+)
+async def quick_booking(
+    payload: QuickBookingCreate,
+    org: Organization = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AdminBooking:
+    # Услуга проверяется в скоупе СТО: чужой service_id → 404
+    service = await booking_service.get_active_service(session, org, payload.service_id)
+    booking = await booking_service.create_manual_booking(
+        session,
+        org,
+        service,
+        day=payload.date,
+        start_at=payload.time,
+        work_bay_id=payload.work_bay_id,
+        client_name=payload.client_name,
+        client_phone=payload.client_phone,
+        car_brand_model=payload.car_brand_model,
+        car_plate=payload.car_plate,
+        comment=payload.comment,
+    )
+    await session.commit()
+    return _to_admin_booking(booking, ZoneInfo(org.timezone))
+
+
+@router.patch(
+    "/bookings/{booking_id}/status",
+    response_model=AdminBooking,
+    summary="Сменить статус записи (confirmed / rejected / cancelled / completed)",
+)
+async def update_booking_status(
+    booking_id: uuid.UUID,
+    payload: BookingStatusUpdate,
+    background: BackgroundTasks,
+    org: Organization = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AdminBooking:
+    booking = await booking_service.transition_booking(
+        session, booking_id, payload.status, organization_id=org.id
+    )
+    await session.commit()
+    # Сообщение в Telegram должно отражать новый статус, иначе кнопки в нём устареют
+    background.add_task(telegram.refresh_booking_message, booking.id)
+    return _to_admin_booking(booking, ZoneInfo(org.timezone))

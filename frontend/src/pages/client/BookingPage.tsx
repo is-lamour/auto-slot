@@ -1,0 +1,406 @@
+import { ArrowLeft, Loader2, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ApiError } from "@/api/client";
+import { createBooking, invalidateSlots } from "@/api/public";
+import { BottomBar } from "@/components/booking/BottomBar";
+import { OrgHeader, OrgHeaderSkeleton } from "@/components/booking/OrgHeader";
+import { Progress, STEPS, type Step } from "@/components/booking/Progress";
+import { StepDetails, type FormErrors, type FormValues } from "@/components/booking/StepDetails";
+import { StepService } from "@/components/booking/StepService";
+import { StepTime } from "@/components/booking/StepTime";
+import { Success } from "@/components/booking/Success";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { formatClock, formatDateRelative, isoToDate, todayInTz } from "@/lib/dates";
+import { formatDuration, formatPrice } from "@/lib/format";
+import { isCompletePhone, toE164 } from "@/lib/phone";
+import { t } from "@/lib/strings";
+import { saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
+import { resolveTheme, themeStyle } from "@/lib/theme";
+import type { BookingCreated, ISODate, ServicePublic } from "@/types";
+import { useOrganization } from "./useOrganization";
+
+const FORM_ID = "booking-form";
+const STORAGE_KEY = "autoslot:client";
+const EMPTY: FormValues = { name: "", phone: "", car: "", plate: "", comment: "" };
+
+/* Данные водителя запоминаем на устройстве: вернувшемуся клиенту не нужно вводить всё заново. */
+const loadSaved = (): FormValues => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? { ...EMPTY, ...JSON.parse(raw), comment: "" } : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+};
+const saveClient = (v: FormValues) => {
+  try {
+    const { comment: _comment, ...rest } = v;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+  } catch {
+    /* приватный режим — не критично */
+  }
+};
+
+function validate(v: FormValues): FormErrors {
+  const errors: FormErrors = {};
+  if (v.name.trim().length < 2) errors.name = t.errors.name;
+  if (!isCompletePhone(v.phone)) errors.phone = t.errors.phone;
+  if (v.car.trim().length < 2) errors.car = t.errors.car;
+  return errors;
+}
+
+const SERVER_FIELD: Record<string, keyof FormErrors> = {
+  client_name: "name",
+  client_phone: "phone",
+  car_brand_model: "car",
+};
+
+/** Плашка «У вас есть запись…» для вернувшегося клиента: записи помнит само устройство, без кабинета. */
+function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
+  const [tickets] = useState<StoredTicket[]>(() => upcomingTickets(slug));
+  const next = tickets[0];
+  if (!next) return null;
+
+  const today = todayInTz(timezone);
+  const when = `${formatDateRelative(isoToDate(next.start_time, timezone), today).toLowerCase()} в ${formatClock(next.start_time, timezone)}`;
+  return (
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3.5 py-3">
+      <p className="text-sm">
+        {t.ticket.banner(when)}
+        {tickets.length > 1 && <span className="text-muted-foreground"> и ещё {tickets.length - 1}</span>}
+      </p>
+      <Link
+        to={ticketPath(slug, next.token)}
+        className="shrink-0 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium transition-colors hover:bg-background"
+      >
+        {t.ticket.open}
+      </Link>
+    </div>
+  );
+}
+
+export default function BookingPage() {
+  const { slug = "" } = useParams();
+  const [search, setSearch] = useSearchParams();
+  const navigate = useNavigate();
+  const { state, reload } = useOrganization(slug);
+
+  const [service, setService] = useState<ServicePublic | null>(null);
+  const [date, setDate] = useState<ISODate | null>(null);
+  const [time, setTime] = useState<string | null>(null);
+  const [form, setForm] = useState<FormValues>(loadSaved);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<BookingCreated | null>(null);
+
+  // Шаг живёт в адресной строке (?s=time): системная кнопка «назад» ведёт на прошлый шаг, а не уходит со страницы
+  const requested = search.get("s");
+  const step: Step | "done" = result
+    ? "done"
+    : requested === "details" && service && date && time
+      ? "details"
+      : requested === "time" && service
+        ? "time"
+        : "service";
+
+  // Меняем только ?s=… — остальные параметры (?brand=, ?radius= для превью темы) должны сохраняться
+  const go = (s: Step, replace = false) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("s", s);
+        return next;
+      },
+      { replace },
+    );
+
+  const prevIdx = useRef(0);
+  const dir = (() => {
+    const idx = step === "done" ? 3 : STEPS.indexOf(step);
+    const d = idx >= prevIdx.current ? 1 : -1;
+    prevIdx.current = idx;
+    return d;
+  })();
+
+  useEffect(() => {
+    window.scrollTo?.({ top: 0 });
+  }, [step]);
+
+  const org = state.status === "ready" ? state.org : null;
+  useEffect(() => {
+    if (org) document.title = `${org.name} — онлайн-запись`;
+  }, [org]);
+
+  const rootStyle = themeStyle(resolveTheme(org?.theme, search));
+
+  // ── действия ──────────────────────────────────────────────────────────────
+  const pickService = (s: ServicePublic) => {
+    if (service?.id !== s.id) {
+      setDate(null);
+      setTime(null);
+    }
+    setService(s);
+    setNotice(null);
+    go("time");
+  };
+
+  const pickDate = (d: ISODate) => {
+    if (d !== date) setTime(null);
+    setDate(d);
+    setNotice(null);
+  };
+
+  const submit = async () => {
+    if (!service || !date || !time || submitting) return;
+    const found = validate(form);
+    setErrors(found);
+    setServerError(null);
+    const firstBad = (["name", "phone", "car"] as const).find((k) => found[k]);
+    if (firstBad) {
+      const el = document.querySelector<HTMLElement>(`[name="${firstBad === "phone" ? "tel-national" : firstBad}"]`);
+      el?.focus();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const booking = await createBooking(slug, {
+        service_id: service.id,
+        date,
+        time,
+        client_name: form.name.trim(),
+        client_phone: toE164(form.phone),
+        car_brand_model: form.car.trim(),
+        car_plate: form.plate || null,
+        comment: form.comment.trim() || null,
+      });
+      saveClient(form);
+      saveTicket(slug, {
+        token: booking.manage_token,
+        start_time: booking.start_time,
+        end_time: booking.end_time,
+        service_name: booking.service_name,
+      });
+      invalidateSlots(slug, service.id, date);
+      setResult(booking);
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.status === 409 && err.code === "slot_unavailable") {
+        invalidateSlots(slug, service.id, date);
+        setTime(null);
+        setNotice(t.slotTaken);
+        go("time", true);
+      } else if (err?.code === "validation") {
+        const mapped: FormErrors = {};
+        for (const [field, msg] of Object.entries(err.fieldErrors)) {
+          const key = SERVER_FIELD[field];
+          if (key) mapped[key] = msg;
+        }
+        setErrors(mapped);
+        setServerError(Object.keys(mapped).length ? null : err.message);
+      } else if (err?.status === 429) {
+        setServerError(t.errors.rate);
+      } else {
+        setServerError(err?.message ?? "Не удалось отправить запись. Повторите попытку");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const reset = () => {
+    setResult(null);
+    setService(null);
+    setDate(null);
+    setTime(null);
+    setNotice(null);
+    setForm((f) => ({ ...f, comment: "" }));
+    go("service", true);
+  };
+
+  // ── рендер ────────────────────────────────────────────────────────────────
+  return (
+    <div style={rootStyle} className="min-h-dvh">
+      <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4">
+        {state.status === "loading" && (
+          <>
+            <OrgHeaderSkeleton />
+            <div className="space-y-2" aria-hidden>
+              <Skeleton className="h-1 w-full" />
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} className="h-[4.5rem]" />
+              ))}
+            </div>
+          </>
+        )}
+
+        {state.status === "error" && (
+          <div className="flex flex-1 flex-col justify-center gap-4 pb-16">
+            {state.error.status === 404 ? (
+              <>
+                <h1 className="text-2xl font-semibold tracking-tight">{t.errors.notFoundTitle}</h1>
+                <p className="text-muted-foreground">{t.errors.notFoundText}</p>
+              </>
+            ) : (
+              <>
+                <Alert>{state.error.message}</Alert>
+                <Button variant="outline" onClick={reload}>
+                  <RotateCw className="size-4" aria-hidden />
+                  {t.retry}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {org && (
+          <>
+            <OrgHeader org={org} />
+            {step !== "done" && <Progress current={step} />}
+
+            <main
+              key={step}
+              style={{ ["--step-from" as string]: `${dir * 14}px` }}
+              className="flex-1 animate-step-in pb-6"
+            >
+              {step !== "service" && step !== "done" && (
+                <button
+                  type="button"
+                  onClick={() => navigate(-1)}
+                  className="-ml-2 mb-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <ArrowLeft className="size-4" aria-hidden />
+                  {t.back}
+                </button>
+              )}
+
+              {step === "service" && (
+                <>
+                  <TicketBanner slug={slug} timezone={org.timezone} />
+                  <h2 className="mb-3 text-lg font-semibold">{t.titles.service}</h2>
+                  <StepService services={org.services} selectedId={service?.id} onSelect={pickService} />
+                </>
+              )}
+
+              {step === "time" && service && (
+                <>
+                  <h2 className="sr-only">{t.titles.time}</h2>
+                  <StepTime
+                    slug={org.slug}
+                    timezone={org.timezone}
+                    service={service}
+                    date={date}
+                    time={time}
+                    notice={notice}
+                    onPickDate={pickDate}
+                    onPickTime={(v) => {
+                      setTime(v);
+                      setNotice(null);
+                    }}
+                  />
+                </>
+              )}
+
+              {step === "details" && service && date && time && (
+                <>
+                  <h2 className="mb-3 text-lg font-semibold">{t.titles.details}</h2>
+                  <div className="space-y-4">
+                    {serverError && <Alert>{serverError}</Alert>}
+                    <StepDetails
+                      id={FORM_ID}
+                      values={form}
+                      errors={errors}
+                      service={service}
+                      date={date}
+                      time={time}
+                      autoConfirm={org.auto_confirm}
+                      onChange={(patch) => {
+                        setForm((f) => ({ ...f, ...patch }));
+                        const cleared = Object.keys(patch).map((k) => (k === "phone" ? "phone" : k)) as (keyof FormErrors)[];
+                        setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !cleared.includes(k as keyof FormErrors))));
+                      }}
+                      onEditTime={() => navigate(-1)}
+                      onSubmit={submit}
+                    />
+                  </div>
+                </>
+              )}
+
+              {step === "done" && result && (
+                <Success
+                  booking={result}
+                  timezone={org.timezone}
+                  linkUrl={ticketUrl(slug, result.manage_token)}
+                  onAgain={reset}
+                />
+              )}
+            </main>
+
+            {step === "service" && service && (
+              <BottomBar
+                summary={
+                  <>
+                    <p className="truncate text-sm font-medium">{service.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatDuration(service.duration_minutes)}, {formatPrice(service.price)}
+                    </p>
+                  </>
+                }
+              >
+                <Button className="min-w-32" onClick={() => go("time")}>
+                  {t.next}
+                </Button>
+              </BottomBar>
+            )}
+
+            {step === "time" && service && (
+              <BottomBar
+                summary={
+                  date && time ? (
+                    <>
+                      <p className="truncate text-sm font-medium first-letter:uppercase">{formatDateRelative(date, todayInTz(org.timezone))}</p>
+                      <p className="text-sm text-muted-foreground">в {time}</p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Выберите дату и время</p>
+                  )
+                }
+              >
+                <Button className="min-w-32" disabled={!date || !time} onClick={() => go("details")}>
+                  {t.next}
+                </Button>
+              </BottomBar>
+            )}
+
+            {step === "details" && service && (
+              <BottomBar
+                summary={
+                  <>
+                    <p className="text-xs text-muted-foreground">К оплате на месте</p>
+                    <p className="text-lg font-semibold leading-tight">{formatPrice(service.price)}</p>
+                  </>
+                }
+              >
+                <Button type="submit" form={FORM_ID} className="min-w-40" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" aria-hidden />
+                      {t.submitting}
+                    </>
+                  ) : (
+                    t.submit
+                  )}
+                </Button>
+              </BottomBar>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,56 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    app_env: Literal["dev", "prod"] = "dev"
+    database_url: str = "postgresql+asyncpg://autoslot:autoslot@localhost:5432/autoslot"
+    cors_origins: list[str] = ["http://localhost:5173"]
+
+    # --- Telegram ---------------------------------------------------------
+    telegram_bot_token: SecretStr | None = None
+    # polling — для локальной разработки, webhook — для прода (нужен публичный HTTPS)
+    telegram_mode: Literal["polling", "webhook"] = "polling"
+    telegram_webhook_base_url: str | None = None  # https://example.kz
+    telegram_webhook_secret: SecretStr | None = None
+    telegram_bot_username: str | None = None  # для deep-link t.me/<username>?start=<token>
+
+    # --- Админка: вход по magic-ссылке из Telegram --------------------------
+    # Подпись JWT. В prod обязателен; в dev без него берётся случайный ключ на процесс.
+    jwt_secret: SecretStr | None = None
+    admin_session_hours: int = 12
+    admin_magic_link_ttl_minutes: int = 10
+    # Откуда открывается фронтенд админки: ссылка в боте = <admin_base_url>/admin/auth?token=...
+    admin_base_url: str = "http://localhost:5173"
+
+    # --- Бизнес-правила ---------------------------------------------------
+    booking_horizon_days: int = 60
+
+    # --- Защита публичных эндпоинтов --------------------------------------
+    rate_limit_enabled: bool = True
+    # Доверять X-Forwarded-For (включать только за Nginx/Caddy)
+    trust_proxy: bool = False
+
+    # --- Фоновые задачи ---------------------------------------------------
+    expiry_worker_enabled: bool = True
+    expiry_interval_seconds: int = 60
+
+    @model_validator(mode="after")
+    def _require_jwt_secret_in_prod(self) -> "Settings":
+        if self.app_env == "prod" and (self.jwt_secret is None or len(self.jwt_secret.get_secret_value()) < 32):
+            raise ValueError("В prod обязателен JWT_SECRET длиной не менее 32 символов")
+        return self
+
+    @property
+    def telegram_enabled(self) -> bool:
+        return self.telegram_bot_token is not None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

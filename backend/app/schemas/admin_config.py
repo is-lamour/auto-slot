@@ -1,0 +1,288 @@
+"""Схемы настройки СТО из админки: посты, услуги, организация, расписание."""
+
+import datetime as dt
+import re
+import uuid
+from typing import Annotated, ClassVar, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
+
+from app.core.phone import normalize_phone
+
+# Время наружу и внутрь — "HH:MM", как в публичном /slots
+HHMM = Annotated[dt.time, PlainSerializer(lambda t: t.strftime("%H:%M"), return_type=str)]
+_HEX_COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
+
+
+def _clean(v: object) -> object:
+    return re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else v
+
+
+def _blank_to_none(v: object) -> object:
+    return (v.strip() or None) if isinstance(v, str) else v
+
+
+class PartialUpdate(BaseModel):
+    """База для PATCH: поле можно не присылать, но нельзя прислать null там, где колонка NOT NULL."""
+
+    model_config = ConfigDict(extra="forbid")
+    non_nullable: ClassVar[tuple[str, ...]] = ()
+
+    @model_validator(mode="after")
+    def _no_explicit_null(self) -> Self:
+        for name in self.non_nullable:
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} не может быть null")
+        return self
+
+
+# ─────────────────────────────── посты ───────────────────────────────
+
+
+class BayOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    is_active: bool
+    sort_order: int
+
+
+class BayCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    sort_order: int | None = Field(default=None, ge=0, le=10_000, description="Не указан — в конец списка")
+
+    _name = field_validator("name", mode="before")(_clean)
+
+
+class BayUpdate(PartialUpdate):
+    non_nullable = ("name", "sort_order", "is_active")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    sort_order: int | None = Field(default=None, ge=0, le=10_000)
+    is_active: bool | None = None
+
+    _name = field_validator("name", mode="before")(_clean)
+
+
+# ─────────────────────────────── услуги ───────────────────────────────
+
+
+class ServiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    description: str | None
+    price: int
+    duration_minutes: int
+    is_active: bool
+
+
+class ServiceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+    price: int = Field(ge=0, le=10_000_000, description="Тенге")
+    duration_minutes: int = Field(ge=5, le=720)
+    is_active: bool = True
+
+    _name = field_validator("name", mode="before")(_clean)
+    _desc = field_validator("description", mode="before")(_blank_to_none)
+
+
+class ServiceUpdate(PartialUpdate):
+    non_nullable = ("name", "price", "duration_minutes", "is_active")
+
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+    price: int | None = Field(default=None, ge=0, le=10_000_000)
+    duration_minutes: int | None = Field(default=None, ge=5, le=720)
+    is_active: bool | None = None
+
+    _name = field_validator("name", mode="before")(_clean)
+    _desc = field_validator("description", mode="before")(_blank_to_none)
+
+
+# ─────────────────────────────── организация ───────────────────────────────
+
+Radius = Literal["sharp", "soft", "round"]
+
+
+def _https_url(v: object) -> object:
+    if isinstance(v, str):
+        v = v.strip()
+        if not v:
+            return None
+        # Только https и без пробелов/кавычек: значение попадёт в <img src> публичной страницы
+        if not re.fullmatch(r"https://[^\s\"'<>]+", v):
+            raise ValueError("Ссылка должна начинаться с https:// и не содержать пробелов")
+    return v
+
+
+def _brand(v: object) -> object:
+    if isinstance(v, str):
+        m = _HEX_COLOR.match(v.strip())
+        if not m:
+            raise ValueError("Цвет в формате #RRGGBB")
+        return "#" + m.group(1).lower()
+    return v
+
+
+class ThemeOut(BaseModel):
+    brand: str | None
+    radius: Radius | None
+    logo_url: str | None
+    banner_url: str | None
+
+
+class ThemeUpdate(BaseModel):
+    """Присланные поля меняются; null сбрасывает значение (виджет возвращается к нейтральному)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand: str | None = None
+    radius: Radius | None = None
+    logo_url: str | None = Field(default=None, max_length=500)
+    banner_url: str | None = Field(default=None, max_length=500)
+
+    _brand_v = field_validator("brand", mode="before")(_brand)
+    _url_v = field_validator("logo_url", "banner_url", mode="before")(_https_url)
+
+
+class OrganizationOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    phone: str
+    address: str
+    city: str
+    timezone: str
+    auto_confirm: bool
+    slot_step_minutes: int
+    min_lead_minutes: int
+    pending_timeout_minutes: int
+    pending_timeout_action: Literal["confirm", "reject"]
+    theme: ThemeOut
+
+
+class OrganizationUpdate(PartialUpdate):
+    """slug и timezone не меняются: slug — публичная ссылка, timezone сдвинул бы весь график."""
+
+    non_nullable = (
+        "name", "phone", "address", "city", "auto_confirm", "slot_step_minutes",
+        "min_lead_minutes", "pending_timeout_minutes", "pending_timeout_action", "theme",
+    )
+
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    phone: str | None = None
+    address: str | None = Field(default=None, min_length=2, max_length=300)
+    city: str | None = Field(default=None, min_length=2, max_length=80)
+    auto_confirm: bool | None = None
+    slot_step_minutes: int | None = Field(default=None, ge=5, le=240)
+    min_lead_minutes: int | None = Field(default=None, ge=0, le=10_080)
+    pending_timeout_minutes: int | None = Field(default=None, ge=1, le=1_440)
+    pending_timeout_action: Literal["confirm", "reject"] | None = None
+    theme: ThemeUpdate | None = None
+
+    _text = field_validator("name", "address", "city", mode="before")(_clean)
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v) if v is not None else v
+
+
+# ─────────────────────────────── расписание ───────────────────────────────
+
+
+class TimeWindow(BaseModel):
+    start: HHMM
+    end: HHMM
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.end <= self.start:
+            raise ValueError("Конец окна должен быть позже начала")
+        return self
+
+
+class DaySchedule(BaseModel):
+    day_of_week: int = Field(ge=0, le=6, description="0=Пн … 6=Вс")
+    is_day_off: bool = False
+    windows: list[TimeWindow] = Field(default_factory=list, max_length=6)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.is_day_off:
+            if self.windows:
+                raise ValueError("У выходного дня не может быть рабочих окон")
+            return self
+        if not self.windows:
+            raise ValueError("Укажите хотя бы одно рабочее окно или отметьте день как выходной")
+        self.windows.sort(key=lambda w: w.start)
+        for prev, cur in zip(self.windows, self.windows[1:]):
+            if cur.start < prev.end:
+                raise ValueError(
+                    f"Окна пересекаются: {prev.start:%H:%M}–{prev.end:%H:%M} и {cur.start:%H:%M}–{cur.end:%H:%M}"
+                )
+        return self
+
+
+class ScheduleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    days: list[DaySchedule]
+
+    @model_validator(mode="after")
+    def _all_seven_days(self) -> Self:
+        if sorted(d.day_of_week for d in self.days) != list(range(7)):
+            raise ValueError("Нужны ровно 7 дней: по одной записи на каждый day_of_week от 0 до 6")
+        self.days.sort(key=lambda d: d.day_of_week)
+        return self
+
+
+class ExceptionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    date: dt.date
+    reason: str | None
+    is_day_off: bool
+    start_time: HHMM | None
+    end_time: HHMM | None
+
+
+class ExceptionCreate(BaseModel):
+    """Выходной (по умолчанию) либо разовая рабочая смена start_time–end_time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: dt.date
+    reason: str | None = Field(default=None, max_length=200)
+    is_day_off: bool = True
+    start_time: HHMM | None = None
+    end_time: HHMM | None = None
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _reason(cls, v: object) -> object:
+        return (_clean(v) or None) if isinstance(v, str) else v
+
+    @model_validator(mode="after")
+    def _shape(self) -> Self:
+        if self.is_day_off:
+            if self.start_time or self.end_time:
+                raise ValueError("У выходного дня не бывает часов работы")
+        elif self.start_time is None or self.end_time is None or self.end_time <= self.start_time:
+            raise ValueError("Для рабочей смены укажите start_time и end_time (конец позже начала)")
+        return self
+
+
+class ScheduleOut(BaseModel):
+    timezone: str
+    days: list[DaySchedule]
+    exceptions: list[ExceptionOut] = Field(description="Только сегодняшние и будущие")

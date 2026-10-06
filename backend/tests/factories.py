@@ -1,0 +1,123 @@
+import datetime as dt
+import itertools
+from dataclasses import dataclass
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import Booking, BookingStatus, Organization, ScheduleRule, Service, WorkBay
+
+ALMATY = ZoneInfo("Asia/Almaty")
+
+
+@dataclass
+class World:
+    org: Organization
+    bays: list[WorkBay]
+    s30: Service  # 30 минут
+    s60: Service  # 60 минут
+
+
+async def make_world(
+    session: AsyncSession,
+    *,
+    slug: str = "test-sto",
+    bays: int = 2,
+    auto_confirm: bool = False,
+    chat_id: int | None = None,
+    open_at: dt.time = dt.time(9),
+    close_at: dt.time = dt.time(18),
+    **org_kwargs,
+) -> World:
+    """СТО с графиком Пн–Сб open–close (Вс выходной), N постами и услугами на 30 и 60 минут."""
+    org = Organization(
+        name="Nomad Auto",
+        slug=slug,
+        phone="+77010000000",
+        address="Алматы, ул. Тестовая, 1",
+        city="Алматы",
+        auto_confirm=auto_confirm,
+        telegram_chat_id=chat_id,
+        **org_kwargs,
+    )
+    session.add(org)
+    await session.flush()
+
+    bay_objs = [
+        WorkBay(organization_id=org.id, name=f"Подъемник {i + 1}", sort_order=i) for i in range(bays)
+    ]
+    s30 = Service(organization_id=org.id, name="Замена масла", price=12000, duration_minutes=30)
+    s60 = Service(organization_id=org.id, name="Переобувка", price=14000, duration_minutes=60)
+    session.add_all([*bay_objs, s30, s60])
+    for dow in range(6):
+        session.add(ScheduleRule(organization_id=org.id, day_of_week=dow, start_time=open_at, end_time=close_at))
+    session.add(
+        ScheduleRule(
+            organization_id=org.id, day_of_week=6, start_time=dt.time(0), end_time=dt.time(0), is_day_off=True
+        )
+    )
+    await session.commit()
+    return World(org=org, bays=bay_objs, s30=s30, s60=s60)
+
+
+def next_weekday(weekday: int, min_days_ahead: int = 2) -> dt.date:
+    """Ближайшая будущая дата с нужным днём недели (0=Пн … 6=Вс)."""
+    d = dt.date.today() + dt.timedelta(days=min_days_ahead)
+    while d.weekday() != weekday:
+        d += dt.timedelta(days=1)
+    return d
+
+
+def local_dt(day: dt.date, hhmm: str) -> dt.datetime:
+    h, m = map(int, hhmm.split(":"))
+    return dt.datetime.combine(day, dt.time(h, m), tzinfo=ALMATY)
+
+
+async def make_booking(
+    session: AsyncSession,
+    world: World,
+    *,
+    bay: int = 0,
+    service: Service | None = None,
+    start: dt.datetime,
+    minutes: int | None = None,
+    status: BookingStatus = BookingStatus.PENDING,
+    commit: bool = True,
+    **kwargs,
+) -> Booking:
+    service = service or world.s30
+    minutes = minutes or service.duration_minutes
+    b = Booking(
+        organization=world.org,
+        work_bay=world.bays[bay],
+        service=service,
+        client_name=kwargs.pop("client_name", "Болат"),
+        client_phone=kwargs.pop("client_phone", "+77011234567"),
+        car_brand_model=kwargs.pop("car_brand_model", "Toyota Camry 70, 2021"),
+        start_time=start,
+        end_time=start + dt.timedelta(minutes=minutes),
+        status=status,
+        **kwargs,
+    )
+    session.add(b)
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
+    return b
+
+
+_phone_seq = itertools.count(1)
+
+
+def booking_payload(world: World, day: dt.date, hhmm: str, *, service: Service | None = None, **over) -> dict:
+    return {
+        "service_id": str((service or world.s30).id),
+        "date": day.isoformat(),
+        "time": hhmm,
+        "client_name": "Болат",
+        # у каждой заявки свой номер: иначе сработает защита от дублей по телефону
+        "client_phone": f"+7 701 {next(_phone_seq):07d}",
+        "car_brand_model": "Toyota Camry 70, 2021",
+        **over,
+    }
