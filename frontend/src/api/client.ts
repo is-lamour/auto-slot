@@ -27,7 +27,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     throw new ApiError(0, "network", "Нет связи с сервером. Проверьте интернет и повторите");
   }
 
-  if (res.ok) return (await res.json()) as T;
+  if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T;
 
   let body: { detail?: unknown; code?: string } = {};
   try {

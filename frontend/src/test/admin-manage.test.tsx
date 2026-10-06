@@ -1,0 +1,441 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setToken } from "@/lib/adminSession";
+import { toDay, toDraft, validateDay } from "@/lib/schedule";
+import AdminLayout from "@/pages/admin/AdminLayout";
+import BaysPage from "@/pages/admin/BaysPage";
+import SchedulePage from "@/pages/admin/SchedulePage";
+import ServicesPage from "@/pages/admin/ServicesPage";
+import SettingsPage from "@/pages/admin/SettingsPage";
+import type { AdminBay, AdminOrganizationFull, AdminSchedule, AdminService, DaySchedule } from "@/types";
+
+const json = (status: number, body?: unknown) =>
+  body === undefined
+    ? new Response(null, { status })
+    : new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+type Handler = (body: any, url: URL) => Response | Promise<Response>;
+
+/** Ключ маршрута: "METHOD /path"; сегменты-идентификаторы в пути заменяются на :id. */
+function mockApi(routes: Record<string, Handler>) {
+  const calls: { method: string; path: string; body?: any }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      const path = url.pathname.replace("/api/v1", "").replace(/^(\/admin\/[a-z/-]+?)\/[^/]+$/, (m, base) =>
+        /^\/admin\/(services|work-bays|schedule\/exceptions)$/.test(base) ? `${base}/:id` : m,
+      );
+      calls.push({ method, path, body });
+      const handler = routes[`${method} ${path}`];
+      return handler ? handler(body, url) : json(404, { detail: `no mock for ${method} ${path}` });
+    }),
+  );
+  return calls;
+}
+
+const ORG = { id: "o1", name: "Nomad Auto", slug: "nomad-auto", timezone: "Asia/Almaty" };
+const FULL: AdminOrganizationFull = {
+  ...ORG,
+  phone: "+77011234567",
+  address: "Абая 1",
+  city: "Алматы",
+  auto_confirm: false,
+  slot_step_minutes: 30,
+  min_lead_minutes: 60,
+  pending_timeout_minutes: 30,
+  pending_timeout_action: "reject",
+  theme: { brand: null, radius: null, logo_url: null, banner_url: null },
+};
+
+const renderAt = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route path="services" element={<ServicesPage />} />
+          <Route path="bays" element={<BaysPage />} />
+          <Route path="schedule" element={<SchedulePage />} />
+          <Route path="settings" element={<SettingsPage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  setToken("jwt");
+});
+
+describe("навигация админки", () => {
+  it("показывает все разделы и подсвечивает текущий", async () => {
+    mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/services": () => json(200, []) });
+    renderAt("/admin/services");
+    const nav = await screen.findByRole("navigation", { name: "Разделы" });
+    for (const name of ["Записи", "Услуги", "Посты", "График", "Настройки"]) {
+      expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
+    }
+    expect(within(nav).getByRole("link", { name: "Услуги" })).toHaveAttribute("aria-current", "page");
+  });
+});
+
+describe("услуги", () => {
+  const S: AdminService[] = [
+    { id: "s1", name: "Замена масла", description: "С фильтром", price: 12000, duration_minutes: 30, is_active: true },
+    { id: "s2", name: "Старая услуга", description: null, price: 500, duration_minutes: 15, is_active: false },
+  ];
+
+  it("разделяет активные и архивные", async () => {
+    mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/services": () => json(200, S) });
+    renderAt("/admin/services");
+    expect(await screen.findByText("Замена масла")).toBeInTheDocument();
+    const archive = screen.getByRole("region", { name: "Архив" });
+    expect(within(archive).getByText("Старая услуга")).toBeInTheDocument();
+    expect(within(archive).getByRole("button", { name: "Вернуть" })).toBeInTheDocument();
+  });
+
+  it("создаёт услугу и валидирует поля до запроса", async () => {
+    const user = userEvent.setup();
+    const created = { id: "s3", name: "Диагностика", description: null, price: 5000, duration_minutes: 45, is_active: true };
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/services": () => json(200, []),
+      "POST /admin/services": () => json(201, created),
+    });
+    renderAt("/admin/services");
+    await user.click(await screen.findByRole("button", { name: /Услуга/ }));
+    const dialog = screen.getByRole("dialog");
+
+    await user.clear(within(dialog).getByLabelText("Длительность, мин"));
+    await user.type(within(dialog).getByLabelText("Длительность, мин"), "3");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    expect(within(dialog).getByText("Название — минимум 2 символа")).toBeInTheDocument();
+    expect(within(dialog).getByText("Длительность от 5 до 720 минут")).toBeInTheDocument();
+    expect(within(dialog).getByText("Цена от 0 до 10 000 000 ₸")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+
+    await user.type(within(dialog).getByLabelText("Название"), "Диагностика");
+    await user.clear(within(dialog).getByLabelText("Длительность, мин"));
+    await user.type(within(dialog).getByLabelText("Длительность, мин"), "45");
+    await user.type(within(dialog).getByLabelText("Цена, ₸"), "5000");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      name: "Диагностика",
+      duration_minutes: 45,
+      price: 5000,
+      description: null,
+    });
+    expect(screen.getByText("Диагностика")).toBeInTheDocument();
+  });
+
+  it("редактирует услугу через PATCH", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/services": () => json(200, S),
+      "PATCH /admin/services/:id": (b) => json(200, { ...S[0], ...b }),
+    });
+    renderAt("/admin/services");
+    await user.click(await screen.findByRole("button", { name: "Изменить: Замена масла" }));
+    const dialog = screen.getByRole("dialog");
+    const price = within(dialog).getByLabelText("Цена, ₸");
+    await user.clear(price);
+    await user.type(price, "15000");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ price: 15000, name: "Замена масла" });
+    expect(screen.getByText(/15\s000/)).toBeInTheDocument();
+  });
+
+  it("архивирует после подтверждения и возвращает из архива", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/services": () => json(200, S),
+      "PATCH /admin/services/:id": (b) => json(200, { ...(b.is_active ? S[1] : S[0]), ...b }),
+    });
+    renderAt("/admin/services");
+    const active = await screen.findByText("Замена масла");
+    await user.click(within(active.closest("li")!).getByRole("button", { name: "В архив" }));
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false); // сначала подтверждение
+    await user.click(within(active.closest("li")!).getByRole("button", { name: "Да" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ is_active: false }));
+    const archive = await screen.findByRole("region", { name: "Архив" });
+    expect(within(archive).getByText("Замена масла")).toBeInTheDocument();
+
+    await user.click(within(archive).getAllByRole("button", { name: "Вернуть" })[0]);
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
+  });
+});
+
+describe("посты", () => {
+  const B: AdminBay[] = [
+    { id: "b2", name: "Пост 2", is_active: true, sort_order: 2 },
+    { id: "b1", name: "Пост 1", is_active: true, sort_order: 1 },
+  ];
+
+  it("сортирует по sort_order и добавляет пост", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/work-bays": () => json(200, B),
+      "POST /admin/work-bays": () => json(201, { id: "b3", name: "Яма", is_active: true, sort_order: 3 }),
+    });
+    renderAt("/admin/bays");
+    await screen.findByText("Пост 1");
+    const names = within(screen.getByRole("main")).getAllByRole("listitem").map((li) => li.querySelector("p")?.textContent);
+    expect(names).toEqual(["Пост 1", "Пост 2"]);
+
+    await user.click(screen.getByRole("button", { name: /^Пост$/ }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    expect(within(dialog).getByText("Введите название поста")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Название"), "Яма");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Яма" });
+    expect(screen.getByText("Яма")).toBeInTheDocument();
+  });
+
+  it("переименовывает пост", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/work-bays": () => json(200, B),
+      "PATCH /admin/work-bays/:id": (b) => json(200, { ...B[1], ...b }),
+    });
+    renderAt("/admin/bays");
+    await user.click(await screen.findByRole("button", { name: "Изменить: Пост 1" }));
+    const input = within(screen.getByRole("dialog")).getByLabelText("Название");
+    await user.clear(input);
+    await user.type(input, "Подъёмник A");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Подъёмник A")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Подъёмник A" });
+  });
+
+  it("архивация с активными записями (409) показывает понятное сообщение", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/work-bays": () => json(200, B),
+      "PATCH /admin/work-bays/:id": () => json(409, { detail: "busy", code: "bay_has_active_bookings" }),
+    });
+    renderAt("/admin/bays");
+    const li = (await screen.findByText("Пост 1")).closest("li")!;
+    await user.click(within(li).getByRole("button", { name: "В архив" }));
+    await user.click(within(li).getByRole("button", { name: "Да" }));
+    expect(await within(li).findByRole("alert")).toHaveTextContent("активные будущие записи");
+    expect(within(li).queryByText("В архиве")).not.toBeInTheDocument();
+  });
+
+  it("перестановка отправляет новые sort_order", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/work-bays": () => json(200, B),
+      "PATCH /admin/work-bays/:id": (b) => json(200, { ...B[0], ...b }),
+    });
+    renderAt("/admin/bays");
+    await user.click(await screen.findByRole("button", { name: "Ниже: Пост 1" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ sort_order: 1 }, { sort_order: 2 }]);
+  });
+});
+
+describe("график: преобразование окон", () => {
+  const day = (windows: DaySchedule["windows"], off = false): DaySchedule => ({ day_of_week: 0, is_day_off: off, windows });
+
+  it("два окна = смена с перерывом и обратно без потерь", () => {
+    const d = day([{ start: "09:00", end: "13:00" }, { start: "14:00", end: "18:00" }]);
+    const draft = toDraft(d);
+    expect(draft).toMatchObject({ start: "09:00", end: "18:00", breaks: [{ start: "13:00", end: "14:00" }] });
+    expect(toDay(draft)).toEqual(d);
+  });
+
+  it("выходной даёт пустой список окон", () => {
+    expect(toDay({ ...toDraft(day([{ start: "09:00", end: "18:00" }])), is_day_off: true }).windows).toEqual([]);
+  });
+
+  it("валидация: перерыв вне смены и пересечение перерывов", () => {
+    const msg = { order: "order", overlap: "overlap", empty: "empty" };
+    const base = toDraft(day([{ start: "09:00", end: "18:00" }]));
+    expect(validateDay({ ...base, breaks: [{ start: "08:00", end: "10:00" }] }, msg)?.breaks?.[0]).toBe("order");
+    expect(validateDay({ ...base, end: "08:00" }, msg)?.hours).toBe("order");
+    expect(
+      validateDay({ ...base, breaks: [{ start: "12:00", end: "14:00" }, { start: "13:00", end: "15:00" }] }, msg)?.breaks?.[1],
+    ).toBe("overlap");
+    expect(validateDay({ ...base, breaks: [{ start: "13:00", end: "14:00" }] }, msg)).toBeNull();
+  });
+});
+
+describe("график работы", () => {
+  const week = (): DaySchedule[] =>
+    Array.from({ length: 7 }, (_, i) =>
+      i === 6
+        ? { day_of_week: i, is_day_off: true, windows: [] }
+        : { day_of_week: i, is_day_off: false, windows: [{ start: "09:00", end: "18:00" }] },
+    );
+  const SCHEDULE: AdminSchedule = {
+    timezone: "Asia/Almaty",
+    days: week(),
+    exceptions: [{ id: "e1", date: "2030-03-21", reason: "Наурыз", is_day_off: true, start_time: null, end_time: null }],
+  };
+
+  it("сохраняет неделю: перерыв превращается в два окна, выходной — в пустой список", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/schedule": () => json(200, SCHEDULE),
+      "PUT /admin/schedule": (b) => json(200, { ...SCHEDULE, days: b.days }),
+    });
+    renderAt("/admin/schedule");
+    await screen.findByText("Понедельник");
+
+    await user.click(screen.getByRole("button", { name: "Добавить перерыв · Понедельник" }));
+    await user.click(screen.getByRole("checkbox", { name: "Выходной: Суббота" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить график" }));
+
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    const put = calls.find((c) => c.method === "PUT")!;
+    expect(put.body.days).toHaveLength(7);
+    expect(put.body.days[0]).toEqual({
+      day_of_week: 0,
+      is_day_off: false,
+      windows: [{ start: "09:00", end: "13:00" }, { start: "14:00", end: "18:00" }],
+    });
+    expect(put.body.days[5]).toEqual({ day_of_week: 5, is_day_off: true, windows: [] });
+  });
+
+  it("не отправляет неверный график", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/schedule": () => json(200, SCHEDULE) });
+    renderAt("/admin/schedule");
+    await screen.findByText("Понедельник");
+    const end = screen.getByLabelText("До · Понедельник");
+    await user.clear(end);
+    await user.type(end, "08:00");
+    await user.click(screen.getByRole("button", { name: "Сохранить график" }));
+    expect(await screen.findAllByText("Конец должен быть позже начала")).not.toHaveLength(0);
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("добавляет и удаляет исключения", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/schedule": () => json(200, SCHEDULE),
+      "POST /admin/schedule/exceptions": (b) =>
+        json(201, { id: "e2", reason: null, start_time: null, end_time: null, ...b }),
+      "DELETE /admin/schedule/exceptions/:id": () => json(204),
+    });
+    renderAt("/admin/schedule");
+    expect(await screen.findByText(/Наурыз/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(screen.getByText("Выберите дату")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Дата"), "2030-05-01");
+    await user.selectOptions(screen.getByLabelText("Тип"), "shift");
+    await user.clear(screen.getByLabelText("С"));
+    await user.type(screen.getByLabelText("С"), "10:00");
+    await user.clear(screen.getByLabelText("До"));
+    await user.type(screen.getByLabelText("До"), "14:00");
+    await user.click(screen.getByRole("button", { name: "Добавить" }));
+
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      date: "2030-05-01",
+      reason: null,
+      is_day_off: false,
+      start_time: "10:00",
+      end_time: "14:00",
+    });
+    expect(await screen.findByText(/Особая смена: 10:00–14:00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Удалить: 2030-03-21" }));
+    await waitFor(() => expect(screen.queryByText(/Наурыз/)).not.toBeInTheDocument());
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/admin/schedule/exceptions/:id")).toBe(true);
+  });
+});
+
+describe("настройки СТО", () => {
+  it("сохраняет профиль и оформление одним PATCH", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    const name = await screen.findByLabelText("Название");
+    await user.clear(name);
+    await user.type(name, "Кочевник Авто");
+    await user.type(screen.getByLabelText("Фирменный цвет"), "#2563EB");
+    await user.click(screen.getByRole("radio", { name: "Круглые" }));
+    await user.type(screen.getByLabelText("Ссылка на логотип"), "https://example.com/logo.png");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      name: "Кочевник Авто",
+      phone: "+77011234567",
+      address: "Абая 1",
+      city: "Алматы",
+      theme: { brand: "#2563eb", radius: "round", logo_url: "https://example.com/logo.png", banner_url: null },
+    });
+  });
+
+  it("превью меняется в реальном времени", async () => {
+    const user = userEvent.setup();
+    mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/organization": () => json(200, FULL) });
+    renderAt("/admin/settings");
+    const name = await screen.findByLabelText("Название");
+    const preview = screen.getByLabelText("Так увидит клиент");
+    expect(preview.style.getPropertyValue("--brand")).toBe("");
+
+    await user.clear(name);
+    await user.type(name, "Новое имя");
+    expect(screen.getByTestId("preview-name")).toHaveTextContent("Новое имя");
+
+    await user.type(screen.getByLabelText("Фирменный цвет"), "#ff0000");
+    expect(preview.style.getPropertyValue("--brand")).toMatch(/^0 100%/);
+    await user.click(screen.getByRole("radio", { name: "Острые" }));
+    expect(preview.style.getPropertyValue("--radius")).toBe("0.25rem");
+  });
+
+  it("блокирует неверные цвет, ссылку и телефон до запроса", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/organization": () => json(200, FULL) });
+    renderAt("/admin/settings");
+    await screen.findByLabelText("Название");
+    await user.type(screen.getByLabelText("Фирменный цвет"), "red");
+    await user.type(screen.getByLabelText("Ссылка на баннер"), "http://insecure.example/b.png");
+    await user.clear(screen.getByLabelText("Телефон"));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    expect(screen.getByText("Цвет в формате #RRGGBB")).toBeInTheDocument();
+    expect(screen.getByText("Ссылка должна начинаться с https://")).toBeInTheDocument();
+    expect(screen.getByText("Введите 10 цифр номера")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("422 с сервера привязывается к полю", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": () => json(422, { detail: [{ loc: ["body", "address"], msg: "Value error, слишком коротко" }] }),
+    });
+    renderAt("/admin/settings");
+    await screen.findByLabelText("Название");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("слишком коротко")).toBeInTheDocument();
+  });
+});

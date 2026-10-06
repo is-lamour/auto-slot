@@ -2,9 +2,11 @@
 
 ## 1. Product Summary
 SaaS online-booking platform for auto services (car repair, oil change, tire fitting) in Kazakhstan.
-- Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`).
+- Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
-- Testing Environment: Docker PG on port 15432 (`autoslot-test-pg`). Total backend tests: 178 (100% pass).
+- Testing Environment:
+  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 191 tests passing.
+  - Frontend: 90 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
 
 ## 2. Implemented Backend Core
 - **Database Concurrency & Integrity:**
@@ -15,6 +17,11 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
   - DB stores UTC (`timestamptz`), slots computed in `organization.timezone` (Asia/Almaty UTC+5).
   - Schedule rules support multiple daily windows (lunch breaks) + `ScheduleException` (day off or one-off shift).
   - Pending reservation timeout auto-handling.
+- **Client protection & tickets (no client account):**
+  - Soft duplicate guard in `booking_service._check_client_limits` (public widget bookings only, scoped to organization): an active (`pending`/`confirmed`) booking of the same `client_phone` overlapping in time -> `409 duplicate_booking`; max 3 active future bookings per phone -> `409 too_many_bookings`. Adjacent slots are allowed; cancelled/rejected don't count. `pg_advisory_xact_lock` per (org, phone) serializes parallel requests. Multiple bays still allow different clients on the same time.
+  - `bookings.manage_token_hash` (migration 0004, SHA-256, unique, nullable). `POST /book` returns `manage_token` once (`BookingCreated`); only the hash is stored. Manual/admin bookings have no token.
+  - `GET /public/{slug}/bookings/{token}` — ticket (no client phone). `POST /public/{slug}/bookings/{token}/cancel` — client self-cancel (only active and not yet started; else `409 invalid_transition`); wrong token or foreign org -> `404`. Cancel updates the Telegram card and sends "Клиент отменил запись" (`telegram.notify_client_cancelled`).
+  - `BookingPublic` now also has `car_brand_model`, `car_plate`.
 - **Telegram Bot & Passwordless Auth:**
   - Owner auth: `/login` in private chat -> single-use magic-link (10 min TTL, SHA-256 in DB, invalidated on issue).
   - `POST /api/v1/admin/auth/verify-magic-link` yields 12-hour JWT (Bearer token).
@@ -33,15 +40,43 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
   - 3-step mobile booking flow + ticket confirmation screen (.ics export).
   - Kazakhstan license plate input component.
   - Dynamic theming via CSS variables (`brand`, `radius`), dark mode support.
-  - Localization support (`strings.ts`, ready for Kazakh/Russian). 39 tests passing.
+  - Localization support (`strings.ts`, ready for Kazakh/Russian). 50 tests passing.
+- **Client tickets:** page `/b/:slug/t/:token` (`pages/client/TicketPage.tsx`) — status, copy link, two-step cancel. `Success` component is shared by "just booked" and the ticket page. Tickets are kept per slug in `localStorage` (`autoslot:tickets:{slug}`, `lib/tickets.ts`); `TicketBanner` on the service step shows "У вас есть запись …" for upcoming ones; closed tickets are pruned when the ticket page loads.
+  - "Позже" date-strip button verified in headless Chrome at 390 and 1280 px: not cropped (trailing spacer works).
+- **Admin Panel (`/admin`, Stage 1 done):**
+  - Files: `api/admin.ts` (Bearer client, 401 → `clearToken()`), `lib/adminSession.ts` (localStorage JWT + subscribe, syncs across tabs), `lib/adminStrings.ts` (`ta` strings), `pages/admin/{AdminLayout,AuthPage,LoginPage,BookingsPage}.tsx`, `components/admin/{BookingCard,DayNav,QuickBookingSheet,StatusBadge}.tsx`, tests in `src/test/admin.test.tsx`.
+  - **Auth (`/admin/auth?token=`, `/admin/login`):** magic-link exchange via `POST /admin/auth/verify-magic-link`. One token = one request (module-level in-flight map, protects against the StrictMode double effect burning the single-use token). `/admin/login` only explains `/login` in the bot (no password). `AdminLayout` checks `GET /admin/auth/me`; no token or 401 → redirect to `/admin/login` (with "session expired" note if there was a token). Network/5xx errors show "Повторить", they do not log out. `useAdminOrg()` gives the org inside the layout.
+  - **Bookings (`/admin`, `/admin/bookings` redirects here):** one day at a time (`?d=YYYY-MM-DD`, default today in org timezone), `DayNav` (arrows, Сегодня, Завтра, date picker). Grouped by active work bays (empty bay = "Свободно"; archived bay shown only if it has bookings), sorted by time. Actions: pending → Подтвердить / Отклонить; confirmed → Завершить / Отменить. Reject/cancel need inline confirmation. `409 invalid_transition` → "Статус уже изменился" + silent reload of the same day (no skeleton flash). Cancelled/rejected hidden behind a toggle. Stale responses are discarded when switching days quickly.
+  - **Quick Booking (`QuickBookingSheet`):** FAB "+ Запись", bottom sheet on mobile. Fields: service (active only), bay (default "any free"), date, time (`<input type=time>`, suggested next half hour — there is NO admin slots endpoint, so conflicts are caught by the backend), name, phone (+7, 10 digits), car, KZ plate, comment. `POST /admin/bookings/quick`; `409 slot_unavailable` stays in the form with a message; 422 field errors map back to fields. Creating on another day jumps to that day.
+- **Admin management (Stage 2 done):** nav strip `AdminNav` in `AdminLayout`; pages `ServicesPage`, `BaysPage` (reorder renumbers sort_order 1..n; 409 -> inline message), `SchedulePage` (`lib/schedule.ts`: day = hours + breaks <-> API windows; exceptions add/delete), `SettingsPage` (profile + theme + live preview). Shared: `Modal`, `ResourceGate`, `ServiceForm`, `lib/useResource.ts`. `request()` handles 204. Tests: `src/test/admin-manage.test.tsx` (19). Not covered in UI: auto_confirm, slot_step, lead time, pending timeout settings (API supports them).
 - **Pending Frontend Tasks:**
-  - Minor CSS bug: desktop date strip crops the "Позже" button on edge.
-  - Admin Panel UI (not implemented yet).
+  - Admin panel not yet seen visually with live data / on a real phone (only tests + typecheck + build).
+  - Not tested on a real phone yet (laptop and phone were on different networks).
 
-## 4. Work Rules for Next Sessions
+## 4. Local Run (this machine, work laptop — no admin rights)
+- Backend + DB: `docker compose up --build -d`. Local `docker-compose.override.yml` (git-ignored) moves DB port to `127.0.0.1:15433` (5432 is the unrelated Odoo). `.env` is copied from `.env.example`; DB password there is `change-me-in-prod`.
+- Seed demo org "Nomad Auto" without `docker exec` (it triggers a permission prompt we can't grant): `cd backend; $env:DATABASE_URL='postgresql+asyncpg://autoslot:change-me-in-prod@127.0.0.1:15433/autoslot'; .\.venv\Scripts\python -m app.scripts.seed`.
+- Node is not installed system-wide: portable v24 in `%LOCALAPPDATA%\node-portable\node-v24.21.0-win-x64` — prepend it to `PATH`. Frontend: `cd frontend; npm run dev -- --host` -> `http://localhost:5173/b/nomad-auto`.
+- Phone testing: must be on the same network as the laptop (e.g. laptop on the phone's hotspot) and Windows Firewall must allow Node on private networks. A public tunnel was deliberately not set up (needs the user's OK).
+- Backend venv is `backend/.venv` (requirements-dev installed). Avoid writing Cyrillic/backslash escapes through shell heredocs in python one-liners — use Write/Edit.
+- Repo: https://github.com/is-lamour/auto-slot (branch `main`).
+
+## 5. Work Rules for Next Sessions
 - Do NOT re-read or rewrite existing backend business logic without explicit request.
 - Keep tests green: always verify with `pytest` against port 15432 after changes.
 - Focus on Frontend: React Admin UI, API integration with JWT Bearer, responsive mobile-first views.
 - Run backend tests (from `backend/`): `TEST_DATABASE_URL=postgresql+asyncpg://autoslot:autoslot@127.0.0.1:15432/autoslot_test python -m pytest -q`
   (Docker Desktop must be running; if the container is gone: `docker run -d --name autoslot-test-pg -e POSTGRES_USER=autoslot -e POSTGRES_PASSWORD=autoslot -p 127.0.0.1:15432:5432 postgres:16-alpine`).
   Port 5432 on this machine belongs to an unrelated Odoo PostgreSQL — never use it.
+
+## 6. Next Priorities (Stage 1 of the pilot plan is done; continue with the rest of the admin UI)
+1. Admin management UI (backend API for all of it already exists in `admin_config.py`):
+   - Work Bays CRUD (`/admin/work-bays`, soft-archive only, `409 bay_has_active_bookings` on deactivation).
+   - Services CRUD (`/admin/services`, hide via `is_active=false`).
+   - Schedule (`GET/PUT /admin/schedule`, multiple windows per day for lunch, `POST/DELETE /admin/schedule/exceptions`).
+   - Org settings and theming (`GET/PATCH /admin/organization`: auto_confirm, slot_step, lead time, pending timeout, brand/radius) with a live widget preview.
+   - Needs navigation in `AdminLayout` (currently header only has the org name and "Выйти").
+2. Real-device smoke test (hotspot or tunnel with the user's OK) with a live Telegram bot; look at the admin panel visually with live data.
+3. Then pilot stages from the plan: deployment (Caddy + HTTPS, prod `.env`, webhook mode, backups, monitoring), CI, onboarding of the first STO.
+
+Start of next session: read this file, run `npm test` / `npm run typecheck` in `frontend/` to confirm the baseline (90 tests), then continue with item 1.

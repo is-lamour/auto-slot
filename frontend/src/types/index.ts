@@ -68,3 +68,149 @@ export interface BookingPublic {
 export interface BookingCreated extends BookingPublic {
   manage_token: string;
 }
+
+/* ── Админка (см. backend/app/schemas/admin.py, admin_config.py) ─────────── */
+
+export interface AccessToken {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+}
+
+export interface AdminOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  timezone: string;
+}
+
+export interface AdminServiceRef {
+  id: string;
+  name: string;
+  price: number;
+  duration_minutes: number;
+}
+
+export interface AdminBayRef {
+  id: string;
+  name: string;
+}
+
+export interface AdminBooking {
+  id: string;
+  status: BookingStatus;
+  source: "client_widget" | "manual_admin";
+  start_time: string; // ISO с оффсетом СТО
+  end_time: string;
+  service: AdminServiceRef;
+  work_bay: AdminBayRef;
+  client_name: string;
+  client_phone: string;
+  car_brand_model: string;
+  car_plate: string | null;
+  comment: string | null;
+  created_at: string;
+}
+
+export interface AdminBay {
+  id: string;
+  name: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface AdminService {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  duration_minutes: number;
+  is_active: boolean;
+}
+
+export interface QuickBookingCreate {
+  service_id: string;
+  date: ISODate;
+  time: string; // "HH:MM" в поясе СТО
+  work_bay_id?: string | null;
+  client_name: string;
+  client_phone: string;
+  car_brand_model: string;
+  car_plate?: string | null;
+  comment?: string | null;
+}
+
+export interface ServiceInput {
+  name: string;
+  description: string | null;
+  price: number;
+  duration_minutes: number;
+  is_active?: boolean;
+}
+
+export interface BayInput {
+  name?: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface TimeWindow {
+  start: string; // "HH:MM"
+  end: string;
+}
+
+export interface DaySchedule {
+  day_of_week: number; // 0=Пн … 6=Вс
+  is_day_off: boolean;
+  windows: TimeWindow[];
+}
+
+export interface ScheduleException {
+  id: string;
+  date: ISODate;
+  reason: string | null;
+  is_day_off: boolean;
+  start_time: string | null;
+  end_time: string | null;
+}
+
+export interface ExceptionInput {
+  date: ISODate;
+  reason?: string | null;
+  is_day_off: boolean;
+  start_time?: string | null;
+  end_time?: string | null;
+}
+
+export interface AdminSchedule {
+  timezone: string;
+  days: DaySchedule[];
+  exceptions: ScheduleException[];
+}
+
+export interface AdminTheme {
+  brand: string | null;
+  radius: "sharp" | "soft" | "round" | null;
+  logo_url: string | null;
+  banner_url: string | null;
+}
+
+export interface AdminOrganizationFull extends AdminOrganization {
+  phone: string;
+  address: string;
+  city: string;
+  auto_confirm: boolean;
+  slot_step_minutes: number;
+  min_lead_minutes: number;
+  pending_timeout_minutes: number;
+  pending_timeout_action: "confirm" | "reject";
+  theme: AdminTheme;
+}
+
+export interface OrganizationPatch {
+  name?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  theme?: Partial<AdminTheme>;
+}

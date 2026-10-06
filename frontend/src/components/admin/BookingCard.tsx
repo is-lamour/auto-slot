@@ -1,0 +1,134 @@
+import { Car, MessageSquare, Phone } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { ta } from "@/lib/adminStrings";
+import { formatClock } from "@/lib/dates";
+import { formatPhoneDisplay, formatPrice } from "@/lib/format";
+import type { AdminBooking, BookingStatus } from "@/types";
+import { formatPlate } from "@/components/booking/KzPlate";
+import { StatusBadge } from "./StatusBadge";
+
+interface Props {
+  booking: AdminBooking;
+  timezone: string;
+  busy: boolean;
+  error?: string;
+  onStatus: (status: BookingStatus) => void;
+}
+
+type Destructive = "cancelled" | "rejected";
+
+export function BookingCard({ booking: b, timezone, busy, error, onStatus }: Props) {
+  // Необратимые действия — с подтверждением в карточке (случайный тап по телефону не должен отменять запись)
+  const [asking, setAsking] = useState<Destructive | null>(null);
+
+  const closed = b.status === "cancelled" || b.status === "rejected" || b.status === "completed";
+  const primary: { status: BookingStatus; label: string } | null =
+    b.status === "pending"
+      ? { status: "confirmed", label: ta.actions.confirm }
+      : b.status === "confirmed"
+        ? { status: "completed", label: ta.actions.complete }
+        : null;
+  const destructive: { status: Destructive; label: string; ask: string } | null =
+    b.status === "pending"
+      ? { status: "rejected", label: ta.actions.reject, ask: ta.actions.rejectAsk }
+      : b.status === "confirmed"
+        ? { status: "cancelled", label: ta.actions.cancel, ask: ta.actions.cancelAsk }
+        : null;
+
+  return (
+    <article
+      aria-label={`${formatClock(b.start_time, timezone)} ${b.client_name}`}
+      className={`rounded-lg border border-border bg-surface p-4 ${closed ? "opacity-70" : ""}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-lg font-semibold leading-tight">
+            {formatClock(b.start_time, timezone)}–{formatClock(b.end_time, timezone)}
+          </p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {b.service.name}, {formatPrice(b.service.price)}
+          </p>
+        </div>
+        <StatusBadge status={b.status} />
+      </div>
+
+      <dl className="mt-3 space-y-1.5 text-[15px]">
+        <div className="flex items-center gap-2">
+          <dt className="sr-only">Клиент</dt>
+          <dd className="font-medium">{b.client_name}</dd>
+          <dd className="text-xs text-muted-foreground">· {b.source === "manual_admin" ? ta.bookings.manual : ta.bookings.fromWidget}</dd>
+        </div>
+        <div>
+          <dt className="sr-only">Телефон</dt>
+          <dd>
+            <a href={`tel:${b.client_phone}`} className="inline-flex items-center gap-2 underline-offset-2 hover:underline">
+              <Phone className="size-4 text-muted-foreground" aria-hidden />
+              {formatPhoneDisplay(b.client_phone)}
+            </a>
+          </dd>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <dt className="sr-only">Автомобиль</dt>
+          <dd className="inline-flex items-center gap-2">
+            <Car className="size-4 text-muted-foreground" aria-hidden />
+            {b.car_brand_model}
+          </dd>
+          {b.car_plate && (
+            <dd className="rounded-sm border border-foreground/60 bg-white px-1.5 py-0.5 text-xs font-semibold tracking-wide text-[#1b1e22]">
+              {formatPlate(b.car_plate)}
+            </dd>
+          )}
+        </div>
+        {b.comment && (
+          <div className="flex items-start gap-2 text-sm text-muted-foreground">
+            <dt className="sr-only">Комментарий</dt>
+            <MessageSquare className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <dd>{b.comment}</dd>
+          </div>
+        )}
+      </dl>
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      {(primary || destructive) && (
+        <div className="mt-4">
+          {asking && destructive ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-sm font-medium">{destructive.ask}</span>
+              <Button size="md" variant="outline" disabled={busy} onClick={() => onStatus(asking)}>
+                {ta.actions.yes}
+              </Button>
+              <Button size="md" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>
+                {ta.actions.no}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              {primary && (
+                <Button size="md" className="flex-1" disabled={busy} onClick={() => onStatus(primary.status)}>
+                  {primary.label}
+                </Button>
+              )}
+              {destructive && (
+                <Button
+                  size="md"
+                  variant="outline"
+                  className={primary ? "" : "flex-1"}
+                  disabled={busy}
+                  onClick={() => setAsking(destructive.status)}
+                >
+                  {destructive.label}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
