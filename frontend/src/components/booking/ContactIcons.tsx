@@ -44,7 +44,7 @@ export function ContactIcons({ org, className }: { org: OrganizationPublic; clas
             data-contact={l.id}
             {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
             className={cn(
-              "relative flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-surface transition-colors hover:bg-muted",
+              "relative flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-surface shadow-card transition duration-200 hover:-translate-y-0.5 hover:bg-muted active:scale-95",
               l.id === "whatsapp" && "border-[#25D366]/50 text-[#128C7E] hover:bg-[#25D366]/10",
             )}
           >

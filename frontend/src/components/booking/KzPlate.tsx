@@ -1,9 +1,12 @@
 import { forwardRef, type InputHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
+import { normalizeForeignPlate, normalizePlate, parsePlate } from "@/lib/plate";
+import { t } from "@/lib/strings";
 
-/** Прогрессивное форматирование: 123ABC02 → «123 ABC 02». */
+/** Прогрессивное форматирование: 123ABC02 → «123 ABC 02». Всё, что не похоже на номер РК
+ *  (иностранный и нестандартный номер), остаётся как есть. */
 export function formatPlate(normalized: string): string {
-  const m = /^(\d{0,3})([A-ZА-Я]{0,3})(\d{0,2})/.exec(normalized);
+  const m = /^(\d{0,3})([A-ZА-Я]{0,3})(\d{0,2})$/.exec(normalized);
   return m ? m.slice(1).filter(Boolean).join(" ") : normalized;
 }
 
@@ -47,12 +50,67 @@ export const PlateInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLI
   );
 });
 
-/** Статичная табличка для экрана подтверждения. */
+/** Статичная табличка для экрана подтверждения; у иностранного номера нет синей полосы KZ. */
 export function PlateBadge({ plate }: { plate: string }) {
+  const kz = parsePlate(plate) !== null;
   return (
     <span className="inline-flex h-7 overflow-hidden rounded-[5px] border-[1.5px] border-[#1b1e22] bg-white align-middle text-[#1b1e22]">
-      <span className="flex w-5 items-center justify-center bg-[#1766c9] text-[8px] font-bold text-white">KZ</span>
+      {kz && <span className="flex w-5 items-center justify-center bg-[#1766c9] text-[8px] font-bold text-white">KZ</span>}
       <span className="px-2 text-sm font-bold uppercase leading-[1.55rem] tracking-[0.1em]">{formatPlate(plate)}</span>
     </span>
+  );
+}
+
+/** Госномер: табличка РК по умолчанию + переключатель на свободный ввод иностранного / нестандартного номера. */
+export function PlateField({
+  id,
+  value,
+  foreign,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  foreign: boolean;
+  onChange: (next: { plate: string; foreign: boolean }) => void;
+}) {
+  const p = t.fields.plate;
+  return (
+    <div className="space-y-2">
+      {foreign ? (
+        <input
+          id={id}
+          name="plate"
+          value={value}
+          placeholder={p.foreignPlaceholder}
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={20}
+          onChange={(e) => onChange({ plate: normalizeForeignPlate(e.target.value), foreign: true })}
+          className={cn(
+            "h-12 w-full rounded-lg border border-border bg-surface px-3.5 text-base font-semibold uppercase tracking-wider shadow-sm shadow-foreground/[0.03]",
+            "placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground/70",
+            "transition focus-visible:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15",
+          )}
+        />
+      ) : (
+        <PlateInput
+          id={id}
+          name="plate"
+          value={formatPlate(value)}
+          onChange={(e) => onChange({ plate: normalizePlate(e.target.value), foreign: false })}
+        />
+      )}
+      <button
+        type="button"
+        aria-pressed={foreign}
+        onClick={() =>
+          onChange({ plate: foreign ? normalizePlate(value) : value, foreign: !foreign })
+        }
+        className="rounded-md py-1 text-sm font-medium text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground"
+      >
+        {foreign ? p.useKz : p.useForeign}
+      </button>
+    </div>
   );
 }

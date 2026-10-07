@@ -51,7 +51,13 @@ export const t = {
     name: { label: "Как к вам обращаться", placeholder: "Болат" },
     phone: { label: "Телефон", placeholder: "701 123 45 67" },
     car: { label: "Автомобиль", placeholder: "Toyota Camry 70, 2021", hint: "Марка, модель, год" },
-    plate: { label: "Госномер", optional: "Необязательно" },
+    plate: {
+      label: "Госномер",
+      optional: "Необязательно",
+      useForeign: "Иностранный / нестандартный номер",
+      useKz: "Номер РК (по маске)",
+      foreignPlaceholder: "Например: 1234 AB 7",
+    },
     comment: { label: "Комментарий мастеру", placeholder: "Например: слышен стук при повороте", add: "Добавить комментарий" },
   },
   errors: {

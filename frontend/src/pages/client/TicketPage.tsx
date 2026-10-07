@@ -79,7 +79,7 @@ export default function TicketPage() {
   const notFound = ticket.status === "error" && ticket.error.status === 404;
 
   return (
-    <div style={rootStyle} className="min-h-dvh">
+    <div style={rootStyle} className="client-ui min-h-dvh">
       <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4">
         {org ? <OrgHeader org={org} /> : <OrgHeaderSkeleton />}
 

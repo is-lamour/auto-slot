@@ -349,6 +349,31 @@ describe("быстрая запись", () => {
     expect(await screen.findByText("Подтверждена")).toBeInTheDocument();
   });
 
+  it("принимает международный телефон и иностранный госномер", async () => {
+    const { calls } = mockApi({
+      ...baseRoutes(),
+      "POST /admin/bookings/quick": () => json(201, booking({ status: "confirmed", source: "manual_admin" })),
+    });
+    const user = userEvent.setup();
+    renderAdmin();
+    const dialog = await openSheet(user);
+
+    await user.selectOptions(within(dialog).getByLabelText("Услуга"), "s1");
+    await user.type(within(dialog).getByLabelText("Имя клиента"), "Бекзат");
+    await user.selectOptions(within(dialog).getByLabelText("Код страны"), "kg");
+    await user.type(within(dialog).getByLabelText("Телефон"), "555123456");
+    await user.type(within(dialog).getByLabelText("Автомобиль"), "Lada Vesta");
+    await user.click(within(dialog).getByRole("button", { name: "Иностранный / нестандартный номер" }));
+    await user.type(within(dialog).getByLabelText("Госномер"), "b 123 abc");
+    await user.click(within(dialog).getByRole("button", { name: /Записать/ }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
+      client_phone: "+996555123456",
+      car_plate: "B 123 ABC",
+    });
+  });
+
   it("при занятом времени (409) остаётся в форме и объясняет почему", async () => {
     mockApi({
       ...baseRoutes(),

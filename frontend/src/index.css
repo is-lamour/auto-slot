@@ -35,6 +35,41 @@
   }
 }
 
+/* ── Клиентская часть (страница записи и талон) ──────────────────────────────
+   Светлый «премиальный» вид: мягкие тени, крупные скругления, воздушная сетка. Включается классом
+   .client-ui на корне страницы; админка остаётся на токенах выше. Тема СТО (--brand, --radius) приходит
+   inline-стилем на тот же элемент и перекрывает значения отсюда. */
+.client-ui {
+  --background: 220 25% 97%;
+  --surface: 0 0% 100%;
+  --foreground: 222 24% 11%;
+  --muted: 220 20% 95%;
+  --muted-foreground: 220 9% 42%;
+  --border: 220 16% 90%;
+  --radius: 1rem;
+  --shadow-card: 0 1px 2px hsl(222 30% 15% / 0.05), 0 10px 28px -14px hsl(222 30% 15% / 0.18);
+  --shadow-lift: 0 2px 4px hsl(222 30% 15% / 0.06), 0 18px 34px -14px hsl(222 30% 15% / 0.28);
+  --shadow-btn: inset 0 1px 0 hsl(0 0% 100% / 0.28), 0 10px 20px -10px hsl(var(--brand) / 0.85);
+  background-color: hsl(var(--background));
+  background-image: radial-gradient(48rem 18rem at 50% -6rem, hsl(var(--brand) / 0.12), transparent 70%);
+  background-repeat: no-repeat;
+  color: hsl(var(--foreground));
+}
+
+@media (prefers-color-scheme: dark) {
+  .client-ui {
+    --background: 222 18% 7%;
+    --surface: 222 16% 11%;
+    --foreground: 210 10% 94%;
+    --muted: 222 14% 15%;
+    --muted-foreground: 218 9% 64%;
+    --border: 222 12% 20%;
+    --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.4), 0 12px 28px -14px hsl(0 0% 0% / 0.7);
+    --shadow-lift: 0 2px 4px hsl(0 0% 0% / 0.45), 0 20px 36px -14px hsl(0 0% 0% / 0.8);
+    --shadow-btn: inset 0 1px 0 hsl(0 0% 100% / 0.18), 0 10px 20px -10px hsl(var(--brand) / 0.55);
+  }
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;

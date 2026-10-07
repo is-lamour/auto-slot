@@ -4,10 +4,14 @@ import { cn } from "@/lib/cn";
 type Variant = "primary" | "outline" | "ghost";
 type Size = "md" | "lg";
 
+/* [.client-ui_&] — оформление только внутри клиентской части (страница записи и талон): тени и «нажатие» */
 const variants: Record<Variant, string> = {
-  primary: "bg-brand text-brand-foreground font-semibold hover:brightness-95 active:brightness-90 disabled:bg-muted disabled:text-muted-foreground disabled:brightness-100",
-  outline: "border border-border bg-surface font-medium hover:bg-muted",
-  ghost: "font-medium hover:bg-muted",
+  primary:
+    "bg-brand text-brand-foreground font-semibold hover:brightness-95 active:brightness-90 disabled:bg-muted disabled:text-muted-foreground disabled:brightness-100 " +
+    "[.client-ui_&]:shadow-btn [.client-ui_&]:hover:-translate-y-px [.client-ui_&]:active:translate-y-0 [.client-ui_&]:active:scale-[0.98] [.client-ui_&]:disabled:translate-y-0 [.client-ui_&]:disabled:shadow-none",
+  outline:
+    "border border-border bg-surface font-medium hover:bg-muted [.client-ui_&]:shadow-card [.client-ui_&]:active:scale-[0.98]",
+  ghost: "font-medium hover:bg-muted [.client-ui_&]:active:scale-[0.98]",
 };
 const sizes: Record<Size, string> = { md: "h-11 px-4 text-[15px]", lg: "h-12 px-5 text-base" };
 
@@ -25,7 +29,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg transition-[background-color,filter] disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center gap-2 rounded-lg transition-[background-color,filter,transform,box-shadow] duration-200 disabled:cursor-not-allowed",
         variants[variant],
         sizes[size],
         className,

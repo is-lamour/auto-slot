@@ -28,13 +28,32 @@ export default {
       fontFamily: {
         sans: ['"Onest Variable"', "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
       },
+      // Тени задаются переменными: вне клиентской части (.client-ui) они равны none и админка не меняется
+      boxShadow: {
+        card: "var(--shadow-card, none)",
+        lift: "var(--shadow-lift, none)",
+        btn: "var(--shadow-btn, none)",
+      },
       keyframes: {
         "step-in": {
           from: { opacity: "0", transform: "translateX(var(--step-from, 12px))" },
           to: { opacity: "1", transform: "translateX(0)" },
         },
+        "fade-up": {
+          from: { opacity: "0", transform: "translateY(8px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
+        pop: {
+          "0%": { transform: "scale(0.6)", opacity: "0" },
+          "60%": { transform: "scale(1.12)", opacity: "1" },
+          "100%": { transform: "scale(1)" },
+        },
       },
-      animation: { "step-in": "step-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1)" },
+      animation: {
+        "step-in": "step-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1)",
+        "fade-up": "fade-up 320ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards",
+        pop: "pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2)",
+      },
     },
   },
   plugins: [],

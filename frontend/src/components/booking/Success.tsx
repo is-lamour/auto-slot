@@ -134,17 +134,23 @@ export function Success({
 
   return (
     <div className="space-y-5">
-      <article className="relative rounded-lg border border-border bg-surface">
-        <div className="flex items-start gap-3 p-5">
-          {icon === "ok" ? (
-            <CheckCircle2 className="mt-0.5 size-7 shrink-0 text-success" aria-hidden />
-          ) : icon === "off" ? (
-            <XCircle className="mt-0.5 size-7 shrink-0 text-danger" aria-hidden />
-          ) : (
-            <Clock3 className="mt-0.5 size-7 shrink-0 text-muted-foreground" aria-hidden />
-          )}
+      <article className="relative animate-fade-up rounded-lg border border-border bg-surface shadow-lift">
+        <div
+          aria-hidden
+          className={cn("h-1.5 rounded-t-lg", icon === "off" ? "bg-danger/70" : icon === "ok" ? "bg-success" : "bg-brand")}
+        />
+        <div className="flex items-start gap-3.5 p-5">
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-11 shrink-0 animate-pop items-center justify-center rounded-full",
+              icon === "ok" ? "bg-success/10 text-success" : icon === "off" ? "bg-danger/10 text-danger" : "bg-brand/20 text-foreground",
+            )}
+          >
+            {icon === "ok" ? <CheckCircle2 className="size-6" /> : icon === "off" ? <XCircle className="size-6" /> : <Clock3 className="size-6" />}
+          </span>
           <div>
-            <h2 className="text-xl font-semibold leading-tight">{title}</h2>
+            <h2 className="text-xl font-semibold leading-tight tracking-tight">{title}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{text}</p>
           </div>
         </div>

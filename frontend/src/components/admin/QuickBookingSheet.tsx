@@ -2,15 +2,15 @@ import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createQuickBooking } from "@/api/admin";
 import { ApiError } from "@/api/client";
-import { formatPlate, PlateInput } from "@/components/booking/KzPlate";
+import { PlateField } from "@/components/booking/KzPlate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import { ta } from "@/lib/adminStrings";
 import { formatClock } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
-import { formatLocalPhone, isCompletePhone, sanitizeLocalPhone, toE164 } from "@/lib/phone";
-import { normalizePlate } from "@/lib/plate";
+import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For, type CountryId } from "@/lib/phone";
 import type { AdminBay, AdminBooking, AdminService, ISODate } from "@/types";
 
 const q = ta.quick;
@@ -52,9 +52,11 @@ export function QuickBookingSheet({ timezone, today, defaultDate, bays, services
   const [date, setDate] = useState<ISODate>(defaultDate < today ? today : defaultDate);
   const [time, setTime] = useState(() => suggestTime(defaultDate < today ? today : defaultDate, today, timezone));
   const [name, setName] = useState("");
+  const [phoneCountry, setPhoneCountry] = useState<CountryId>(DEFAULT_COUNTRY);
   const [phone, setPhone] = useState("");
   const [car, setCar] = useState("");
   const [plate, setPlate] = useState("");
+  const [plateForeign, setPlateForeign] = useState(false);
   const [comment, setComment] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -81,7 +83,7 @@ export function QuickBookingSheet({ timezone, today, defaultDate, bays, services
     if (!date) e.date = q.errors.date;
     if (!/^\d{2}:\d{2}$/.test(time)) e.time = q.errors.time;
     if (name.trim().length < 2) e.name = q.errors.name;
-    if (!isCompletePhone(phone)) e.phone = q.errors.phone;
+    if (!isCompletePhoneFor(phoneCountry, phone)) e.phone = phoneCountry === "kz" ? q.errors.phone : phoneErrorFor(phoneCountry);
     if (car.trim().length < 2) e.car = q.errors.car;
     return e;
   };
@@ -101,7 +103,7 @@ export function QuickBookingSheet({ timezone, today, defaultDate, bays, services
         time,
         work_bay_id: bayId || null,
         client_name: name.trim(),
-        client_phone: toE164(phone),
+        client_phone: toE164For(phoneCountry, phone),
         car_brand_model: car.trim(),
         car_plate: plate || null,
         comment: comment.trim() || null,
@@ -242,23 +244,17 @@ export function QuickBookingSheet({ timezone, today, defaultDate, bays, services
 
           <Field label={q.phone} error={errors.phone}>
             {({ id, describedBy, invalid }) => (
-              <div className="relative">
-                <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-medium">
-                  +7
-                </span>
-                <Input
-                  id={id}
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  placeholder="701 123 45 67"
-                  aria-describedby={describedBy}
-                  invalid={invalid}
-                  className="pl-11"
-                  value={formatLocalPhone(phone)}
-                  onChange={(e) => setPhone(sanitizeLocalPhone(e.target.value, phone))}
-                />
-              </div>
+              <PhoneInput
+                id={id}
+                describedBy={describedBy}
+                invalid={invalid}
+                country={phoneCountry}
+                digits={phone}
+                onChange={({ country, digits }) => {
+                  setPhoneCountry(country);
+                  setPhone(digits);
+                }}
+              />
             )}
           </Field>
 
@@ -277,7 +273,17 @@ export function QuickBookingSheet({ timezone, today, defaultDate, bays, services
           </Field>
 
           <Field label={q.plate} aside={q.optional}>
-            {({ id }) => <PlateInput id={id} value={formatPlate(plate)} onChange={(e) => setPlate(normalizePlate(e.target.value))} />}
+            {({ id }) => (
+              <PlateField
+                id={id}
+                value={plate}
+                foreign={plateForeign}
+                onChange={({ plate: next, foreign }) => {
+                  setPlate(next);
+                  setPlateForeign(foreign);
+                }}
+              />
+            )}
           </Field>
 
           <Field label={q.comment} aside={q.optional}>

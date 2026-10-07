@@ -79,9 +79,9 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
               aria-label={formatDateLong(d) + (empty ? ", свободного времени нет" : "")}
               onClick={() => onPickDate(d)}
               className={cn(
-                "flex w-[3.5rem] shrink-0 snap-start flex-col items-center rounded-md border py-2 transition-colors",
-                isSel ? "border-foreground bg-foreground text-surface" : "border-border bg-surface",
-                !isSel && !empty && "hover:bg-muted",
+                "flex w-[3.6rem] shrink-0 snap-start flex-col items-center rounded-lg border py-2.5 transition duration-200 active:scale-95",
+                isSel ? "border-foreground bg-foreground text-surface shadow-lift" : "border-border bg-surface shadow-card",
+                !isSel && !empty && "hover:-translate-y-0.5 hover:bg-muted",
                 empty && "cursor-not-allowed opacity-40",
               )}
             >
@@ -106,7 +106,7 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
           <button
             type="button"
             onClick={() => setCount((n) => Math.min(n + PAGE, MAX_DAYS))}
-            className="flex w-[3.5rem] shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:bg-muted"
+            className="flex w-[3.6rem] shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-xs text-muted-foreground transition-colors hover:bg-muted"
           >
             <CalendarPlus className="size-5" aria-hidden />
             Позже
@@ -116,7 +116,7 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
         <span aria-hidden className="w-2.5 shrink-0" />
       </div>
 
-      {date && <h2 className="text-lg font-semibold first-letter:uppercase">{formatDateRelative(date, today)}</h2>}
+      {date && <h2 className="text-xl font-semibold tracking-tight first-letter:uppercase">{formatDateRelative(date, today)}</h2>}
 
       {!date && !nothingInWindow && <SlotsSkeleton />}
 
@@ -149,7 +149,7 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
         <div className="space-y-4">
           {groupSlots(selected.slots).map(({ part, slots }) => (
             <section key={part} aria-label={DAY_PART_LABEL[part]}>
-              <h3 className="mb-2 text-sm text-muted-foreground">{DAY_PART_LABEL[part]}</h3>
+              <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">{DAY_PART_LABEL[part]}</h3>
               <div className="grid grid-cols-4 gap-2">
                 {slots.map((s) => (
                   <button
@@ -158,10 +158,10 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
                     aria-pressed={s === time}
                     onClick={() => onPickTime(s)}
                     className={cn(
-                      "h-11 rounded-sm border text-[15px] transition-colors",
+                      "h-11 rounded-lg border text-[15px] tabular-nums transition duration-200 active:scale-95",
                       s === time
-                        ? "border-brand bg-brand font-semibold text-brand-foreground"
-                        : "border-border bg-surface font-medium hover:bg-muted",
+                        ? "animate-pop border-brand bg-brand font-semibold text-brand-foreground shadow-btn"
+                        : "border-border bg-surface font-medium shadow-card hover:-translate-y-0.5 hover:bg-muted",
                     )}
                   >
                     {s}

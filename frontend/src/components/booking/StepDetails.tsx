@@ -1,19 +1,21 @@
 import { MessageSquarePlus, Pencil } from "lucide-react";
 import { useState } from "react";
 import { Field, Input, inputClass } from "@/components/ui/Field";
+import { PhoneInput } from "@/components/ui/PhoneInput";
 import { formatDateShort } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
-import { formatLocalPhone, sanitizeLocalPhone } from "@/lib/phone";
-import { normalizePlate } from "@/lib/plate";
+import type { CountryId } from "@/lib/phone";
 import { t } from "@/lib/strings";
 import type { ISODate, ServicePublic } from "@/types";
-import { formatPlate, PlateInput } from "./KzPlate";
+import { PlateField } from "./KzPlate";
 
 export interface FormValues {
   name: string;
-  phone: string; // 10 цифр без кода страны
+  phoneCountry: CountryId;
+  phone: string; // цифры без кода страны (у «Другой страны» — полный номер с кодом)
   car: string;
   plate: string; // нормализованный
+  plateForeign: boolean; // иностранный / нестандартный номер: свободный ввод вместо маски РК
   comment: string;
 }
 
@@ -46,9 +48,9 @@ export function StepDetails({ id, values, errors, service, date, time, autoConfi
       className="space-y-5"
     >
       {/* Что выбрано — с возможностью быстро поменять время */}
-      <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+      <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-surface p-4 shadow-card">
         <div className="min-w-0">
-          <p className="font-medium leading-snug">{service.name}</p>
+          <p className="font-semibold leading-snug tracking-tight">{service.name}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {formatDateShort(date)}, {time}
           </p>
@@ -84,25 +86,17 @@ export function StepDetails({ id, values, errors, service, date, time, autoConfi
 
       <Field label={t.fields.phone.label} error={errors.phone}>
         {({ id: fid, describedBy, invalid }) => (
-          <div className="relative">
-            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-medium">
-              +7
-            </span>
-            <Input
-              id={fid}
-              name="tel-national"
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              enterKeyHint="next"
-              placeholder={t.fields.phone.placeholder}
-              aria-describedby={describedBy}
-              invalid={invalid}
-              className="pl-11"
-              value={formatLocalPhone(values.phone)}
-              onChange={(e) => onChange({ phone: sanitizeLocalPhone(e.target.value, values.phone) })}
-            />
-          </div>
+          <PhoneInput
+            id={fid}
+            name="tel-national"
+            autoComplete="tel-national"
+            enterKeyHint="next"
+            describedBy={describedBy}
+            invalid={invalid}
+            country={values.phoneCountry}
+            digits={values.phone}
+            onChange={({ country, digits }) => onChange({ phoneCountry: country, phone: digits })}
+          />
         )}
       </Field>
 
@@ -124,11 +118,11 @@ export function StepDetails({ id, values, errors, service, date, time, autoConfi
 
       <Field label={t.fields.plate.label} aside={t.fields.plate.optional}>
         {({ id: fid }) => (
-          <PlateInput
+          <PlateField
             id={fid}
-            name="plate"
-            value={formatPlate(values.plate)}
-            onChange={(e) => onChange({ plate: normalizePlate(e.target.value) })}
+            value={values.plate}
+            foreign={values.plateForeign}
+            onChange={({ plate, foreign }) => onChange({ plate, plateForeign: foreign })}
           />
         )}
       </Field>

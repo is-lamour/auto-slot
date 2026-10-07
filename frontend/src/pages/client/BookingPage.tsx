@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDateRelative, todayInTz } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
-import { isCompletePhone, toE164 } from "@/lib/phone";
+import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For } from "@/lib/phone";
 import { t } from "@/lib/strings";
 import { saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
 import { resolveTheme, themeStyle } from "@/lib/theme";
@@ -25,7 +25,15 @@ import { useOrganization } from "./useOrganization";
 
 const FORM_ID = "booking-form";
 const STORAGE_KEY = "autoslot:client";
-const EMPTY: FormValues = { name: "", phone: "", car: "", plate: "", comment: "" };
+const EMPTY: FormValues = {
+  name: "",
+  phoneCountry: DEFAULT_COUNTRY,
+  phone: "",
+  car: "",
+  plate: "",
+  plateForeign: false,
+  comment: "",
+};
 
 /* Данные водителя запоминаем на устройстве: вернувшемуся клиенту не нужно вводить всё заново. */
 const loadSaved = (): FormValues => {
@@ -48,7 +56,7 @@ const saveClient = (v: FormValues) => {
 function validate(v: FormValues): FormErrors {
   const errors: FormErrors = {};
   if (v.name.trim().length < 2) errors.name = t.errors.name;
-  if (!isCompletePhone(v.phone)) errors.phone = t.errors.phone;
+  if (!isCompletePhoneFor(v.phoneCountry, v.phone)) errors.phone = phoneErrorFor(v.phoneCountry);
   if (v.car.trim().length < 2) errors.car = t.errors.car;
   return errors;
 }
@@ -69,7 +77,7 @@ function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
 
   const rest = tickets.length - 1;
   return (
-    <div className="mb-4 space-y-3 rounded-lg border border-border bg-muted px-3.5 py-3">
+    <div className="mb-5 animate-fade-up space-y-3 rounded-lg border border-brand/40 bg-brand/[0.08] px-4 py-3.5 shadow-card">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm">
           {t.ticket.banner(ticketWhen(next, timezone))}
@@ -188,7 +196,7 @@ export default function BookingPage() {
         date,
         time,
         client_name: form.name.trim(),
-        client_phone: toE164(form.phone),
+        client_phone: toE164For(form.phoneCountry, form.phone),
         car_brand_model: form.car.trim(),
         car_plate: form.plate || null,
         comment: form.comment.trim() || null,
@@ -239,7 +247,7 @@ export default function BookingPage() {
 
   // ── рендер ────────────────────────────────────────────────────────────────
   return (
-    <div style={rootStyle} className="min-h-dvh">
+    <div style={rootStyle} className="client-ui min-h-dvh">
       <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4">
         {state.status === "loading" && (
           <>
@@ -296,7 +304,7 @@ export default function BookingPage() {
               {step === "service" && (
                 <>
                   <TicketBanner slug={slug} timezone={org.timezone} />
-                  <h2 className="mb-3 text-lg font-semibold">{t.titles.service}</h2>
+                  <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t.titles.service}</h2>
                   <StepService services={org.services} selectedId={service?.id} onSelect={pickService} />
                 </>
               )}
@@ -322,7 +330,7 @@ export default function BookingPage() {
 
               {step === "details" && service && date && time && (
                 <>
-                  <h2 className="mb-3 text-lg font-semibold">{t.titles.details}</h2>
+                  <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t.titles.details}</h2>
                   <div className="space-y-4">
                     {serverError && <Alert>{serverError}</Alert>}
                     <StepDetails

@@ -37,7 +37,7 @@ export function Field({ label, aside, hint, error, children }: FieldProps) {
 
 export const inputClass = (invalid?: boolean) =>
   cn(
-    "h-12 w-full rounded-lg border bg-surface px-3.5 text-base placeholder:text-muted-foreground/70",
+    "h-12 w-full rounded-lg border bg-surface px-3.5 text-base placeholder:text-muted-foreground/70 [.client-ui_&]:shadow-card",
     "transition-colors focus-visible:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15",
     invalid ? "border-danger" : "border-border",
   );
