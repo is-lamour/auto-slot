@@ -5,6 +5,21 @@
 	root * /srv
 	encode zstd gzip
 
+	# Access-лог в stdout (ротацию делает Docker, см. logging в docker-compose.prod.yml).
+	# Секреты из адресов вырезаем: токен входа (?token=), токен талона (/t/<токен>, /bookings/<токен>);
+	# Referer не пишем вовсе — в нём тот же адрес страницы талона.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(/t/|/bookings/|[?&]token=)[A-Za-z0-9_-]+" "${1}***"
+				request>headers>Referer delete
+				request>headers>Cookie delete
+			}
+		}
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
@@ -26,6 +41,11 @@
 	# Caddy сам выставляет X-Forwarded-For: бэкенд работает с TRUST_PROXY=true.
 	@backend path /api/* /health
 	handle @backend {
+		# Самый большой легитимный запрос — PATCH темы с логотипом и баннером (2 × 400 КБ в base64 ≈ 1,1 МБ).
+		# Без лимита backend прочитал бы в память тело любого размера ещё до проверки лимитов запросов.
+		request_body {
+			max_size 2MB
+		}
 		reverse_proxy backend:8000
 	}
 

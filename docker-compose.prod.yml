@@ -3,9 +3,17 @@
 #   cp .env.prod.example .env   # заполнить, см. DEPLOY.md
 #   docker compose up -d --build   (COMPOSE_FILE=docker-compose.prod.yml задан в .env)
 
+# Логи контейнеров: без лимита json-file растёт, пока не забьёт диск
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-backend: &backend
   build: ./backend
   image: autoslot-backend:prod
+  logging: *logging
   environment:
     APP_ENV: prod
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-autoslot}:${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-autoslot}
@@ -22,11 +30,14 @@ x-backend: &backend
     EXPIRY_WORKER_ENABLED: "true"
     BOOKING_HORIZON_DAYS: ${BOOKING_HORIZON_DAYS:-60}
     ADMIN_SESSION_HOURS: ${ADMIN_SESSION_HOURS:-12}
+    BOOKING_DAILY_LIMIT_PER_IP: ${BOOKING_DAILY_LIMIT_PER_IP:-15}
+    BOOKING_DAILY_LIMIT_PER_ORG: ${BOOKING_DAILY_LIMIT_PER_ORG:-150}
 
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-autoslot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD}
@@ -52,7 +63,8 @@ services:
   backend:
     <<: *backend
     restart: unless-stopped
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    # --no-access-log: запросы пишет Caddy (с вырезанными токенами); у uvicorn токен талона попадал бы в лог
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
     depends_on:
       db:
         condition: service_healthy
@@ -72,6 +84,7 @@ services:
       dockerfile: frontend/Dockerfile
     image: autoslot-caddy:prod
     restart: unless-stopped
+    logging: *logging
     environment:
       DOMAIN: ${DOMAIN:?задайте DOMAIN}
     ports:
