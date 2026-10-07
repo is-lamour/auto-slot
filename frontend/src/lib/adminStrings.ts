@@ -42,6 +42,24 @@ export const ta = {
     },
     fromWidget: "С сайта",
     manual: "Вручную",
+    tabsLabel: "Режим записей",
+    tabDay: "По дням",
+    tabHistory: "История",
+  },
+  history: {
+    title: "История за 30 дней",
+    filters: { all: "Все", completed: "Завершённые", cancelled: "Отменённые", rejected: "Отклонённые" },
+    filtersLabel: "Фильтр по статусу",
+    visits: (n: number) => {
+      const n10 = n % 10;
+      const n100 = n % 100;
+      const word = n10 === 1 && n100 !== 11 ? "визит" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "визита" : "визитов";
+      return `${n} ${word}`;
+    },
+    summary: (completed: number, cancelled: number, rejected: number) =>
+      `Завершено: ${completed} · Отменено: ${cancelled} · Отклонено: ${rejected}`,
+    empty: "За последние 30 дней нет подходящих записей",
+    emptyHint: "Здесь появятся завершённые, отменённые и отклонённые записи.",
   },
   status: {
     pending: "Ждёт подтверждения",
@@ -165,6 +183,15 @@ export const ta = {
     phone: "Телефон",
     address: "Адрес",
     city: "Город",
+    contacts: "Контакты и соцсети",
+    contactsHint: "Необязательно. Клиенты увидят кнопки в шапке страницы записи.",
+    extraPhone: "Дополнительный телефон",
+    whatsapp: "WhatsApp",
+    whatsappHint: "Номер в международном формате, например +7 701 123 45 67",
+    instagram: "Instagram",
+    instagramHint: "Имя пользователя без @ (можно вставить ссылку)",
+    website: "Сайт",
+    websiteHint: "Например, nomad-auto.kz",
     look: "Оформление",
     brand: "Фирменный цвет",
     brandHint: "Формат #RRGGBB",
@@ -205,6 +232,10 @@ export const ta = {
       phone: "Введите 10 цифр номера",
       address: "Укажите адрес",
       city: "Укажите город",
+      extraPhone: "Введите 10 цифр номера или оставьте поле пустым",
+      whatsapp: "Укажите номер WhatsApp: от 8 до 15 цифр",
+      instagram: "Только буквы, цифры, точка и подчёркивание (до 30 символов)",
+      website: "Укажите корректную ссылку, например https://example.kz",
     },
   },
   quick: {

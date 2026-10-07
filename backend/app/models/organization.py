@@ -50,6 +50,12 @@ class Organization(Base):
     city: Mapped[str] = mapped_column(String(80))
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Almaty", server_default="Asia/Almaty")
 
+    # --- контакты (необязательные; нормализуются в schemas.admin_config) ---
+    extra_phone: Mapped[str | None] = mapped_column(String(20))
+    whatsapp: Mapped[str | None] = mapped_column(String(20))  # только цифры, для https://wa.me/<цифры>
+    instagram: Mapped[str | None] = mapped_column(String(30))  # username без @
+    website: Mapped[str | None] = mapped_column(String(300))  # http(s)-ссылка
+
     telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     # Одноразовый токен для привязки чата: t.me/<bot>?start=<token>. Ротируется после привязки.
     telegram_bind_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_bind_token)

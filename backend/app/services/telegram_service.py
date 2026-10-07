@@ -3,14 +3,14 @@
 import html
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
-from app.bot.callbacks import BookingCb
+from app.bot.callbacks import BookingCb, ScheduleCb
 from app.core import database
 from app.core.phone import format_phone
 from app.models import Booking, BookingStatus
@@ -89,11 +89,7 @@ def booking_keyboard(booking: Booking) -> InlineKeyboardMarkup | None:
     return None
 
 
-def render_today(org_name: str, bookings: list[Booking], tz: ZoneInfo, now: datetime | None = None) -> str:
-    now = now or datetime.now(timezone.utc)
-    header = f"📅 <b>Записи на сегодня — {e(org_name)}</b> ({now.astimezone(tz):%d.%m})"
-    if not bookings:
-        return header + "\n\nНа сегодня записей нет."
+def _booking_rows(bookings: list[Booking], tz: ZoneInfo) -> str:
     rows = []
     for b in bookings:
         s, f = b.start_time.astimezone(tz), b.end_time.astimezone(tz)
@@ -103,7 +99,40 @@ def render_today(org_name: str, bookings: list[Booking], tz: ZoneInfo, now: date
             + (f" ({e(b.car_plate)})" if b.car_plate else "")
             + f"\n    👤 {e(b.client_name)} {e(format_phone(b.client_phone))} · {e(b.work_bay.name)}"
         )
-    return header + "\n\n" + "\n\n".join(rows)
+    return "\n\n".join(rows)
+
+
+def render_today(org_name: str, bookings: list[Booking], tz: ZoneInfo, now: datetime | None = None) -> str:
+    now = now or datetime.now(timezone.utc)
+    header = f"📅 <b>Записи на сегодня — {e(org_name)}</b> ({now.astimezone(tz):%d.%m})"
+    if not bookings:
+        return header + "\n\nНа сегодня записей нет."
+    return header + "\n\n" + _booking_rows(bookings, tz)
+
+
+SCHEDULE_DAYS = ("Сегодня", "Завтра")
+
+
+def schedule_keyboard(selected: int | None = None) -> InlineKeyboardMarkup:
+    """[Сегодня] [Завтра]; выбранный день отмечен точкой."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=("● " if i == selected else "") + label, callback_data=ScheduleCb(offset=i).pack()
+                )
+                for i, label in enumerate(SCHEDULE_DAYS)
+            ]
+        ]
+    )
+
+
+def render_schedule(org_name: str, bookings: list[Booking], tz: ZoneInfo, day: date, offset: int) -> str:
+    """Записи СТО на конкретный день; offset — 0 (сегодня) или 1 (завтра), только для заголовка."""
+    header = f"📅 <b>Расписание — {e(org_name)}</b>\n{SCHEDULE_DAYS[offset]}, {day:%d.%m}"
+    if not bookings:
+        return header + f"\n\nНа {SCHEDULE_DAYS[offset].lower()} записей нет."
+    return header + "\n\n" + _booking_rows(bookings, tz)
 
 
 class TelegramService:

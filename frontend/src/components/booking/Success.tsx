@@ -1,14 +1,14 @@
-import { CalendarPlus, CheckCircle2, Clock3, Copy, Phone, XCircle } from "lucide-react";
+import { CheckCircle2, Clock3, Copy, Phone, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { formatClock, formatDateLong, isoToDate } from "@/lib/dates";
 import { formatPhoneDisplay, formatPrice } from "@/lib/format";
-import { downloadIcs } from "@/lib/ics";
 import { t } from "@/lib/strings";
 import { copyText } from "@/lib/tickets";
 import type { BookingPublic } from "@/types";
 import { AddressLink } from "./AddressLink";
+import { CalendarMenu } from "./CalendarMenu";
 import { PlateBadge } from "./KzPlate";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -189,22 +189,16 @@ export function Success({
           <Phone className="size-4" aria-hidden />
           {t.call}
         </a>
-        <Button
-          variant="outline"
-          onClick={() =>
-            downloadIcs({
-              id: booking.id,
-              title: `${booking.service_name}, ${booking.organization_name}`,
-              startIso: booking.start_time,
-              endIso: booking.end_time,
-              location: booking.organization_address,
-              description: `Телефон СТО: ${booking.organization_phone}`,
-            })
-          }
-        >
-          <CalendarPlus className="size-4" aria-hidden />
-          В календарь
-        </Button>
+        <CalendarMenu
+          event={{
+            id: booking.id,
+            title: `${booking.service_name}, ${booking.organization_name}`,
+            startIso: booking.start_time,
+            endIso: booking.end_time,
+            location: booking.organization_address,
+            description: `Телефон СТО: ${booking.organization_phone}`,
+          }}
+        />
       </div>
       {linkUrl && <CopyLink url={linkUrl} />}
       {onCancel && active && <CancelButton onConfirm={onCancel} />}

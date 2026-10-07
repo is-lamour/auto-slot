@@ -39,8 +39,10 @@ export const verifyMagicLink = (token: string) =>
 
 export const getMe = () => adminRequest<AdminOrganization>("/admin/auth/me");
 
-export const listBookings = (from: ISODate, to: ISODate) =>
-  adminRequest<AdminBooking[]>(`/admin/bookings?from_date=${from}&to_date=${to}`);
+export const listBookings = (from: ISODate, to: ISODate, statuses?: BookingStatus[]) =>
+  adminRequest<AdminBooking[]>(
+    `/admin/bookings?from_date=${from}&to_date=${to}${(statuses ?? []).map((s) => `&status=${s}`).join("")}`,
+  );
 
 export const updateBookingStatus = (id: string, status: BookingStatus) =>
   adminRequest<AdminBooking>(`/admin/bookings/${encodeURIComponent(id)}/status`, {

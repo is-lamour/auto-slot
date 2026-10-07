@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, Chat, Message, User
 from sqlalchemy import select
 
 from app.bot import handlers
-from app.bot.callbacks import BookingCb
+from app.bot.callbacks import BookingCb, ScheduleCb
 from app.core.errors import Forbidden, InvalidTransition
 from app.models import Booking, BookingStatus, Organization
 from app.services import booking_service
@@ -150,10 +150,12 @@ class FakeMessage(Message):
     """Настоящий aiogram Message (проходит isinstance), но без сети."""
 
     answers: list = []
+    answer_kwargs: list = []
     edits: list = []
 
     async def answer(self, text, **kw):
         FakeMessage.answers.append(text)
+        FakeMessage.answer_kwargs.append(kw)
 
     async def edit_text(self, text, **kw):
         FakeMessage.edits.append((text, kw.get("reply_markup")))
@@ -168,7 +170,8 @@ class FakeCallback(CallbackQuery):
 
 @pytest.fixture(autouse=True)
 def _reset_fakes():
-    FakeMessage.answers, FakeMessage.edits, FakeCallback.toasts = [], [], []
+    FakeMessage.answers, FakeMessage.answer_kwargs = [], []
+    FakeMessage.edits, FakeCallback.toasts = [], []
 
 
 def make_msg(chat_id: int) -> FakeMessage:
@@ -252,6 +255,69 @@ async def test_start_binds_chat_and_rotates_token(session):
     assert org.telegram_chat_id == CHAT
 
 
+async def test_start_without_token_for_linked_chat_reports_binding(session):
+    await make_world(session, chat_id=CHAT)
+    await handlers.cmd_start(make_msg(CHAT), CommandObject(prefix="/", command="start", args=""))
+    text = FakeMessage.answers[-1]
+    assert "Бот привязан к СТО" in text and "Nomad Auto" in text and "/schedule, /login" in text
+    assert "не привязан ни к одному" not in text
+    keyboard = FakeMessage.answer_kwargs[-1]["reply_markup"].keyboard
+    assert [b.text for row in keyboard for b in row] == [handlers.BTN_LOGIN, handlers.BTN_SCHEDULE]
+
+
+async def test_start_binding_attaches_keyboard(session):
+    w = await make_world(session, chat_id=None)
+    token = w.org.telegram_bind_token
+    await handlers.cmd_start(make_msg(CHAT), CommandObject(prefix="/", command="start", args=token))
+    assert FakeMessage.answer_kwargs[-1]["reply_markup"] is not None
+
+
+async def test_start_in_group_has_no_keyboard(session):
+    await make_world(session, chat_id=CHAT)
+    group = FakeMessage(
+        message_id=1, date=dt.datetime.now(UTC), chat=Chat(id=CHAT, type="supergroup", title="g")
+    )
+    await handlers.cmd_start(group, CommandObject(prefix="/", command="start", args=None))
+    assert FakeMessage.answer_kwargs[-1]["reply_markup"] is None
+
+
+async def test_keyboard_buttons_are_routed_to_today_and_login():
+    def routed(text: str) -> set[str]:
+        msg = Message(message_id=1, date=dt.datetime.now(UTC), chat=Chat(id=CHAT, type="private"), text=text)
+        return {
+            h.callback.__name__
+            for h in handlers.router.message.handlers
+            for f in h.filters
+            if getattr(f, "magic", None) is not None and f.callback(msg)
+        }
+
+    assert routed(handlers.BTN_TODAY) == {"cmd_today"}  # старая кнопка продолжает работать
+    assert routed(handlers.BTN_SCHEDULE) == {"cmd_schedule"}
+    assert routed(handlers.BTN_LOGIN) == {"cmd_login"}
+    assert routed("📅 Записи на сегодня!") == set()
+
+
+async def test_register_commands_ok_and_failure_is_swallowed(caplog):
+    from app.bot import setup
+
+    class Bot:
+        def __init__(self, fail):
+            self.fail, self.commands = fail, None
+
+        async def set_my_commands(self, commands):
+            if self.fail:
+                raise RuntimeError("network down")
+            self.commands = commands
+
+    ok = Bot(False)
+    await setup.register_commands(ok)
+    assert [c.command for c in ok.commands] == ["login", "schedule"]
+
+    with caplog.at_level("WARNING"):
+        await setup.register_commands(Bot(True))
+    assert "set_my_commands" in caplog.text
+
+
 async def test_start_without_token_and_today_without_link():
     await handlers.cmd_start(make_msg(CHAT), CommandObject(prefix="/", command="start", args=None))
     assert "AutoSlot" in FakeMessage.answers[-1]
@@ -272,6 +338,77 @@ async def test_today_lists_only_todays_active_bookings(session):
     assert "Kia Rio" in text and "BMW X5" in text
     assert "Lada" not in text and "Завтрашняя" not in text
     assert text.index("Kia Rio") < text.index("BMW X5")  # по времени
+
+
+def make_schedule_cb(chat_id: int, offset: int) -> tuple[FakeCallback, ScheduleCb]:
+    cb = FakeCallback(
+        id="1", from_user=User(id=1, is_bot=False, first_name="Owner"), chat_instance="x", message=make_msg(chat_id)
+    )
+    return cb, ScheduleCb(offset=offset)
+
+
+async def test_schedule_command_offers_today_and_tomorrow(session):
+    await make_world(session, chat_id=CHAT)
+    await handlers.cmd_schedule(make_msg(CHAT))
+    buttons = FakeMessage.answer_kwargs[-1]["reply_markup"].inline_keyboard[0]
+    assert [b.text for b in buttons] == ["Сегодня", "Завтра"]
+    assert [ScheduleCb.unpack(b.callback_data).offset for b in buttons] == [0, 1]
+    assert all(len(b.callback_data.encode()) <= 64 for b in buttons)
+
+
+async def test_schedule_command_requires_linked_chat():
+    await handlers.cmd_schedule(make_msg(CHAT))
+    assert "не привязан" in FakeMessage.answers[-1]
+
+
+async def test_schedule_buttons_show_each_day_and_keep_switcher(session):
+    w = await make_world(session, chat_id=CHAT)
+    today = dt.datetime.now(ALMATY).date()
+    tomorrow = today + dt.timedelta(days=1)
+    await make_booking(session, w, bay=0, start=local_dt(today, "09:00"), car_brand_model="Kia Rio")
+    await make_booking(session, w, bay=0, start=local_dt(tomorrow, "10:00"), car_brand_model="Завтрашняя")
+    await make_booking(
+        session, w, bay=1, start=local_dt(tomorrow, "12:00"), status=BookingStatus.CANCELLED, car_brand_model="Отменённая"
+    )
+
+    cb, data = make_schedule_cb(CHAT, 0)
+    await handlers.on_schedule(cb, data)
+    text, markup = FakeMessage.edits[-1]
+    assert "Сегодня" in text and f"{today:%d.%m}" in text
+    assert "Kia Rio" in text and "Завтрашняя" not in text
+    assert [b.text for b in markup.inline_keyboard[0]] == ["● Сегодня", "Завтра"]
+
+    cb, data = make_schedule_cb(CHAT, 1)
+    await handlers.on_schedule(cb, data)
+    text, markup = FakeMessage.edits[-1]
+    assert "Завтра" in text and f"{tomorrow:%d.%m}" in text
+    assert "Завтрашняя" in text and "Kia Rio" not in text
+    assert [b.text for b in markup.inline_keyboard[0]] == ["Сегодня", "● Завтра"]
+
+
+async def test_schedule_empty_day_and_isolation(session):
+    mine = await make_world(session, slug="mine", chat_id=CHAT)
+    other = await make_world(session, slug="other", chat_id=CHAT + 1)
+    tomorrow = dt.datetime.now(ALMATY).date() + dt.timedelta(days=1)
+    await make_booking(session, other, bay=0, start=local_dt(tomorrow, "10:00"), car_brand_model="Чужая")
+
+    cb, data = make_schedule_cb(CHAT, 1)
+    await handlers.on_schedule(cb, data)
+    text, _ = FakeMessage.edits[-1]
+    assert "записей нет" in text and "Чужая" not in text
+    assert mine.org.name in text
+
+
+async def test_schedule_callback_rejects_unlinked_chat_and_bad_offset(session):
+    await make_world(session, chat_id=CHAT)
+
+    cb, data = make_schedule_cb(999, 0)
+    await handlers.on_schedule(cb, data)
+    assert FakeCallback.toasts[-1] == ("Чат не привязан к СТО", True) and FakeMessage.edits == []
+
+    cb, data = make_schedule_cb(CHAT, 5)  # подделанный callback_data
+    await handlers.on_schedule(cb, data)
+    assert FakeMessage.edits == []
 
 
 # ──────────────────── авто-истечение pending ────────────────────

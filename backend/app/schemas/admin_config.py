@@ -5,6 +5,7 @@ import datetime as dt
 import re
 import uuid
 from typing import Annotated, ClassVar, Literal, Self
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
@@ -122,17 +123,74 @@ _MAGIC = {
     "webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP",
 }
 
-# Часовые пояса, доступные в настройках: Казахстан и соседи (UTC+5 / UTC+6)
+# Часовые пояса, доступные в настройках: Казахстан (единый UTC+5) и соседи по СНГ.
+# Список дублируется в frontend/src/lib/timezones.ts
 ALLOWED_TIMEZONES = (
-    "Asia/Almaty",
-    "Asia/Qyzylorda",
-    "Asia/Aqtau",
-    "Asia/Aqtobe",
-    "Asia/Atyrau",
-    "Asia/Oral",
-    "Asia/Tashkent",
-    "Asia/Bishkek",
+    "Asia/Almaty",  # Казахстан — UTC+5 (по умолчанию)
+    "Asia/Tashkent",  # Узбекистан — UTC+5
+    "Asia/Bishkek",  # Кыргызстан — UTC+6
+    "Europe/Moscow",  # Москва, Минск — UTC+3
+    "Asia/Baku",  # Баку, Тбилиси, Ереван — UTC+4
 )
+
+_INSTAGRAM = re.compile(r"[A-Za-z0-9._]{1,30}")
+_URL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+
+def _opt_phone(v: object) -> object:
+    """Доп. телефон: как основной (+7…); пустая строка = очистить."""
+    if not isinstance(v, str):
+        return v
+    return normalize_phone(v) if v.strip() else None
+
+
+def _whatsapp(v: object) -> object:
+    """Любой международный номер (8–15 цифр) -> только цифры для wa.me; пустая строка = очистить."""
+    if not isinstance(v, str):
+        return v
+    if not v.strip():
+        return None
+    digits = re.sub(r"\D", "", v)
+    if len(digits) == 11 and digits[0] == "8":
+        digits = "7" + digits[1:]
+    if not 8 <= len(digits) <= 15:
+        raise ValueError("Укажите номер WhatsApp в международном формате, например +7 701 123 45 67")
+    return digits
+
+
+def _instagram(v: object) -> object:
+    """'@name' | 'instagram.com/name/' -> 'name'; пустая строка = очистить."""
+    if not isinstance(v, str):
+        return v
+    v = v.strip()
+    if not v:
+        return None
+    v = re.sub(r"^(?:https?://)?(?:www\.)?instagram\.com/", "", v, flags=re.IGNORECASE)
+    v = v.split("?")[0].split("#")[0].strip("/").lstrip("@")
+    if not _INSTAGRAM.fullmatch(v):
+        raise ValueError("Укажите имя пользователя Instagram: буквы, цифры, точка и подчёркивание")
+    return v
+
+
+def _website(v: object) -> object:
+    """Только http(s); без схемы добавляем https://; пустая строка = очистить."""
+    if not isinstance(v, str):
+        return v
+    v = v.strip()
+    if not v:
+        return None
+    if not _URL_SCHEME.match(v):
+        v = "https://" + v
+    parsed = urlparse(v)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or "." not in parsed.hostname
+        or re.search(r"[\s\"'<>]", v)
+        or len(v) > 300
+    ):
+        raise ValueError("Укажите корректную ссылку на сайт, например https://example.kz")
+    return v
 
 
 def _image(v: object) -> object:
@@ -197,6 +255,10 @@ class OrganizationOut(BaseModel):
     address: str
     city: str
     timezone: str
+    extra_phone: str | None = None
+    whatsapp: str | None = None
+    instagram: str | None = None
+    website: str | None = None
     auto_confirm: bool
     slot_step_minutes: int
     min_lead_minutes: int
@@ -219,6 +281,11 @@ class OrganizationUpdate(PartialUpdate):
     address: str | None = Field(default=None, min_length=2, max_length=300)
     city: str | None = Field(default=None, min_length=2, max_length=80)
     timezone: str | None = None
+    # Контакты можно очистить: пустая строка или null
+    extra_phone: str | None = None
+    whatsapp: str | None = None
+    instagram: str | None = None
+    website: str | None = None
     auto_confirm: bool | None = None
     slot_step_minutes: int | None = Field(default=None, ge=5, le=240)
     min_lead_minutes: int | None = Field(default=None, ge=0, le=10_080)
@@ -227,6 +294,10 @@ class OrganizationUpdate(PartialUpdate):
     theme: ThemeUpdate | None = None
 
     _text = field_validator("name", "address", "city", mode="before")(_clean)
+    _extra_phone_v = field_validator("extra_phone", mode="before")(_opt_phone)
+    _whatsapp_v = field_validator("whatsapp", mode="before")(_whatsapp)
+    _instagram_v = field_validator("instagram", mode="before")(_instagram)
+    _website_v = field_validator("website", mode="before")(_website)
 
     @field_validator("timezone")
     @classmethod

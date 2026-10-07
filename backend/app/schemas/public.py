@@ -34,6 +34,10 @@ class OrganizationPublic(BaseModel):
     address: str
     city: str
     timezone: str
+    extra_phone: str | None = None
+    whatsapp: str | None = None
+    instagram: str | None = None
+    website: str | None = None
     auto_confirm: bool
     services: list[ServicePublic]
     theme: ThemePublic = Field(default_factory=ThemePublic)

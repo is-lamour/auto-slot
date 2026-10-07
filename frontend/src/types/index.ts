@@ -29,6 +29,10 @@ export interface OrganizationPublic {
   address: string;
   city: string;
   timezone: string;
+  extra_phone?: string | null;
+  whatsapp?: string | null;
+  instagram?: string | null;
+  website?: string | null;
   auto_confirm: boolean;
   services: ServicePublic[];
   theme?: OrgTheme | null;
@@ -201,6 +205,10 @@ export interface AdminOrganizationFull extends AdminOrganization {
   phone: string;
   address: string;
   city: string;
+  extra_phone: string | null;
+  whatsapp: string | null;
+  instagram: string | null;
+  website: string | null;
   auto_confirm: boolean;
   slot_step_minutes: number;
   min_lead_minutes: number;
@@ -215,6 +223,11 @@ export interface OrganizationPatch {
   address?: string;
   city?: string;
   timezone?: string;
+  /** null или пустая строка очищает контакт */
+  extra_phone?: string | null;
+  whatsapp?: string | null;
+  instagram?: string | null;
+  website?: string | null;
   auto_confirm?: boolean;
   pending_timeout_minutes?: number;
   pending_timeout_action?: "confirm" | "reject";

@@ -12,6 +12,12 @@ class BookingCb(CallbackData, prefix="bk"):
     id: uuid.UUID
 
 
+class ScheduleCb(CallbackData, prefix="sch"):
+    """callback_data = 'sch:<offset>': 0 — сегодня, 1 — завтра (по часовому поясу СТО)."""
+
+    offset: int
+
+
 ACTION_TO_STATUS: dict[str, BookingStatus] = {
     "c": BookingStatus.CONFIRMED,
     "r": BookingStatus.REJECTED,

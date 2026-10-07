@@ -1,5 +1,5 @@
 import { CalendarClock, CalendarDays, Settings, Warehouse, Wrench } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { ta } from "@/lib/adminStrings";
 import { cn } from "@/lib/cn";
 
@@ -13,6 +13,8 @@ const ITEMS = [
 
 /** Горизонтальная лента разделов: на телефоне прокручивается, на ноутбуке помещается целиком. */
 export function AdminNav() {
+  // «История» — вкладка внутри раздела «Записи», поэтому пункт «Записи» остаётся подсвеченным
+  const inHistory = useLocation().pathname.startsWith("/admin/history");
   return (
     <nav aria-label={ta.nav.label} className="border-t border-border">
       <ul className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none]">
@@ -24,7 +26,7 @@ export function AdminNav() {
               className={({ isActive }) =>
                 cn(
                   "flex h-10 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors",
-                  isActive ? "bg-brand text-brand-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  isActive || (to === "/admin" && inHistory) ? "bg-brand text-brand-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )
               }
             >

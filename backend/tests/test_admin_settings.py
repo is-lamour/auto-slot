@@ -252,8 +252,17 @@ async def test_organization_get_and_patch_profile_settings_theme(session, client
     [
         {"slug": "hacked"},  # slug менять нельзя
         {"timezone": "UTC"},  # только из списка
-        {"timezone": "Europe/Moscow"},
+        {"timezone": "Asia/Qyzylorda"},  # города РК убраны: весь Казахстан — Asia/Almaty
+        {"timezone": "Europe/Kyiv"},
         {"timezone": None},
+        {"whatsapp": "12345"},
+        {"whatsapp": "+7 (701) abc"},
+        {"instagram": "bad name!"},
+        {"instagram": "instagram.com/p/AbCdEf"},
+        {"website": "javascript:alert(1)"},
+        {"website": "ftp://example.kz"},
+        {"website": "https://nodot"},
+        {"extra_phone": "123"},
         {"id": str(uuid.uuid4())},
         {"telegram_chat_id": 1},
         {"name": None},
@@ -307,6 +316,64 @@ async def test_new_organization_confirms_automatically_by_default(session, clien
     await session.commit()
     await session.refresh(org)
     assert org.auto_confirm is True
+
+
+@pytest.mark.parametrize(
+    "tz", ["Asia/Almaty", "Asia/Tashkent", "Asia/Bishkek", "Europe/Moscow", "Asia/Baku"]
+)
+async def test_all_listed_timezones_accepted(session, client, tz):
+    w = await make_world(session, chat_id=CHAT_A)
+    h = await auth_headers(client, session, w)
+    r = await client.patch(f"{A}/organization", json={"timezone": tz}, headers=h)
+    assert r.status_code == 200 and r.json()["timezone"] == tz
+
+
+async def test_contacts_are_normalized_exposed_publicly_and_clearable(session, client):
+    w = await make_world(session, chat_id=CHAT_A)
+    h = await auth_headers(client, session, w)
+
+    org = (await client.get(f"{A}/organization", headers=h)).json()
+    assert [org[k] for k in ("extra_phone", "whatsapp", "instagram", "website")] == [None] * 4
+
+    r = await client.patch(
+        f"{A}/organization",
+        json={
+            "extra_phone": "8 (702) 111-22-33",
+            "whatsapp": "+7 701 123-45-67",
+            "instagram": "https://www.instagram.com/nomad.auto/?hl=ru",
+            "website": "nomad-auto.kz",
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["extra_phone"] == "+77021112233"
+    assert body["whatsapp"] == "77011234567"
+    assert body["instagram"] == "nomad.auto"
+    assert body["website"] == "https://nomad-auto.kz"
+
+    pub = (await client.get("/api/v1/public/test-sto")).json()
+    assert pub["extra_phone"] == "+77021112233" and pub["whatsapp"] == "77011234567"
+    assert pub["instagram"] == "nomad.auto" and pub["website"] == "https://nomad-auto.kz"
+
+    # "@name" и международный номер (не +7) принимаются
+    r = await client.patch(f"{A}/organization", json={"instagram": "@nomad_2", "whatsapp": "+996 555 12 34 56"}, headers=h)
+    assert r.json()["instagram"] == "nomad_2" and r.json()["whatsapp"] == "996555123456"
+
+    # пустая строка и null очищают; остальные поля не трогаются
+    r = await client.patch(f"{A}/organization", json={"website": "", "instagram": None, "whatsapp": " "}, headers=h)
+    assert r.status_code == 200
+    assert r.json()["website"] is None and r.json()["instagram"] is None and r.json()["whatsapp"] is None
+    assert r.json()["extra_phone"] == "+77021112233"
+
+
+async def test_contacts_not_visible_across_organizations(session, client):
+    a = await make_world(session, chat_id=CHAT_A)
+    ha = await auth_headers(client, session, a)
+    await client.patch(f"{A}/organization", json={"instagram": "only_a"}, headers=ha)
+    b = await make_world(session, chat_id=CHAT_B, slug="other-sto")
+    hb = await auth_headers(client, session, b)
+    assert (await client.get(f"{A}/organization", headers=hb)).json()["instagram"] is None
 
 
 async def test_timezone_change_allowed_without_upcoming_bookings(session, client):

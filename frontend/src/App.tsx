@@ -5,6 +5,7 @@ import AdminLayout from "@/pages/admin/AdminLayout";
 import AuthPage from "@/pages/admin/AuthPage";
 import BaysPage from "@/pages/admin/BaysPage";
 import BookingsPage from "@/pages/admin/BookingsPage";
+import HistoryPage from "@/pages/admin/HistoryPage";
 import LoginPage from "@/pages/admin/LoginPage";
 import SchedulePage from "@/pages/admin/SchedulePage";
 import ServicesPage from "@/pages/admin/ServicesPage";
@@ -24,6 +25,7 @@ export default function App() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<BookingsPage />} />
           <Route path="bookings" element={<Navigate to="/admin" replace />} />
+          <Route path="history" element={<HistoryPage />} />
           <Route path="services" element={<ServicesPage />} />
           <Route path="bays" element={<BaysPage />} />
           <Route path="schedule" element={<SchedulePage />} />

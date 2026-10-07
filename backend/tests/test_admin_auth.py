@@ -51,7 +51,7 @@ async def test_login_command_sends_working_one_time_link(session, client):
 
     text = msg.answers[0]["text"]
     assert "/admin/auth?token=" in text and w.org.name in text
-    token = text.split("token=")[1].split('"')[0]
+    token = text.split("token=")[1].split("<")[0]
 
     first = await client.post(VERIFY, json={"token": token})
     assert first.status_code == 200
@@ -59,6 +59,70 @@ async def test_login_command_sends_working_one_time_link(session, client):
     # повторное использование той же ссылки — отказ
     second = await client.post(VERIFY, json={"token": token})
     assert second.status_code == 401 and second.json()["code"] == "unauthorized"
+
+
+async def test_login_localhost_sends_copyable_code_without_inline_button(session, monkeypatch):
+    from aiogram.types import ReplyKeyboardMarkup
+
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "admin_base_url", "http://localhost:5173")
+    await make_world(session, chat_id=CHAT)
+    msg = FakeMessage(CHAT)
+    await handlers.cmd_login(msg)
+
+    assert len(msg.answers) == 1
+    first = msg.answers[0]
+    assert "<code>http://localhost:5173/admin/auth?token=" in first["text"]
+    assert "protect_content" not in first
+    # inline-кнопку с localhost Telegram не принимает — вместо неё постоянная клавиатура
+    assert isinstance(first["reply_markup"], ReplyKeyboardMarkup)
+    labels = [b.text for row in first["reply_markup"].keyboard for b in row]
+    assert labels == [handlers.BTN_LOGIN, handlers.BTN_SCHEDULE]
+
+
+async def test_login_public_https_adds_inline_button_and_keyboard(session, monkeypatch):
+    from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
+
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "admin_base_url", "https://autoslot.example.kz")
+    await make_world(session, chat_id=CHAT)
+    msg = FakeMessage(CHAT)
+    await handlers.cmd_login(msg)
+
+    link, extra = msg.answers
+    markup = link["reply_markup"]
+    assert isinstance(markup, InlineKeyboardMarkup)
+    button = markup.inline_keyboard[0][0]
+    assert button.text == "Войти в админку"
+    assert button.url.startswith("https://autoslot.example.kz/admin/auth?token=")
+    assert f"<code>{button.url}</code>" in link["text"]
+    assert isinstance(extra["reply_markup"], ReplyKeyboardMarkup)
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://autoslot.example.kz", True),
+        ("https://8.8.8.8/x", True),
+        ("http://autoslot.example.kz", False),
+        ("https://localhost:5173", False),
+        ("https://127.0.0.1", False),
+        ("https://192.168.1.5", False),
+        ("https://nas.local", False),
+        ("", False),
+    ],
+)
+def test_is_public_https(url, expected):
+    assert handlers._is_public_https(url) is expected
+
+
+async def test_login_in_group_has_no_keyboard(session):
+    await make_world(session, chat_id=CHAT)
+    group = FakeMessage(CHAT, chat_type="supergroup")
+    await handlers.cmd_login(group)
+    assert group.answers[0].get("reply_markup") is None
 
 
 async def test_login_refused_for_unlinked_chat_and_groups(session):

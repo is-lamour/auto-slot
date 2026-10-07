@@ -44,5 +44,20 @@ test("водитель записывается на замену масла и 
   await expect(ticket).toContainText("123 ABC 02");
   await expect(ticket).toContainText("12 000");
 
+  // 6. «В календарь» открывает меню: Google (прямая ссылка) и .ics (скачивание)
+  await page.getByRole("button", { name: "В календарь" }).click();
+  const google = page.getByRole("menuitem", { name: "Google Календарь" });
+  await expect(google).toHaveAttribute("href", /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=/);
+  await expect(page.getByRole("menuitem", { name: "Apple / Outlook (.ics)" })).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: "Apple / Outlook (.ics)" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("zapis-na-sto.ics");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // 7. Шапка: кнопка звонка из ряда контактов
+  await expect(page.getByRole("navigation", { name: "Контакты" }).getByRole("link", { name: /Позвонить/ })).toBeVisible();
+
   await page.screenshot({ path: SCREENSHOT, fullPage: true });
 });

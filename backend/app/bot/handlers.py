@@ -1,13 +1,23 @@
+import ipaddress
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, LinkPreviewOptions, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    LinkPreviewOptions,
+    Message,
+    ReplyKeyboardMarkup,
+)
 
-from app.bot.callbacks import ACTION_TO_STATUS, ACTION_TOAST, BookingCb
+from app.bot.callbacks import ACTION_TO_STATUS, ACTION_TOAST, BookingCb, ScheduleCb
 from app.core import database
 from app.core.errors import Forbidden, InvalidTransition, NotFound
 from app.services import auth_service, booking_service, organization_service
@@ -15,7 +25,9 @@ from app.services.telegram_service import (
     booking_keyboard,
     e,
     render_booking_message,
+    render_schedule,
     render_today,
+    schedule_keyboard,
 )
 
 log = logging.getLogger(__name__)
@@ -26,11 +38,50 @@ NOT_LINKED = (
     "Откройте ссылку привязки из панели управления — она выглядит как t.me/…?start=…"
 )
 
+BTN_LOGIN = "🔑 Вход в админку"
+BTN_SCHEDULE = "📅 Расписание"
+# Прежняя кнопка: у кого клавиатура ещё старая, она продолжает работать
+BTN_TODAY = "📅 Записи на сегодня"
+
+
+def _reply_keyboard(message: Message) -> ReplyKeyboardMarkup | None:
+    """Постоянная клавиатура — только в личном чате (вызывается для уже привязанных чатов)."""
+    if message.chat.type != "private":
+        return None
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=BTN_LOGIN), KeyboardButton(text=BTN_SCHEDULE)]],
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+
+def _is_public_https(url: str) -> bool:
+    """Telegram отклоняет inline-кнопки с localhost/приватными адресами (BUTTON_URL_INVALID)."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return ip.is_global
+
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, command: CommandObject) -> None:
     token = (command.args or "").strip()
     if not token:
+        async with database.SessionLocal() as session:
+            org = await organization_service.get_by_chat_id(session, message.chat.id)
+            org_name = org.name if org is not None else None
+        if org_name is not None:
+            await message.answer(
+                f"✅ Бот привязан к СТО <b>{e(org_name)}</b>.\n"
+                "Доступные команды: /schedule, /login",
+                reply_markup=_reply_keyboard(message),
+            )
+            return
         await message.answer(
             "👋 Это бот <b>AutoSlot</b>: он присылает новые записи на СТО и даёт подтвердить их одной кнопкой.\n\n"
             + NOT_LINKED
@@ -49,11 +100,13 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     await message.answer(
         f"✅ Чат привязан к СТО <b>{e(org.name)}</b>.\n\n"
         "Сюда будут приходить новые записи с кнопками подтверждения.\n"
-        "Команда /today — записи на сегодня."
+        "Команда /schedule — расписание на сегодня и завтра.",
+        reply_markup=_reply_keyboard(message),
     )
 
 
 @router.message(Command("today"))
+@router.message(F.text == BTN_TODAY)
 async def cmd_today(message: Message) -> None:
     async with database.SessionLocal() as session:
         org = await organization_service.get_by_chat_id(session, message.chat.id)
@@ -67,7 +120,48 @@ async def cmd_today(message: Message) -> None:
     await message.answer(text, link_preview_options=LinkPreviewOptions(is_disabled=True))
 
 
+@router.message(Command("schedule"))
+@router.message(F.text == BTN_SCHEDULE)
+async def cmd_schedule(message: Message) -> None:
+    async with database.SessionLocal() as session:
+        org = await organization_service.get_by_chat_id(session, message.chat.id)
+    if org is None:
+        await message.answer(NOT_LINKED)
+        return
+    await message.answer("📅 <b>Расписание</b>\nВыберите день:", reply_markup=schedule_keyboard())
+
+
+@router.callback_query(ScheduleCb.filter())
+async def on_schedule(cb: CallbackQuery, callback_data: ScheduleCb) -> None:
+    if callback_data.offset not in (0, 1) or not isinstance(cb.message, Message):
+        await cb.answer()
+        return
+
+    async with database.SessionLocal() as session:
+        # Организация определяется по чату, где нажали кнопку: чужие записи недоступны
+        org = await organization_service.get_by_chat_id(session, cb.message.chat.id)
+        if org is None:
+            await cb.answer("Чат не привязан к СТО", show_alert=True)
+            return
+        tz = ZoneInfo(org.timezone)
+        day = datetime.now(timezone.utc).astimezone(tz).date() + timedelta(days=callback_data.offset)
+        bookings = await booking_service.list_day_bookings(session, org, day)
+        text = render_schedule(org.name, bookings, tz, day, callback_data.offset)
+
+    try:
+        await cb.message.edit_text(
+            text,
+            reply_markup=schedule_keyboard(callback_data.offset),
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+        )
+    except TelegramBadRequest as exc:
+        if "not modified" not in str(exc):
+            raise
+    await cb.answer()
+
+
 @router.message(Command("login"))
+@router.message(F.text == BTN_LOGIN)
 async def cmd_login(message: Message) -> None:
     # В группе ссылку увидят все участники — вход в админку выдаём только в личке
     if message.chat.type != "private":
@@ -83,13 +177,23 @@ async def cmd_login(message: Message) -> None:
         await session.commit()
         org_name = org.name
 
+    login_url = auth_service.build_login_url(token)
+    keyboard = _reply_keyboard(message)
+    inline = (
+        InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Войти в админку", url=login_url)]])
+        if _is_public_https(login_url)
+        else None
+    )
+    # У сообщения один reply_markup: inline-кнопка (если есть) или reply-клавиатура
     await message.answer(
         f"🔑 <b>Вход в админку {e(org_name)}</b>\n\n"
-        f'<a href="{e(auth_service.build_login_url(token))}">Открыть админку</a>\n\n'
+        f"<code>{e(login_url)}</code>\n\n"
         f"Ссылка одноразовая и действует {ttl} мин. Никому её не пересылайте.",
         link_preview_options=LinkPreviewOptions(is_disabled=True),
-        protect_content=True,
+        reply_markup=inline or keyboard,
     )
+    if inline is not None and keyboard is not None:
+        await message.answer("Кнопки быстрого доступа ниже ⬇️", reply_markup=keyboard)
 
 
 @router.callback_query(BookingCb.filter())

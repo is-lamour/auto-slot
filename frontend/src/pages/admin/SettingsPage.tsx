@@ -21,9 +21,17 @@ const t = ta.settings;
 const RADII: NonNullable<AdminTheme["radius"]>[] = ["sharp", "soft", "round"];
 
 type Errors = Partial<
-  Record<"name" | "phone" | "address" | "city" | "brand" | "logo" | "banner" | "timezone" | "timeout", string>
+  Record<
+    | "name" | "phone" | "address" | "city" | "brand" | "logo" | "banner" | "timezone" | "timeout"
+    | "extraPhone" | "whatsapp" | "instagram" | "website",
+    string
+  >
 >;
 const SERVER_FIELD: Record<string, keyof Errors> = {
+  extra_phone: "extraPhone",
+  whatsapp: "whatsapp",
+  instagram: "instagram",
+  website: "website",
   name: "name",
   phone: "phone",
   address: "address",
@@ -74,6 +82,10 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
   const [phone, setPhone] = useState(() => sanitizeLocalPhone(org.phone.replace(/\D/g, "").slice(-10)));
   const [address, setAddress] = useState(org.address);
   const [city, setCity] = useState(org.city);
+  const [extraPhone, setExtraPhone] = useState(() => sanitizeLocalPhone((org.extra_phone ?? "").replace(/\D/g, "").slice(-10)));
+  const [whatsapp, setWhatsapp] = useState(org.whatsapp ? `+${org.whatsapp}` : "");
+  const [instagram, setInstagram] = useState(org.instagram ?? "");
+  const [website, setWebsite] = useState(org.website ?? "");
   const [brand, setBrand] = useState(org.theme.brand ?? "");
   const [radius, setRadius] = useState<AdminTheme["radius"]>(org.theme.radius);
   const [logo, setLogo] = useState(org.theme.logo_url ?? "");
@@ -101,6 +113,9 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
     if (address.trim().length < 2) e.address = t.errors.address;
     if (city.trim().length < 2) e.city = t.errors.city;
     if (brand && !parseHex(brand)) e.brand = t.brandInvalid;
+    if (extraPhone && !isCompletePhone(extraPhone)) e.extraPhone = t.errors.extraPhone;
+    const waDigits = whatsapp.replace(/\D/g, "");
+    if (whatsapp.trim() && (waDigits.length < 8 || waDigits.length > 15)) e.whatsapp = t.errors.whatsapp;
     const minutes = Number(timeoutMinutes);
     if (!autoConfirm && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440)) e.timeout = t.pendingMinutesInvalid;
     setErrors(e);
@@ -115,6 +130,11 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
         phone: toE164(phone),
         address: address.trim(),
         city: city.trim(),
+        // Пустое поле = очистить контакт; формат окончательно проверяет и нормализует сервер
+        extra_phone: extraPhone ? toE164(extraPhone) : null,
+        whatsapp: whatsapp.trim() || null,
+        instagram: instagram.trim() || null,
+        website: website.trim() || null,
         auto_confirm: autoConfirm,
         // Таймаут важен только при ручном подтверждении; при автоподтверждении оставляем сохранённые значения
         ...(autoConfirm ? {} : { pending_timeout_minutes: minutes, pending_timeout_action: timeoutAction }),
@@ -205,6 +225,75 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
                   </option>
                 ))}
               </select>
+            )}
+          </Field>
+        </section>
+
+        <section className="space-y-4" aria-labelledby="contacts-title">
+          <div>
+            <h2 id="contacts-title" className="text-lg font-semibold">{t.contacts}</h2>
+            <p className="text-sm text-muted-foreground">{t.contactsHint}</p>
+          </div>
+          <Field label={t.extraPhone} error={errors.extraPhone}>
+            {({ id, describedBy, invalid }) => (
+              <div className="relative">
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-medium">+7</span>
+                <Input
+                  id={id}
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="701 123 45 67"
+                  aria-describedby={describedBy}
+                  invalid={invalid}
+                  className="pl-11"
+                  value={formatLocalPhone(extraPhone)}
+                  onChange={(e) => touch(setExtraPhone)(sanitizeLocalPhone(e.target.value, extraPhone))}
+                />
+              </div>
+            )}
+          </Field>
+          <Field label={t.whatsapp} hint={t.whatsappHint} error={errors.whatsapp}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                type="tel"
+                autoComplete="off"
+                placeholder="+7 701 123 45 67"
+                aria-describedby={describedBy}
+                invalid={invalid}
+                value={whatsapp}
+                onChange={(e) => touch(setWhatsapp)(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t.instagram} hint={t.instagramHint} error={errors.instagram}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                autoComplete="off"
+                autoCapitalize="none"
+                placeholder="nomad.auto"
+                aria-describedby={describedBy}
+                invalid={invalid}
+                value={instagram}
+                onChange={(e) => touch(setInstagram)(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t.website} hint={t.websiteHint} error={errors.website}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                type="url"
+                autoComplete="off"
+                autoCapitalize="none"
+                placeholder="nomad-auto.kz"
+                aria-describedby={describedBy}
+                invalid={invalid}
+                value={website}
+                onChange={(e) => touch(setWebsite)(e.target.value)}
+              />
             )}
           </Field>
         </section>

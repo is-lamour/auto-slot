@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api.v1.router import api_router
-from app.bot.setup import create_bot, dp
+from app.bot.setup import create_bot, dp, register_commands
 from app.core import database
 from app.core.config import get_settings
 from app.core.errors import DomainError
@@ -48,6 +48,7 @@ async def _start_telegram(app: FastAPI) -> None:
     bot = create_bot(settings.telegram_bot_token.get_secret_value())  # type: ignore[union-attr]
     telegram.bot = bot
     allowed = dp.resolve_used_update_types()
+    await register_commands(bot)
 
     if settings.telegram_mode == "webhook":
         if not (settings.telegram_webhook_base_url and settings.telegram_webhook_secret):

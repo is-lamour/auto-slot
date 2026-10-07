@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { listBays, listBookings, listServices, updateBookingStatus } from "@/api/admin";
 import { ApiError } from "@/api/client";
 import { BookingCard } from "@/components/admin/BookingCard";
+import { BookingsTabs } from "@/components/admin/BookingsTabs";
 import { DayNav } from "@/components/admin/DayNav";
 import { QuickBookingSheet } from "@/components/admin/QuickBookingSheet";
 import { Alert } from "@/components/ui/Alert";
@@ -130,6 +131,7 @@ export default function BookingsPage() {
 
   return (
     <div className="space-y-5 pb-[calc(5rem+env(safe-area-inset-bottom))]">
+      <BookingsTabs />
       <DayNav date={date} today={today} onChange={setDate} />
 
       {load.status === "loading" && (

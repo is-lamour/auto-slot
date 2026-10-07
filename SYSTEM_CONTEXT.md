@@ -5,8 +5,8 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
-  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 201 tests passing.
-  - Frontend: 109 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 238 tests passing.
+  - Frontend: 126 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 3 tests pass in ~22s: `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -75,7 +75,15 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 
 ## 6. Session summary and next steps (updated 2026-10-07)
 
-**Check status (all green at last run):** backend pytest 201 passed (one run in four showed a failure in `test_concurrency.py::test_parallel_overlapping_but_different_start_times`; it passed alone 5/5 and in 3 later full runs, does not touch changed code, looks flaky: capture the assertion message if it recurs); frontend vitest 109 passed, `tsc --noEmit` clean, `npm run build` ok; Playwright E2E 3 passed (~21s).
+**Check status (all green at last run):** backend pytest 238 passed; frontend vitest 126 passed, `tsc --noEmit` clean, `npm run build` ok; Playwright E2E 3 passed (~20s). Known flaky concurrency tests (each failed once in a full run, passed alone and on re-run; decision: ignore until it recurs on CI, then capture the assertion message): `test_concurrency.py::test_parallel_overlapping_but_different_start_times`, `test_admin_bookings.py::test_quick_booking_parallel_never_double_books`.
+
+**Session 2026-10-07 results (committed: `feat: contacts, calendar menu, history tab, schedule bot menu, simplified timezones`; baseline: backend pytest 238, vitest 126, E2E 3):**
+- Timezones: `ALLOWED_TIMEZONES` = Asia/Almaty ("Казахстан — UTC+5", default), Asia/Tashkent, Asia/Bishkek, Europe/Moscow ("Москва, Минск"), Asia/Baku; mirrored in `frontend/src/lib/timezones.ts`. Migration 0006 moves Qyzylorda/Aqtau/Aqtobe/Atyrau/Oral to Asia/Almaty (same UTC+5, bookings are UTC so nothing shifts).
+- Org contacts (migration 0006): `extra_phone` (+7, same normalizer), `whatsapp` (digits only, 8–15, -> `wa.me/<digits>`), `instagram` (username, accepts `@` / instagram.com URL), `website` (http(s) only, `https://` auto-added). Empty string/null clears. Exposed in admin `GET/PATCH /admin/organization` and public `GET /public/{slug}`. Settings block "Контакты и соцсети"; `OrgHeader` shows an icon row (`ContactIcons`, `lib/contacts.ts` re-checks values before building hrefs).
+- Ticket "В календарь" is a menu (`CalendarMenu`): Google Calendar TEMPLATE link (`lib/calendar.ts`, UTC dates) or `.ics` download.
+- Admin history: tabs "По дням / История" (`BookingsTabs`), route `/admin/history` (`HistoryPage`): last 30 days of completed/cancelled/rejected (backend `status` filter), grouped by day, status filter chips, visit counter.
+- Bot: `/login` sends the link in `<code>` (no `protect_content`, so it can be copied); inline button "Войти в админку" only when `ADMIN_BASE_URL` is public https (Telegram rejects localhost buttons with BUTTON_URL_INVALID). Persistent reply keyboard `[🔑 Вход в админку] [📅 Расписание]` (private chats of linked orgs only). `/schedule` (menu) / "📅 Расписание" -> inline [Сегодня] [Завтра] edits the same message (`ScheduleCb`, org taken from the chat of the callback). `/today` and the old "📅 Записи на сегодня" button still work. `/start` for an already linked chat reports the binding. Commands registered at startup via `set_my_commands` (failure only logged).
+- Windows gotchas on this laptop: run python scripts with `PYTHONUTF8=1` (cp1251 console breaks seed/e2e output on "→"); `.env` is read relative to cwd, so run seed/uvicorn from the repo root with `PYTHONPATH=backend`; never write Cyrillic through python heredocs (use Write/Edit).
 
 **Latest features (all committed):**
 - Client: `TicketsSheet` (all active tickets, each links to its own `/b/:slug/t/:token`); address is a button with a 2ГИС / Яндекс Карты / Google Maps menu (header and ticket); banner shown on top of the booking page and ticket; generated default logo (letter in a circle) and banner (brand gradient + car).
@@ -87,11 +95,12 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 **Known limits / decisions:** no roles in admin (access = whoever owns the bound private bot chat; `/login` private-chat only; binding a group would let members press confirm buttons but nobody could open the admin); posts = capacity (no staff assignment); rate limiter is in-process (one backend replica); after a timezone change the admin header/"today" use the old zone until reload; images travel inline in `GET /public/{slug}`; slot_step and min_lead have no UI; mobile layout and map/gallery behaviour not tried on a real phone.
 
 **Next steps:**
+0. Not yet done before deploy: buy the VPS (plan: Hoster.kz / PS.kz, Almaty, 2 vCPU / 2 GB / 30–40 GB, Ubuntu 24.04, SSH key; the frontend image builds on the server, 1 GB can OOM), register a `.kz` domain and point an A record to the IP, create the PRODUCTION bot (the demo bot `autoslot_demo_test_bot` is used only locally; its token was pasted into a chat, so `/revoke` it in BotFather and never reuse it). Mode: the user runs the commands over SSH, the assistant guides and reads logs. Local polling smoke test of the bot works (seed org `nomad-auto`, `/start`, `/login`, `/schedule`).
 1. Deploy to a VPS following `DEPLOY.md` (needs: server IP + SSH, domain with an A record, BotFather token/username). Secrets go straight into the server `.env`, never into chat.
 2. Live smoke test with the real domain and bot: `/health`, `/docs` -> 404, `getWebhookInfo`, `/b/<slug>`, `/login` -> admin, test booking from a phone, Telegram card with confirm buttons, 2ГИС/Яндекс links on a phone, logo/banner upload from the phone gallery.
 3. Then: monitoring/backups cron in place, CI, onboarding of the first STO, optional staff roles / separate access for employees.
 
-Start of next session: read this file, run `npm test` and `npm run typecheck` in `frontend/` (109 tests) and, with Docker running, backend pytest and `npx playwright test` to confirm the baseline, then continue with step 1.
+Start of next session: read this file, run `npm test` and `npm run typecheck` in `frontend/` (126 tests) and, with Docker running, backend pytest and `npx playwright test` to confirm the baseline, then continue with step 1.
 
 ## 7. Production infrastructure (Stage 3, files prepared; NOT yet run on a real server)
 - Files: `docker-compose.prod.yml`, `Caddyfile`, `frontend/Dockerfile`, root `.dockerignore`, `.env.prod.example`, `DEPLOY.md` (Ubuntu VPS step by step, seed, checks, update, `pg_dump` backup + cron + restore).

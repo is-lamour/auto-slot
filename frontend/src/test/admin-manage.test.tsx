@@ -54,6 +54,10 @@ const FULL: AdminOrganizationFull = {
   phone: "+77011234567",
   address: "Абая 1",
   city: "Алматы",
+  extra_phone: null,
+  whatsapp: null,
+  instagram: null,
+  website: null,
   auto_confirm: false,
   slot_step_minutes: 30,
   min_lead_minutes: 60,
@@ -402,11 +406,69 @@ describe("настройки СТО", () => {
       phone: "+77011234567",
       address: "Абая 1",
       city: "Алматы",
+      extra_phone: null,
+      whatsapp: null,
+      instagram: null,
+      website: null,
       auto_confirm: false,
       pending_timeout_minutes: 30,
       pending_timeout_action: "reject",
       theme: { brand: "#2563eb", radius: "round", logo_url: PNG_URL, banner_url: null },
     });
+  });
+
+  it("контакты: вводятся, уходят в PATCH, пустые поля очищают значения", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, { ...FULL, whatsapp: "77011234567", instagram: "old_name" }),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    const wa = await screen.findByLabelText("WhatsApp");
+    expect(wa).toHaveValue("+77011234567"); // из БД приходят цифры, показываем с плюсом
+    expect(screen.getByLabelText("Instagram")).toHaveValue("old_name");
+
+    await user.type(screen.getByLabelText("Дополнительный телефон"), "7021112233");
+    await user.clear(wa);
+    await user.type(wa, "+996 555 12 34 56");
+    await user.clear(screen.getByLabelText("Instagram"));
+    await user.type(screen.getByLabelText("Сайт"), "nomad-auto.kz");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+      extra_phone: "+77021112233",
+      whatsapp: "+996 555 12 34 56",
+      instagram: null,
+      website: "nomad-auto.kz",
+    });
+  });
+
+  it("контакты: неполный доп. телефон и короткий WhatsApp не отправляются", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/organization": () => json(200, FULL) });
+    renderAt("/admin/settings");
+    await user.type(await screen.findByLabelText("Дополнительный телефон"), "702");
+    await user.type(screen.getByLabelText("WhatsApp"), "123");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Введите 10 цифр номера или оставьте поле пустым")).toBeInTheDocument();
+    expect(screen.getByText("Укажите номер WhatsApp: от 8 до 15 цифр")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("контакты: ошибка сервера показывается у поля", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": () =>
+        json(422, { detail: [{ loc: ["body", "website"], msg: "Value error, Укажите корректную ссылку на сайт" }] }),
+    });
+    renderAt("/admin/settings");
+    await user.type(await screen.findByLabelText("Сайт"), "plain-text");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText(/корректную ссылку на сайт/)).toBeInTheDocument();
   });
 
   it("превью меняется в реальном времени", async () => {
@@ -533,7 +595,13 @@ describe("настройки СТО", () => {
     renderAt("/admin/settings");
     const select = await screen.findByLabelText("Часовой пояс");
     expect(select).toHaveValue("Asia/Almaty");
-    expect(within(select).getAllByRole("option")).toHaveLength(8);
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Казахстан — UTC+5",
+      "Ташкент (Узбекистан) — UTC+5",
+      "Бишкек (Кыргызстан) — UTC+6",
+      "Москва, Минск — UTC+3",
+      "Баку, Тбилиси, Ереван — UTC+4",
+    ]);
 
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
