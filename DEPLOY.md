@@ -69,37 +69,72 @@ curl -s "https://api.telegram.org/bot<ТОКЕН>/getWebhookInfo"           # ur
 ## 6. Обновление
 
 ```bash
-cd /opt/autoslot && git pull
-docker compose up -d --build        # миграции накатятся сами (сервис migrate)
-docker image prune -f
+cd /opt/autoslot && bash scripts/update.sh
 ```
+
+Скрипт делает по порядку: дамп БД (`scripts/backup.sh pre-update`) → `git pull --ff-only` → `docker compose up -d --build` (миграции накатит сервис `migrate`) → `docker image prune -f`. Если дамп не получился, обновление **не начинается**. В конце печатается прежний коммит — он нужен для отката.
+
+### Откат после неудачного обновления
+
+Миграция упала или после обновления что-то сломалось:
+
+```bash
+cd /opt/autoslot
+docker compose stop backend caddy
+git checkout <ПРЕЖНИЙ_КОММИТ>                       # его напечатал update.sh
+# вернуть БД к состоянию до обновления:
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
+  < /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ-pre-update.dump
+docker compose up -d --build
+```
+
+Записи, созданные между обновлением и откатом, при этом теряются — поэтому обновляйтесь в тихое время и сразу проверяйте раздел 5.
 
 ## 7. Бэкапы PostgreSQL
 
-Ручной дамп (сжатый, формат custom):
+Бэкап делает `scripts/backup.sh`: дамп (формат custom) пишется во временный файл и становится бэкапом только после проверок — `pg_dump` завершился без ошибки, файл не меньше 10 КБ, `pg_restore --list` читает его и видит таблицу `bookings`. Старые дампы (по умолчанию старше 14 дней) удаляются **только после** успешного нового. При любой ошибке — код возврата не 0 и строка `ОШИБКА` в `/opt/autoslot-backups/backup.log`.
 
 ```bash
-mkdir -p /opt/autoslot-backups
-docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' \
-  > /opt/autoslot-backups/autoslot-$(date +%F_%H%M).dump
+cd /opt/autoslot && bash scripts/backup.sh          # вручную
+tail -3 /opt/autoslot-backups/backup.log             # последняя строка должна начинаться с OK
 ```
 
-Ежедневно в 03:30 с хранением 14 дней — `crontab -e`:
+Ежедневно в 03:30 — `crontab -e` (пользователь должен входить в группу `docker`):
 
 ```cron
-30 3 * * * cd /opt/autoslot && docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > /opt/autoslot-backups/autoslot-$(date +\%F).dump && find /opt/autoslot-backups -name 'autoslot-*.dump' -mtime +14 -delete
+30 3 * * * cd /opt/autoslot && bash scripts/backup.sh >/dev/null 2>>/opt/autoslot-backups/cron-errors.log
 ```
 
-Восстановление (в **пустую** БД; текущие данные будут заменены):
+Настройки (переменные окружения перед командой): `BACKUP_DIR` (куда складывать), `BACKUP_KEEP_DAYS` (сколько хранить), `BACKUP_MIN_BYTES` (минимальный размер дампа).
+
+**Копия вне сервера — обязательно.** Дамп на том же диске не спасёт при потере VPS. Минимум — раз в сутки забирать свежий файл на другой хост или в облако, например с вашего компьютера:
+
+```bash
+rsync -av --include='autoslot-*.dump' --exclude='*' user@СЕРВЕР:/opt/autoslot-backups/ ./autoslot-backups/
+```
+
+(или `rclone copy /opt/autoslot-backups remote:autoslot-backups --include 'autoslot-*.dump'` в том же cron после бэкапа). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
+
+### Восстановление
+
+В существующую БД; текущие данные будут **заменены** содержимым дампа:
 
 ```bash
 docker compose stop backend caddy
 docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
-  < /opt/autoslot-backups/autoslot-ДАТА.dump
+  < /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ.dump
 docker compose up -d
 ```
 
-Храните копии не только на этом сервере (`scp`/`rclone` в облако или на другой хост) и хотя бы раз проверьте восстановление.
+**Учебное восстановление — один раз до запуска и после каждого крупного обновления.** Проверяет, что дамп действительно разворачивается, не трогая боевую БД:
+
+```bash
+DUMP=$(ls -t /opt/autoslot-backups/autoslot-*.dump | head -1)
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" restore_check'
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d restore_check --no-owner' < "$DUMP"
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d restore_check -c "select count(*) from bookings; select count(*) from organizations;"'
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
+```
 
 ## Полезное
 
@@ -107,3 +142,8 @@ docker compose up -d
 - Webhook ставится бэкендом при каждом старте; сменили домен или токен — просто `docker compose up -d`.
 - Ограничения запросов хранятся в памяти одного процесса backend: не масштабируйте backend на несколько реплик без переноса лимитов в Caddy/Redis.
 - Логи: `docker compose logs --since 1h backend`. Перезапуск: `docker compose restart backend`.
+- Логи контейнеров ротируются Docker'ом (5 файлов по 10 МБ на сервис, см. `x-logging` в compose). HTTP-запросы пишет Caddy в JSON (`docker compose logs caddy`); токены входа и талонов в адресах заменены на `***`. У backend access-лог отключён, остаются ошибки и события приложения.
+- Запросы к API больше 2 МБ Caddy отклоняет с кодом 413 (лимит `request_body` в `Caddyfile`).
+- Уведомление о записи, не дошедшее до Telegram (сбой сети, лимит 429, рестарт), досылается автоматически раз в минуту в течение суток; таймер авто-отклонения pending стартует с доставки. Вебхук при сбое на старте переустанавливается сам — в логах backend должно появиться `Telegram webhook set`.
+- Суточные лимиты записей из виджета: `BOOKING_DAILY_LIMIT_PER_IP` (15, в памяти процесса — рестарт backend обнуляет счётчики) и `BOOKING_DAILY_LIMIT_PER_ORG` (150, по БД). Записи, которые мастер создаёт из админки, не ограничены.
+- Версии Python-зависимостей зафиксированы в `backend/requirements.txt` (генерируется из `requirements.in`, см. шапку файла).
