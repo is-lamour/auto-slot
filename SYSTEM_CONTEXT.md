@@ -7,6 +7,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Testing Environment:
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 191 tests passing.
   - Frontend: 90 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
+  - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 2 tests pass in ~20s: `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
 - **Database Concurrency & Integrity:**

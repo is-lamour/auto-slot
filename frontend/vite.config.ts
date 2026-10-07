@@ -18,5 +18,6 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     globals: true,
     css: false,
+    exclude: ["tests/e2e/**", "node_modules/**"],
   },
 });

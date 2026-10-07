@@ -129,7 +129,7 @@ export default function BookingsPage() {
   }, [bays, visible]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <DayNav date={date} today={today} onChange={setDate} />
 
       {load.status === "loading" && (

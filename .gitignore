@@ -10,3 +10,10 @@ dist/
 .claude/
 docker-compose.override.yml
 *.tsbuildinfo
+
+# Playwright E2E
+frontend/tests/e2e/screenshots/*
+!frontend/tests/e2e/screenshots/.gitkeep
+frontend/tests/e2e/.auth/
+frontend/tests/e2e/.report/
+frontend/tests/e2e/.results/
