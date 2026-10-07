@@ -1,27 +1,57 @@
 import re
 
-_E164_KZ = re.compile(r"^\+7\d{10}$")
+_E164 = re.compile(r"^\+[1-9]\d{7,14}$")
+
+# Код страны → полная длина номера в цифрах (с кодом). Для остальных стран — общий E.164: 8–15 цифр
+_FIXED_LENGTH = {"7": 11, "996": 12, "998": 12}
+_BAD_FORMAT = "Укажите номер в международном формате, например +7 701 123 45 67"
+
+
+def _country_code(digits: str) -> str | None:
+    for code in _FIXED_LENGTH:
+        if digits.startswith(code):
+            return code
+    return None
 
 
 def normalize_phone(raw: str) -> str:
-    """'8 (701) 123-45-67' | '+7 701 123 45 67' | '7011234567' → '+77011234567'.
+    """Приводит номер к E.164.
 
-    Бросает ValueError, если это не 10-значный номер РК/РФ (+7).
+    '8 (701) 123-45-67' | '+7 701 123 45 67' | '7011234567' → '+77011234567' (РК/РФ, как раньше);
+    '+996 555 123 456' → '+996555123456'; '+998 90 123 45 67' → '+998901234567';
+    любой другой международный номер — только с «+» (8–15 цифр).
+    Бросает ValueError, если номер некорректен.
     """
     digits = re.sub(r"\D", "", raw)
-    if len(digits) == 11 and digits[0] in "78":
-        digits = digits[1:]
-    if len(digits) != 10:
-        raise ValueError("Укажите номер в формате +7 XXX XXX XX XX")
-    phone = "+7" + digits
-    if not _E164_KZ.match(phone):
+    if raw.strip().startswith("+"):
+        code = _country_code(digits)
+        if code is not None and len(digits) != _FIXED_LENGTH[code]:
+            raise ValueError(_BAD_FORMAT)
+        phone = "+" + digits
+    else:
+        # Без «+»: прежние правила для +7 (10 цифр, либо 11 с ведущей 7/8) и полный номер +996/+998
+        if len(digits) == 11 and digits[0] in "78":
+            digits = digits[1:]
+        if len(digits) == 10:
+            phone = "+7" + digits
+        elif digits.startswith(("996", "998")) and len(digits) == 12:
+            phone = "+" + digits
+        else:
+            raise ValueError(_BAD_FORMAT)
+    if not _E164.match(phone):
         raise ValueError("Некорректный номер телефона")
     return phone
 
 
 def format_phone(phone: str) -> str:
-    """+77011234567 → +7 701 123 45 67 (для сообщений)."""
-    if _E164_KZ.match(phone):
+    """+77011234567 → +7 701 123 45 67; +996555123456 → +996 555 123 456 (для сообщений)."""
+    if re.fullmatch(r"\+7\d{10}", phone):
         d = phone[2:]
         return f"+7 {d[:3]} {d[3:6]} {d[6:8]} {d[8:]}"
+    if re.fullmatch(r"\+996\d{9}", phone):
+        d = phone[4:]
+        return f"+996 {d[:3]} {d[3:6]} {d[6:]}"
+    if re.fullmatch(r"\+998\d{9}", phone):
+        d = phone[4:]
+        return f"+998 {d[:2]} {d[2:5]} {d[5:7]} {d[7:]}"
     return phone

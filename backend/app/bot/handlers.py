@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     CallbackQuery,
@@ -73,7 +73,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     token = (command.args or "").strip()
     if not token:
         async with database.SessionLocal() as session:
-            org = await organization_service.get_by_chat_id(session, message.chat.id)
+            org = await organization_service.get_for_chat(session, message.chat.id)
             org_name = org.name if org is not None else None
         if org_name is not None:
             await message.answer(
@@ -88,15 +88,31 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         )
         return
 
+    owner_id: int | None = None
+    if message.chat.type != "private":
+        owner_id, problem = await _group_binder(message)
+        if owner_id is None:
+            await message.answer(f"⚠️ {problem}")
+            return
+
     async with database.SessionLocal() as session:
         try:
-            org = await organization_service.bind_chat(session, token, message.chat.id)
+            org = await organization_service.bind_chat(session, token, message.chat.id, owner_id=owner_id)
             await session.commit()
         except NotFound as exc:
             await session.rollback()
             await message.answer(f"⚠️ {e(exc.message)}")
             return
 
+    if owner_id is not None:
+        await message.answer(
+            f"✅ Группа привязана к СТО <b>{e(org.name)}</b>.\n\n"
+            "Сюда будут приходить новые записи, а подтвердить или отклонить их может любой участник группы.\n"
+            "Команда /schedule — расписание на сегодня и завтра.\n\n"
+            "🔒 Вход в админку — только в личном чате с ботом и только у того, кто привязал группу: "
+            "откройте бота лично и отправьте /login.",
+        )
+        return
     await message.answer(
         f"✅ Чат привязан к СТО <b>{e(org.name)}</b>.\n\n"
         "Сюда будут приходить новые записи с кнопками подтверждения.\n"
@@ -105,11 +121,41 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     )
 
 
+async def _group_binder(message: Message) -> tuple[int | None, str]:
+    """Кто привязывает группу: (user_id, "") или (None, причина отказа).
+
+    Привязать группу может только её администратор: ссылка-токен могла попасть в чужой чат.
+    """
+    if message.sender_chat is not None or message.from_user is None:
+        return None, "Вы пишете от имени группы (анонимный администратор). Отключите анонимность и повторите."
+    try:
+        member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)  # type: ignore[union-attr]
+    except TelegramAPIError:
+        log.warning("Cannot check admin rights in chat %s", message.chat.id, exc_info=True)
+        return None, "Не удалось проверить ваши права в группе. Попробуйте ещё раз."
+    if member.status not in ("creator", "administrator"):
+        return None, "Привязать группу к СТО может только её администратор."
+    return message.from_user.id, ""
+
+
+@router.message(F.migrate_to_chat_id)
+async def on_group_migrated(message: Message) -> None:
+    """Группа стала супергруппой: у неё новый id — переносим привязку."""
+    new_id = message.migrate_to_chat_id
+    if new_id is None:
+        return
+    async with database.SessionLocal() as session:
+        org = await organization_service.migrate_chat(session, message.chat.id, new_id)
+        await session.commit()
+    if org is not None:
+        log.info("Chat of org %s migrated: %s -> %s", org.slug, message.chat.id, new_id)
+
+
 @router.message(Command("today"))
 @router.message(F.text == BTN_TODAY)
 async def cmd_today(message: Message) -> None:
     async with database.SessionLocal() as session:
-        org = await organization_service.get_by_chat_id(session, message.chat.id)
+        org = await organization_service.get_for_chat(session, message.chat.id)
         if org is None:
             await message.answer(NOT_LINKED)
             return
@@ -124,7 +170,7 @@ async def cmd_today(message: Message) -> None:
 @router.message(F.text == BTN_SCHEDULE)
 async def cmd_schedule(message: Message) -> None:
     async with database.SessionLocal() as session:
-        org = await organization_service.get_by_chat_id(session, message.chat.id)
+        org = await organization_service.get_for_chat(session, message.chat.id)
     if org is None:
         await message.answer(NOT_LINKED)
         return
@@ -139,7 +185,7 @@ async def on_schedule(cb: CallbackQuery, callback_data: ScheduleCb) -> None:
 
     async with database.SessionLocal() as session:
         # Организация определяется по чату, где нажали кнопку: чужие записи недоступны
-        org = await organization_service.get_by_chat_id(session, cb.message.chat.id)
+        org = await organization_service.get_for_chat(session, cb.message.chat.id)
         if org is None:
             await cb.answer("Чат не привязан к СТО", show_alert=True)
             return
@@ -165,11 +211,15 @@ async def on_schedule(cb: CallbackQuery, callback_data: ScheduleCb) -> None:
 async def cmd_login(message: Message) -> None:
     # В группе ссылку увидят все участники — вход в админку выдаём только в личке
     if message.chat.type != "private":
-        await message.answer("🔒 Команда /login работает только в личном чате с ботом.")
+        await message.answer(
+            "🔒 Вход в админку доступен только в личном чате с ботом и только владельцу, "
+            "который привязал группу. Ссылку входа в общий чат бот не отправляет.\n"
+            "Откройте бота лично и отправьте /login."
+        )
         return
 
     async with database.SessionLocal() as session:
-        org = await organization_service.get_by_chat_id(session, message.chat.id)
+        org = await organization_service.get_for_chat(session, message.chat.id)
         if org is None:
             await message.answer(NOT_LINKED)
             return
@@ -206,7 +256,11 @@ async def on_booking_action(cb: CallbackQuery, callback_data: BookingCb) -> None
     async with database.SessionLocal() as session:
         try:
             booking = await booking_service.transition_booking(
-                session, callback_data.id, target, actor_chat_id=cb.message.chat.id
+                session,
+                callback_data.id,
+                target,
+                actor_chat_id=cb.message.chat.id,
+                actor_name=cb.from_user.full_name if cb.from_user else None,
             )
             await session.commit()
             toast = ACTION_TOAST[target]

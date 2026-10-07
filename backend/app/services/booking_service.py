@@ -437,11 +437,13 @@ async def transition_booking(
     target: BookingStatus,
     *,
     actor_chat_id: int | None = None,
+    actor_name: str | None = None,
     organization_id: uuid.UUID | None = None,
 ) -> Booking:
     """Меняет статус под блокировкой строки.
 
-    actor_chat_id — проверка прав из Telegram; organization_id — из админки (чужая запись
+    actor_chat_id — проверка прав из Telegram; actor_name — имя нажавшего (подпись в карточке, в группе
+    кнопки жмёт любой участник); organization_id — из админки (чужая запись
     для админа выглядит как несуществующая: 404, а не 403, чтобы не раскрывать её наличие).
     """
     booking = await get_booking(session, booking_id, lock=True)
@@ -454,6 +456,8 @@ async def transition_booking(
         raise InvalidTransition(f"Нельзя перевести запись из «{booking.status}» в «{target}»")
 
     booking.status = target
+    # Смена не из бота (админка) сбрасывает подпись: иначе в карточке остался бы чужой «Подтвердил …»
+    booking.status_actor = actor_name[:120] if actor_name else None
     await session.flush()
     return booking
 
@@ -484,6 +488,7 @@ async def cancel_by_client(
     if booking.start_time <= now:
         raise InvalidTransition("Запись уже началась. Позвоните в СТО")
     booking.status = BookingStatus.CANCELLED
+    booking.status_actor = None  # отменил клиент, а не тот, кто подтверждал
     await session.flush()
     return booking
 

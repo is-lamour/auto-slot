@@ -195,7 +195,7 @@ async def test_callback_confirm_updates_db_and_message(session):
     await session.refresh(b)
     assert b.status == BookingStatus.CONFIRMED
     text, markup = FakeMessage.edits[-1]
-    assert "Подтверждена" in text
+    assert "✅ Подтвердил Owner" in text  # в карточке подписано, кто нажал
     assert [x.text for x in markup.inline_keyboard[0]] == ["🏁 Выполнено", "🚫 Отменить"]
     assert FakeCallback.toasts[-1] == ("Запись подтверждена", False)
 

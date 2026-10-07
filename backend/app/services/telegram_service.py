@@ -31,6 +31,14 @@ STATUS_LINES: dict[BookingStatus, str] = {
     BookingStatus.COMPLETED: "🏁 Выполнена",
 }
 
+# Та же строка статуса, но с именем нажавшего: «✅ Подтвердил Иван»
+STATUS_ACTOR_LINES: dict[BookingStatus, str] = {
+    BookingStatus.CONFIRMED: "✅ Подтвердил",
+    BookingStatus.REJECTED: "❌ Отклонил",
+    BookingStatus.CANCELLED: "🚫 Отменил",
+    BookingStatus.COMPLETED: "🏁 Выполнено ·",
+}
+
 STATUS_ICON: dict[BookingStatus, str] = {
     BookingStatus.PENDING: "⏳",
     BookingStatus.CONFIRMED: "✅",
@@ -76,6 +84,9 @@ def render_booking_message(booking: Booking, now: datetime | None = None) -> str
     if booking.comment:
         lines.append(f"Комментарий: {e(booking.comment)}")
     status_line = STATUS_LINES[booking.status]
+    if status_line and booking.status_actor:
+        # Кнопки в группе жмёт любой участник — в карточке остаётся, кто именно
+        status_line = f"{STATUS_ACTOR_LINES[booking.status]} {e(booking.status_actor)}"
     if status_line:
         lines += ["", f"<b>{status_line}</b>"]
     return "\n".join(lines)

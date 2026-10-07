@@ -57,6 +57,9 @@ class Organization(Base):
     website: Mapped[str | None] = mapped_column(String(300))  # http(s)-ссылка
 
     telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    # Владелец, привязавший ГРУППОВОЙ чат: его личный чат с ботом даёт право на /login
+    # (id личного чата = id пользователя). Для привязки в личке не заполняется
+    owner_telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
     # Одноразовый токен для привязки чата: t.me/<bot>?start=<token>. Ротируется после привязки.
     telegram_bind_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_bind_token)
 

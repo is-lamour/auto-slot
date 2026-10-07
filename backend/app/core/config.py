@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # Откуда открывается фронтенд админки: ссылка в боте = <admin_base_url>/admin/auth?token=...
     admin_base_url: str = "http://localhost:5173"
 
+    # --- Superadmin API (создание СТО): Bearer-ключ; не задан — эндпоинты отвечают 404 ----
+    superadmin_api_key: SecretStr | None = None
+
     # --- Бизнес-правила ---------------------------------------------------
     booking_horizon_days: int = 60
 
@@ -47,6 +50,8 @@ class Settings(BaseSettings):
     def _require_jwt_secret_in_prod(self) -> "Settings":
         if self.app_env == "prod" and (self.jwt_secret is None or len(self.jwt_secret.get_secret_value()) < 32):
             raise ValueError("В prod обязателен JWT_SECRET длиной не менее 32 символов")
+        if self.superadmin_api_key is not None and len(self.superadmin_api_key.get_secret_value()) < 32:
+            raise ValueError("SUPERADMIN_API_KEY должен быть не короче 32 символов")
         return self
 
     @property

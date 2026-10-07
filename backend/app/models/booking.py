@@ -64,7 +64,7 @@ class Booking(Base):
     service_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("services.id"), index=True)
 
     client_name: Mapped[str] = mapped_column(String(120))
-    client_phone: Mapped[str] = mapped_column(String(12))  # +7XXXXXXXXXX
+    client_phone: Mapped[str] = mapped_column(String(16))  # E.164: +7XXXXXXXXXX, +996…, +998…
     car_brand_model: Mapped[str] = mapped_column(String(120))
     car_plate: Mapped[str | None] = mapped_column(String(20))
     comment: Mapped[str | None] = mapped_column(Text)
@@ -83,6 +83,8 @@ class Booking(Base):
     # Когда уведомление о записи дошло до Telegram-чата СТО. NULL — ещё не доставлено:
     # фоновый воркер повторяет отправку, а таймер авто-истечения pending стартует с доставки
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Кто из участников чата СТО нажал кнопку в Telegram (для подписи в карточке); NULL — смена не из бота
+    status_actor: Mapped[str | None] = mapped_column(String(120))
     # SHA-256 секретного токена из ссылки на талон (/b/{slug}/t/{token}); сам токен не хранится.
     # NULL у записей, созданных мастером, и у старых записей
     manage_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
