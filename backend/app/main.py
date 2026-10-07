@@ -3,6 +3,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 
+from aiogram import Bot
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -24,8 +25,12 @@ async def _expiry_worker(interval: int) -> None:
     """Раз в interval секунд закрывает просроченные pending-записи и обновляет сообщения в Telegram."""
     while True:
         try:
+            # Сначала досылаем недоставленные уведомления: таймер pending стартует с доставки
+            delivered = await telegram.retry_undelivered()
+            if delivered:
+                log.info("Delivered %d delayed booking notification(s)", delivered)
             async with database.SessionLocal() as session:
-                expired = await booking_service.expire_pending(session)
+                expired = await booking_service.expire_pending(session, require_delivery=telegram.bot is not None)
                 await session.commit()
                 ids = [b.id for b in expired]
             for booking_id in ids:
@@ -37,6 +42,28 @@ async def _expiry_worker(interval: int) -> None:
         except Exception:
             log.exception("Expiry worker iteration failed")
         await asyncio.sleep(interval)
+
+
+WEBHOOK_RETRY_DELAYS: tuple[float, ...] = (5, 10, 20, 40, 60)
+
+
+async def ensure_webhook(
+    bot: Bot, url: str, secret: str, allowed_updates: list[str], *, delays: tuple[float, ...] = WEBHOOK_RETRY_DELAYS
+) -> None:
+    """Ставит вебхук; при сбое повторяет с нарастающей паузой (последняя — бесконечно), пока не получится."""
+    attempt = 0
+    while True:
+        try:
+            await bot.set_webhook(url, secret_token=secret, allowed_updates=allowed_updates)
+            log.info("Telegram webhook set: %s", url)
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            delay = delays[min(attempt, len(delays) - 1)]
+            attempt += 1
+            log.warning("Не удалось поставить Telegram webhook (попытка %d), повтор через %s с", attempt, delay, exc_info=True)
+            await asyncio.sleep(delay)
 
 
 async def _start_telegram(app: FastAPI) -> None:
@@ -56,12 +83,11 @@ async def _start_telegram(app: FastAPI) -> None:
                 "TELEGRAM_MODE=webhook требует TELEGRAM_WEBHOOK_BASE_URL и TELEGRAM_WEBHOOK_SECRET"
             )
         url = f"{settings.telegram_webhook_base_url.rstrip('/')}/api/v1/webhooks/telegram"
-        await bot.set_webhook(
-            url,
-            secret_token=settings.telegram_webhook_secret.get_secret_value(),
-            allowed_updates=allowed,
+        # В фоне и с повторами: сбой Telegram/сети на старте не должен оставить бота без вебхука до рестарта.
+        # Исходящие уведомления работают сразу — им вебхук не нужен
+        app.state.webhook_task = asyncio.create_task(
+            ensure_webhook(bot, url, settings.telegram_webhook_secret.get_secret_value(), allowed)
         )
-        log.info("Telegram webhook set: %s", url)
     else:
         await bot.delete_webhook()
         app.state.polling_task = asyncio.create_task(
@@ -71,6 +97,12 @@ async def _start_telegram(app: FastAPI) -> None:
 
 
 async def _stop_telegram(app: FastAPI) -> None:
+    webhook_task: asyncio.Task | None = getattr(app.state, "webhook_task", None)
+    if webhook_task is not None:
+        webhook_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await webhook_task
+        app.state.webhook_task = None
     task: asyncio.Task | None = getattr(app.state, "polling_task", None)
     if task is not None:
         with contextlib.suppress(Exception):

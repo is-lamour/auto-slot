@@ -2,8 +2,8 @@ import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, literal_column, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import ColumnElement, and_, func, literal_column, not_, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -13,6 +13,7 @@ from app.core.errors import (
     InvalidRequest,
     InvalidTransition,
     NotFound,
+    OrgDailyLimit,
     SlotUnavailable,
     TooManyBookings,
 )
@@ -35,6 +36,11 @@ UTC = timezone.utc
 # Защита от спама слотов: активных будущих записей на один телефон в одном СТО
 MAX_ACTIVE_BOOKINGS_PER_PHONE = 3
 
+# Сколько времени повторяем недоставленное уведомление о записи и через сколько после создания
+# записи за него берётся воркер (до этого его отправляет фоновая задача эндпоинта)
+NOTIFY_RETRY_WINDOW = timedelta(hours=24)
+NOTIFY_RETRY_GRACE = timedelta(seconds=60)
+
 # Разрешённые переходы статусов
 ALLOWED_TRANSITIONS: dict[BookingStatus, set[BookingStatus]] = {
     BookingStatus.PENDING: {BookingStatus.CONFIRMED, BookingStatus.REJECTED, BookingStatus.CANCELLED},
@@ -46,14 +52,27 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def is_exclusion_violation(exc: IntegrityError) -> bool:
-    """SQLSTATE 23P01 — сработал EXCLUDE-констрейнт (пересечение записей на посту)."""
+def _sqlstate(exc: DBAPIError) -> str | None:
     orig = exc.orig
     for candidate in (orig, getattr(orig, "__cause__", None)):
         code = getattr(candidate, "sqlstate", None) or getattr(candidate, "pgcode", None)
         if code:
-            return code == "23P01"
-    return False
+            return code
+    return None
+
+
+def is_exclusion_violation(exc: DBAPIError) -> bool:
+    """SQLSTATE 23P01 — сработал EXCLUDE-констрейнт (пересечение записей на посту)."""
+    return _sqlstate(exc) == "23P01"
+
+
+def is_bay_conflict(exc: DBAPIError) -> bool:
+    """Пост заняла параллельная транзакция: 23P01 либо 40P01.
+
+    40P01 (deadlock) Postgres выдаёт, когда две транзакции одновременно вставили пересекающиеся
+    строки и каждая ждёт другую при проверке EXCLUDE: одна из них всё равно проиграла бы с 23P01.
+    """
+    return _sqlstate(exc) in ("23P01", "40P01")
 
 
 # ─────────────────────────── чтение: услуги и слоты ───────────────────────────
@@ -128,9 +147,11 @@ async def _day_context(
         .order_by(WorkBay.sort_order, WorkBay.name, WorkBay.id)
     )
     if lock_bays:
-        # FOR SHARE: пока идёт создание записи, пост нельзя отключить (admin_service.update_bay берёт
-        # FOR UPDATE и дождётся нас), а уже отключённый пост сюда не попадёт — условие is_active перепроверяется
-        bays_stmt = bays_stmt.with_for_update(read=True)
+        # FOR NO KEY UPDATE: записи на посты одного СТО создаются по очереди — следующая транзакция дождётся
+        # нашей и увидит уже занятый слот (чистый 409, без дедлока на EXCLUDE). Заодно пост нельзя отключить
+        # посреди создания записи (admin_service.update_bay берёт FOR UPDATE и дождётся нас), а уже
+        # отключённый пост сюда не попадёт — условие is_active перепроверяется
+        bays_stmt = bays_stmt.with_for_update(key_share=True)
     bays = list(await session.scalars(bays_stmt))
     bays_by_id = {b.id: b for b in bays}
     busy: dict[uuid.UUID, list[slotmath.Interval]] = {b.id: [] for b in bays}
@@ -177,6 +198,25 @@ async def list_slots(
 
 
 # ─────────────────────────────── создание записи ──────────────────────────────
+
+
+async def _check_org_daily_limit(session: AsyncSession, org: Organization, now: datetime) -> None:
+    """Защита расписания СТО от флуда: не больше N записей из виджета за сутки (любой статус —
+    отменённые тоже считаются, иначе лимит обходится отменой). Посты СТО уже заблокированы
+    (_day_context), поэтому параллельные заявки считаются по очереди. Записи мастера не ограничены.
+    """
+    limit = get_settings().booking_daily_limit_per_org
+    created = await session.scalar(
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.organization_id == org.id,
+            Booking.source == BookingSource.CLIENT_WIDGET,
+            Booking.created_at > now - timedelta(days=1),
+        )
+    )
+    if created >= limit:
+        raise OrgDailyLimit(f"Онлайн-запись временно недоступна. Позвоните в СТО: {org.phone}")
 
 
 async def _check_client_limits(
@@ -236,9 +276,9 @@ async def create_booking(
     manage_token — секрет из ссылки на талон; в БД лежит только его хеш, так что показать его
     можно один раз — в ответе на создание.
 
-    Защита от гонок — не блокировками приложения, а констрейнтом ex_bookings_no_overlap:
-    пробуем вставить на каждый свободный пост в SAVEPOINT; если параллельная транзакция
-    успела занять пост, БД вернёт 23P01 и мы пробуем следующий. Если не осталось постов — 409.
+    Защита от гонок: посты СТО блокируются на время создания (см. _day_context), а последний рубеж —
+    констрейнт ex_bookings_no_overlap: вставляем на каждый свободный пост в SAVEPOINT; если пост всё же
+    заняли (23P01 или дедлок 40P01), пробуем следующий. Если не осталось постов — 409.
     """
     now = now or _now()
     validate_day(org, day, now)
@@ -250,6 +290,7 @@ async def create_booking(
         raise SlotUnavailable("Это время недоступно. Выберите другое")
 
     end_utc = start_utc + timedelta(minutes=service.duration_minutes)
+    await _check_org_daily_limit(session, org, now)
     await _check_client_limits(session, org, client_phone, start_utc, end_utc, now)
     candidates = slotmath.free_bays_at(start_utc, end_utc, busy)
     status = BookingStatus.CONFIRMED if org.auto_confirm else BookingStatus.PENDING
@@ -276,8 +317,8 @@ async def create_booking(
                 session.add(booking)
                 await session.flush()
             return booking, token
-        except IntegrityError as exc:
-            if not is_exclusion_violation(exc):
+        except DBAPIError as exc:
+            if not is_bay_conflict(exc):
                 raise
             continue  # пост заняли между чтением и вставкой — пробуем следующий
 
@@ -313,8 +354,8 @@ async def create_manual_booking(
     stmt = select(WorkBay).where(WorkBay.organization_id == org.id, WorkBay.is_active.is_(True))
     if work_bay_id is not None:
         stmt = stmt.where(WorkBay.id == work_bay_id)
-    # FOR SHARE — см. _day_context: не даём отключить пост посреди создания записи
-    stmt = stmt.order_by(WorkBay.sort_order, WorkBay.name, WorkBay.id).with_for_update(read=True)
+    # FOR NO KEY UPDATE — см. _day_context: записи на пост создаются по очереди, пост не отключить посреди создания
+    stmt = stmt.order_by(WorkBay.sort_order, WorkBay.name, WorkBay.id).with_for_update(key_share=True)
     bays = list(await session.scalars(stmt))
     if work_bay_id is not None and not bays:
         raise NotFound("Пост не найден")
@@ -344,8 +385,8 @@ async def create_manual_booking(
                 session.add(booking)
                 await session.flush()
             return booking
-        except IntegrityError as exc:
-            if not is_exclusion_violation(exc):
+        except DBAPIError as exc:
+            if not is_bay_conflict(exc):
                 raise
     raise SlotUnavailable(
         "Выбранный пост занят в это время" if work_bay_id else "На это время нет свободных постов"
@@ -464,20 +505,61 @@ async def list_day_bookings(session: AsyncSession, org: Organization, day: date)
     return list(result)
 
 
-async def expire_pending(session: AsyncSession, *, now: datetime | None = None) -> list[Booking]:
+def _awaiting_delivery(now: datetime) -> ColumnElement[bool]:
+    """Уведомление в Telegram ещё не дошло, но чат привязан и окно повторов не истекло."""
+    return and_(
+        Booking.notified_at.is_(None),
+        Organization.telegram_chat_id.is_not(None),
+        Booking.created_at >= now - NOTIFY_RETRY_WINDOW,
+    )
+
+
+async def undelivered_booking_ids(
+    session: AsyncSession, *, now: datetime | None = None, limit: int = 20
+) -> list[uuid.UUID]:
+    """Активные записи из виджета, о которых СТО ещё не узнало из Telegram (старые первыми).
+
+    Совсем свежие пропускаем: их прямо сейчас отправляет фоновая задача эндпоинта /book.
+    """
+    now = now or _now()
+    result = await session.scalars(
+        select(Booking.id)
+        .join(Organization, Booking.organization_id == Organization.id)
+        .where(
+            _awaiting_delivery(now),
+            Booking.source == BookingSource.CLIENT_WIDGET,
+            Booking.status.in_(ACTIVE_STATUSES),
+            Booking.created_at <= now - NOTIFY_RETRY_GRACE,
+        )
+        .order_by(Booking.created_at)
+        .limit(limit)
+    )
+    return list(result)
+
+
+async def expire_pending(
+    session: AsyncSession, *, now: datetime | None = None, require_delivery: bool = False
+) -> list[Booking]:
     """Pending-записи, на которые владелец не ответил за pending_timeout_minutes.
 
+    Таймер идёт с момента доставки уведомления (notified_at), а если его нет — с создания записи.
+    require_delivery=True (бот работает): запись, о которой владелец ещё не узнал, не истекает, пока
+    идут повторы отправки (NOTIFY_RETRY_WINDOW) — клиент не получает отказ из-за сбоя Telegram.
     Действие задаёт СТО: 'confirm' или 'reject'. SKIP LOCKED — безопасно при нескольких воркерах.
     """
     now = now or _now()
+    conditions = [
+        Booking.status == BookingStatus.PENDING,
+        func.coalesce(Booking.notified_at, Booking.created_at)
+        + Organization.pending_timeout_minutes * literal_column("interval '1 minute'")
+        < now,
+    ]
+    if require_delivery:
+        conditions.append(not_(_awaiting_delivery(now)))
     stmt = (
         select(Booking)
         .join(Organization, Booking.organization_id == Organization.id)
-        .where(
-            Booking.status == BookingStatus.PENDING,
-            Booking.created_at + Organization.pending_timeout_minutes * literal_column("interval '1 minute'")
-            < now,
-        )
+        .where(*conditions)
         .with_for_update(of=Booking, skip_locked=True)
     )
     expired = list(await session.scalars(stmt))

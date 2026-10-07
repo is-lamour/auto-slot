@@ -1,14 +1,17 @@
 """Уведомления владельцу СТО в Telegram: рендер сообщений, клавиатуры, отправка."""
 
+import asyncio
 import html
 import logging
+import time
 import uuid
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
+from sqlalchemy import update
 
 from app.bot.callbacks import BookingCb, ScheduleCb
 from app.core import database
@@ -136,38 +139,91 @@ def render_schedule(org_name: str, bookings: list[Booking], tz: ZoneInfo, day: d
 
 
 class TelegramService:
-    """Тонкая обёртка над Bot. Если токен не задан, bot=None и всё превращается в no-op с логом."""
+    """Тонкая обёртка над Bot. Если токен не задан, bot=None и всё превращается в no-op с логом.
+
+    Сессию БД на время сетевого вызова не держим: читаем данные, закрываем сессию, идём в Telegram,
+    результат пишем отдельной короткой сессией. Иначе зависший Telegram исчерпал бы пул соединений.
+    """
+
+    # Паузы между попытками сообщить об отмене клиентом (в БД эта отправка не отслеживается)
+    CANCEL_RETRY_DELAYS: tuple[float, ...] = (1.0, 3.0)
+    MAX_FLOOD_SLEEP = 30.0
 
     def __init__(self) -> None:
         self.bot: Bot | None = None
+        self._paused_until = 0.0  # time.monotonic(): до этого момента Telegram просил не писать (429)
 
-    async def notify_new_booking(self, booking_id: uuid.UUID) -> None:
-        """Фоновая задача после создания записи. Никогда не бросает исключений."""
+    @property
+    def flood_paused(self) -> bool:
+        return time.monotonic() < self._paused_until
+
+    def _pause(self, exc: TelegramRetryAfter) -> None:
+        self._paused_until = time.monotonic() + float(exc.retry_after)
+
+    async def notify_new_booking(self, booking_id: uuid.UUID) -> bool:
+        """Отправляет карточку записи в чат СТО. True — доставлено (или уже было доставлено).
+
+        Никогда не бросает исключений. Недоставленное остаётся с notified_at=NULL —
+        его дошлёт retry_undelivered из фонового воркера.
+        """
         try:
             if self.bot is None:
                 log.info("Telegram disabled: booking %s created without notification", booking_id)
-                return
+                return False
+            if self.flood_paused:
+                return False
             async with database.SessionLocal() as session:
                 booking = await booking_service.get_booking(session, booking_id)
+                if booking.notified_at is not None:
+                    return True
                 chat_id = booking.organization.telegram_chat_id
                 if chat_id is None:
                     log.warning(
                         "Org %s has no Telegram chat linked: booking %s not announced",
                         booking.organization.slug, booking_id,
                     )
-                    return
-                msg = await self.bot.send_message(
-                    chat_id,
-                    render_booking_message(booking),
-                    reply_markup=booking_keyboard(booking),
-                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                    return False
+                text = render_booking_message(booking)
+                keyboard = booking_keyboard(booking)
+
+            msg = await self.bot.send_message(
+                chat_id, text, reply_markup=keyboard, link_preview_options=LinkPreviewOptions(is_disabled=True)
+            )
+
+            async with database.SessionLocal() as session:
+                await session.execute(
+                    update(Booking)
+                    .where(Booking.id == booking_id)
+                    .values(tg_message_id=msg.message_id, notified_at=datetime.now(timezone.utc))
                 )
-                booking.tg_message_id = msg.message_id
                 await session.commit()
+            return True
+        except TelegramRetryAfter as exc:
+            self._pause(exc)
+            log.warning("Telegram flood limit: booking %s will be announced in %ss", booking_id, exc.retry_after)
         except TelegramAPIError:
             log.exception("Telegram API error while notifying about booking %s", booking_id)
         except Exception:
             log.exception("Unexpected error while notifying about booking %s", booking_id)
+        return False
+
+    async def retry_undelivered(self, *, now: datetime | None = None) -> int:
+        """Досылает уведомления о записях, которые не дошли (сбой сети, 429, рестарт). Возвращает число доставленных."""
+        if self.bot is None or self.flood_paused:
+            return 0
+        try:
+            async with database.SessionLocal() as session:
+                ids = await booking_service.undelivered_booking_ids(session, now=now)
+        except Exception:
+            log.exception("Cannot load undelivered bookings")
+            return 0
+        delivered = 0
+        for booking_id in ids:
+            if self.flood_paused:
+                break
+            if await self.notify_new_booking(booking_id):
+                delivered += 1
+        return delivered
 
     async def refresh_booking_message(self, booking_id: uuid.UUID) -> None:
         """Обновляет текст/кнопки исходного сообщения (например, после авто-истечения pending)."""
@@ -177,15 +233,18 @@ class TelegramService:
             async with database.SessionLocal() as session:
                 booking = await booking_service.get_booking(session, booking_id)
                 chat_id = booking.organization.telegram_chat_id
-                if chat_id is None or booking.tg_message_id is None:
+                message_id = booking.tg_message_id
+                if chat_id is None or message_id is None:
                     return
-                await self.bot.edit_message_text(
-                    render_booking_message(booking),
-                    chat_id=chat_id,
-                    message_id=booking.tg_message_id,
-                    reply_markup=booking_keyboard(booking),
-                    link_preview_options=LinkPreviewOptions(is_disabled=True),
-                )
+                text = render_booking_message(booking)
+                keyboard = booking_keyboard(booking)
+            await self.bot.edit_message_text(
+                text,
+                chat_id=chat_id,
+                message_id=message_id,
+                reply_markup=keyboard,
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            )
         except TelegramBadRequest as exc:
             if "not modified" not in str(exc):
                 log.exception("Cannot refresh Telegram message for booking %s", booking_id)
@@ -204,18 +263,38 @@ class TelegramService:
                 if chat_id is None:
                     return
                 tz = ZoneInfo(booking.organization.timezone)
-                await self.bot.send_message(
-                    chat_id,
+                reply_to = booking.tg_message_id
+                text = (
                     f"🚫 <b>Клиент отменил запись</b>\n"
                     f"{e(booking.client_name)} ({e(format_phone(booking.client_phone))})\n"
                     f"{e(booking.service.name)}, {format_when(booking.start_time, booking.end_time, tz)}\n"
-                    f"Пост: {e(booking.work_bay.name)} освобождён",
-                    reply_to_message_id=booking.tg_message_id,
-                    allow_sending_without_reply=True,
-                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                    f"Пост: {e(booking.work_bay.name)} освобождён"
                 )
         except Exception:
             log.exception("Cannot notify about client cancellation of booking %s", booking_id)
+            return
+
+        delays = (*self.CANCEL_RETRY_DELAYS, None)  # None — попытка последняя
+        for attempt, delay in enumerate(delays, start=1):
+            try:
+                await self.bot.send_message(
+                    chat_id,
+                    text,
+                    reply_to_message_id=reply_to,
+                    allow_sending_without_reply=True,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                )
+                return
+            except Exception as exc:
+                if delay is None:
+                    log.exception("Cannot notify about client cancellation of booking %s", booking_id)
+                    return
+                if isinstance(exc, TelegramRetryAfter):
+                    delay = min(float(exc.retry_after), self.MAX_FLOOD_SLEEP)
+                log.warning(
+                    "Client cancellation of booking %s not delivered (attempt %d): %s", booking_id, attempt, exc
+                )
+                await asyncio.sleep(delay)
 
 
 telegram = TelegramService()

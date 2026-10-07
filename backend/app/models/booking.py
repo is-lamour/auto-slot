@@ -55,6 +55,7 @@ class Booking(Base):
         Index("ix_bookings_org_start", "organization_id", "start_time"),
         Index("ix_bookings_status_created", "status", "created_at"),
         Index("ix_bookings_org_phone", "organization_id", "client_phone"),
+        Index("ix_bookings_org_created", "organization_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
@@ -79,6 +80,9 @@ class Booking(Base):
     )
     # id сообщения с уведомлением в Telegram — чтобы обновлять его при смене статуса
     tg_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    # Когда уведомление о записи дошло до Telegram-чата СТО. NULL — ещё не доставлено:
+    # фоновый воркер повторяет отправку, а таймер авто-истечения pending стартует с доставки
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # SHA-256 секретного токена из ссылки на талон (/b/{slug}/t/{token}); сам токен не хранится.
     # NULL у записей, созданных мастером, и у старых записей
     manage_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)

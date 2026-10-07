@@ -42,6 +42,13 @@ class TooManyBookings(DomainError):
     code = "too_many_bookings"
 
 
+class OrgDailyLimit(DomainError):
+    """Суточный лимит записей из виджета на одно СТО (защита расписания от флуда)."""
+
+    status_code = 409
+    code = "org_daily_limit"
+
+
 class BayHasActiveBookings(DomainError):
     status_code = 409
     code = "bay_has_active_bookings"

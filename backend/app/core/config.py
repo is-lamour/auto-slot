@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     # Доверять X-Forwarded-For (включать только за Nginx/Caddy)
     trust_proxy: bool = False
+    # Суточные лимиты записей из виджета: с одного IP (в памяти процесса) и на одно СТО (по БД)
+    booking_daily_limit_per_ip: int = 15
+    booking_daily_limit_per_org: int = 150
 
     # --- Фоновые задачи ---------------------------------------------------
     expiry_worker_enabled: bool = True

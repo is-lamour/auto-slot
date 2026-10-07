@@ -23,7 +23,7 @@ from app.schemas.admin_config import (
     ServiceUpdate,
     ThemeOut,
 )
-from app.services import admin_service
+from app.services import admin_service, organization_service
 
 router = APIRouter(prefix="/admin", tags=["admin: settings"], dependencies=[Depends(get_current_admin)])
 
@@ -132,7 +132,10 @@ def _to_organization_out(org: Organization) -> OrganizationOut:
 
 
 @router.get("/organization", response_model=OrganizationOut, summary="Профиль, настройки записи и оформление")
-async def get_organization(org: Organization = Depends(get_current_admin)) -> OrganizationOut:
+async def get_organization(
+    org: Organization = Depends(get_current_admin), session: AsyncSession = Depends(get_session)
+) -> OrganizationOut:
+    await organization_service.load_images(session, org)
     return _to_organization_out(org)
 
 
@@ -144,6 +147,7 @@ async def update_organization(
 ) -> OrganizationOut:
     await admin_service.update_organization(session, org, payload)
     await session.commit()
+    await organization_service.load_images(session, org)
     return _to_organization_out(org)
 
 

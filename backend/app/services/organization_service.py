@@ -13,6 +13,12 @@ async def get_by_slug(session: AsyncSession, slug: str) -> Organization:
     return org
 
 
+async def load_images(session: AsyncSession, org: Organization) -> Organization:
+    """Догружает logo_url/banner_url: колонки deferred, а ленивой загрузки в async-сессии нет."""
+    await session.refresh(org, attribute_names=["logo_url", "banner_url"])
+    return org
+
+
 async def get_by_chat_id(session: AsyncSession, chat_id: int) -> Organization | None:
     return await session.scalar(select(Organization).where(Organization.telegram_chat_id == chat_id))
 

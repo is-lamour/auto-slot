@@ -75,8 +75,10 @@ class Organization(Base):
     theme_brand: Mapped[str | None] = mapped_column(String(7))  # "#RRGGBB"
     theme_radius: Mapped[str | None] = mapped_column(String(10))  # sharp | soft | round
     # https-ссылка (старые данные) или data-URL загруженного файла (см. schemas.admin_config._image)
-    logo_url: Mapped[str | None] = mapped_column(Text)
-    banner_url: Mapped[str | None] = mapped_column(Text)
+    # deferred: до ~0,5 МБ каждая — не тянем их в каждый SELECT (Booking.organization грузится JOIN'ом).
+    # Где нужны — догружаются явно: organization_service.load_images
+    logo_url: Mapped[str | None] = mapped_column(Text, deferred=True)
+    banner_url: Mapped[str | None] = mapped_column(Text, deferred=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -2,11 +2,11 @@ import datetime as dt
 import uuid
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
-from app.core.rate_limit import rate_limit
+from app.core.rate_limit import booking_quota, rate_limit
 from app.models import Booking
 from app.schemas.public import (
     BookingCreate,
@@ -43,6 +43,7 @@ def _booking_public(booking: Booking) -> BookingPublic:
 @router.get("", response_model=OrganizationPublic, summary="СТО и список активных услуг")
 async def get_organization(slug: str, session: AsyncSession = Depends(get_session)) -> OrganizationPublic:
     org = await organization_service.get_by_slug(session, slug)
+    await organization_service.load_images(session, org)
     services = await booking_service.get_active_services(session, org)
     return OrganizationPublic(
         name=org.name,
@@ -86,11 +87,12 @@ async def get_slots(
     response_model=BookingCreated,
     status_code=201,
     summary="Создать запись",
-    dependencies=[Depends(rate_limit("book", limit=5, window_seconds=60))],
+    dependencies=[Depends(rate_limit("book", limit=5, window_seconds=60)), Depends(booking_quota.check)],
 )
 async def create_booking(
     slug: str,
     payload: BookingCreate,
+    request: Request,
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ) -> BookingCreated:
@@ -109,6 +111,7 @@ async def create_booking(
         comment=payload.comment,
     )
     await session.commit()  # коммитим ДО фоновой задачи: она читает запись своей сессией
+    booking_quota.consume(request)
     background.add_task(telegram.notify_new_booking, booking.id)
     return BookingCreated(**_booking_public(booking).model_dump(), manage_token=token)
 
