@@ -1,5 +1,5 @@
 import { ArrowLeft, Loader2, RotateCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { createBooking, invalidateSlots } from "@/api/public";
@@ -10,10 +10,11 @@ import { StepDetails, type FormErrors, type FormValues } from "@/components/book
 import { StepService } from "@/components/booking/StepService";
 import { StepTime } from "@/components/booking/StepTime";
 import { Success } from "@/components/booking/Success";
+import { ticketWhen, TicketsSheet } from "@/components/booking/TicketsSheet";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { formatClock, formatDateRelative, isoToDate, todayInTz } from "@/lib/dates";
+import { formatDateRelative, todayInTz } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { isCompletePhone, toE164 } from "@/lib/phone";
 import { t } from "@/lib/strings";
@@ -61,23 +62,36 @@ const SERVER_FIELD: Record<string, keyof FormErrors> = {
 /** Плашка «У вас есть запись…» для вернувшегося клиента: записи помнит само устройство, без кабинета. */
 function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
   const [tickets] = useState<StoredTicket[]>(() => upcomingTickets(slug));
+  const [listOpen, setListOpen] = useState(false);
+  const closeList = useCallback(() => setListOpen(false), []);
   const next = tickets[0];
   if (!next) return null;
 
-  const today = todayInTz(timezone);
-  const when = `${formatDateRelative(isoToDate(next.start_time, timezone), today).toLowerCase()} в ${formatClock(next.start_time, timezone)}`;
+  const rest = tickets.length - 1;
   return (
-    <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3.5 py-3">
-      <p className="text-sm">
-        {t.ticket.banner(when)}
-        {tickets.length > 1 && <span className="text-muted-foreground"> и ещё {tickets.length - 1}</span>}
-      </p>
-      <Link
-        to={ticketPath(slug, next.token)}
-        className="shrink-0 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium transition-colors hover:bg-background"
-      >
-        {t.ticket.open}
-      </Link>
+    <div className="mb-4 space-y-3 rounded-lg border border-border bg-muted px-3.5 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm">
+          {t.ticket.banner(ticketWhen(next, timezone))}
+          {rest > 0 && <span className="text-muted-foreground"> и ещё {rest}</span>}
+        </p>
+        <Link
+          to={ticketPath(slug, next.token)}
+          className="shrink-0 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium transition-colors hover:bg-background"
+        >
+          {t.ticket.open}
+        </Link>
+      </div>
+      {rest > 0 && (
+        <button
+          type="button"
+          onClick={() => setListOpen(true)}
+          className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium transition-colors hover:bg-background"
+        >
+          {t.ticket.all} ({tickets.length})
+        </button>
+      )}
+      {listOpen && <TicketsSheet slug={slug} timezone={timezone} tickets={tickets} onClose={closeList} />}
     </div>
   );
 }
@@ -335,6 +349,7 @@ export default function BookingPage() {
                 <Success
                   booking={result}
                   timezone={org.timezone}
+                  city={org.city}
                   linkUrl={ticketUrl(slug, result.manage_token)}
                   onAgain={reset}
                 />

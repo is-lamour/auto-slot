@@ -55,7 +55,8 @@ class Organization(Base):
     telegram_bind_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_bind_token)
 
     # --- настройки записи ---
-    auto_confirm: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Новые СТО подтверждают записи сразу; ручное подтверждение — тумблер в настройках
+    auto_confirm: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     slot_step_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
     min_lead_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
     pending_timeout_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
@@ -67,8 +68,9 @@ class Organization(Base):
     # --- оформление страницы записи (всё необязательно: без темы виджет нейтральный) ---
     theme_brand: Mapped[str | None] = mapped_column(String(7))  # "#RRGGBB"
     theme_radius: Mapped[str | None] = mapped_column(String(10))  # sharp | soft | round
-    logo_url: Mapped[str | None] = mapped_column(String(500))
-    banner_url: Mapped[str | None] = mapped_column(String(500))
+    # https-ссылка (старые данные) или data-URL загруженного файла (см. schemas.admin_config._image)
+    logo_url: Mapped[str | None] = mapped_column(Text)
+    banner_url: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

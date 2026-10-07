@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setToken } from "@/lib/adminSession";
+import { fileToDataUrl, ImageError } from "@/lib/image";
 import { toDay, toDraft, validateDay } from "@/lib/schedule";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import BaysPage from "@/pages/admin/BaysPage";
@@ -10,6 +11,15 @@ import SchedulePage from "@/pages/admin/SchedulePage";
 import ServicesPage from "@/pages/admin/ServicesPage";
 import SettingsPage from "@/pages/admin/SettingsPage";
 import type { AdminBay, AdminOrganizationFull, AdminSchedule, AdminService, DaySchedule } from "@/types";
+
+// Реальный resize требует canvas, которого нет в jsdom: подменяем только его (проверки типа/размера покрыты в branding.test)
+vi.mock("@/lib/image", async (original) => ({
+  ...(await original<typeof import("@/lib/image")>()),
+  fileToDataUrl: vi.fn(),
+}));
+
+const PNG_URL = "data:image/png;base64,iVBORw0KGgo=";
+const JPEG_URL = "data:image/jpeg;base64,/9j/4AAQ";
 
 const json = (status: number, body?: unknown) =>
   body === undefined
@@ -68,6 +78,7 @@ const renderAt = (path: string) =>
 
 beforeEach(() => {
   vi.unstubAllGlobals();
+  vi.mocked(fileToDataUrl).mockReset();
   setToken("jwt");
 });
 
@@ -379,16 +390,22 @@ describe("настройки СТО", () => {
     await user.type(name, "Кочевник Авто");
     await user.type(screen.getByLabelText("Фирменный цвет"), "#2563EB");
     await user.click(screen.getByRole("radio", { name: "Круглые" }));
-    await user.type(screen.getByLabelText("Ссылка на логотип"), "https://example.com/logo.png");
+    vi.mocked(fileToDataUrl).mockResolvedValueOnce(PNG_URL);
+    await user.upload(screen.getByLabelText("Логотип"), new File(["x"], "logo.png", { type: "image/png" }));
+    expect(await screen.findByAltText("Логотип: предпросмотр")).toHaveAttribute("src", PNG_URL);
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(vi.mocked(fileToDataUrl)).toHaveBeenCalledWith(expect.any(File), "logo");
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
       name: "Кочевник Авто",
       phone: "+77011234567",
       address: "Абая 1",
       city: "Алматы",
-      theme: { brand: "#2563eb", radius: "round", logo_url: "https://example.com/logo.png", banner_url: null },
+      auto_confirm: false,
+      pending_timeout_minutes: 30,
+      pending_timeout_action: "reject",
+      theme: { brand: "#2563eb", radius: "round", logo_url: PNG_URL, banner_url: null },
     });
   });
 
@@ -410,20 +427,151 @@ describe("настройки СТО", () => {
     expect(preview.style.getPropertyValue("--radius")).toBe("0.25rem");
   });
 
-  it("блокирует неверные цвет, ссылку и телефон до запроса", async () => {
+  it("блокирует неверные цвет, телефон и таймаут до запроса", async () => {
     const user = userEvent.setup();
     const calls = mockApi({ "GET /admin/auth/me": () => json(200, ORG), "GET /admin/organization": () => json(200, FULL) });
     renderAt("/admin/settings");
     await screen.findByLabelText("Название");
     await user.type(screen.getByLabelText("Фирменный цвет"), "red");
-    await user.type(screen.getByLabelText("Ссылка на баннер"), "http://insecure.example/b.png");
     await user.clear(screen.getByLabelText("Телефон"));
+    await user.clear(screen.getByLabelText("Сколько ждать ответа, минут"));
+    await user.type(screen.getByLabelText("Сколько ждать ответа, минут"), "0");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
     expect(screen.getByText("Цвет в формате #RRGGBB")).toBeInTheDocument();
-    expect(screen.getByText("Ссылка должна начинаться с https://")).toBeInTheDocument();
     expect(screen.getByText("Введите 10 цифр номера")).toBeInTheDocument();
+    expect(screen.getByText("От 1 до 1440 минут")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("баннер и логотип: стандартные, пока ничего не загружено; загрузка, ошибка и «Убрать»", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, { ...FULL, theme: { ...FULL.theme, logo_url: PNG_URL } }),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    await screen.findByLabelText("Название");
+    const preview = screen.getByLabelText("Так увидит клиент");
+    expect(within(preview).getByTestId("default-banner")).toBeInTheDocument(); // баннера нет — стандартный
+    expect(within(preview).queryByTestId("default-logo")).not.toBeInTheDocument(); // логотип уже загружен
+
+    // файл не подходит → понятная ошибка, значение не меняется
+    vi.mocked(fileToDataUrl).mockRejectedValueOnce(new ImageError("type"));
+    await user.upload(screen.getByLabelText("Баннер"), new File(["x"], "doc.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText("Выберите картинку PNG, JPEG или WebP")).toBeInTheDocument();
+    expect(within(preview).getByTestId("default-banner")).toBeInTheDocument();
+
+    vi.mocked(fileToDataUrl).mockResolvedValueOnce(JPEG_URL);
+    await user.upload(screen.getByLabelText("Баннер"), new File(["x"], "b.jpg", { type: "image/jpeg" }));
+    expect(await screen.findByAltText("Баннер: предпросмотр")).toHaveAttribute("src", JPEG_URL);
+    expect(screen.queryByText("Выберите картинку PNG, JPEG или WebP")).not.toBeInTheDocument();
+    expect(within(preview).queryByTestId("default-banner")).not.toBeInTheDocument();
+
+    // «Убрать» у логотипа возвращает стандартный
+    await user.click(screen.getAllByRole("button", { name: "Убрать" })[0]);
+    expect(within(preview).getByTestId("default-logo")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body.theme).toMatchObject({ logo_url: null, banner_url: JPEG_URL });
+  });
+
+  it("автоподтверждение: тумблер прячет таймауты и уходит в PATCH", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    const toggle = await screen.findByRole("switch", { name: /Автоматически подтверждать записи/ });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByLabelText("Сколько ждать ответа, минут")).toBeInTheDocument();
+    expect(screen.getByText(/Заявки ждут вашего подтверждения/)).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.queryByLabelText("Сколько ждать ответа, минут")).not.toBeInTheDocument();
+    expect(screen.getByText(/Клиент сразу видит/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    const body = calls.find((c) => c.method === "PATCH")?.body;
+    expect(body.auto_confirm).toBe(true);
+    expect(body).not.toHaveProperty("pending_timeout_minutes");
+  });
+
+  it("таймаут и действие при ручном подтверждении сохраняются", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    const minutes = await screen.findByLabelText("Сколько ждать ответа, минут");
+    await user.clear(minutes);
+    await user.type(minutes, "45");
+    await user.selectOptions(screen.getByLabelText("Если не ответили вовремя"), "confirm");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+      auto_confirm: false,
+      pending_timeout_minutes: 45,
+      pending_timeout_action: "confirm",
+    });
+  });
+
+  it("часовой пояс: меняется из списка, без смены в PATCH не уходит", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    const select = await screen.findByLabelText("Часовой пояс");
+    expect(select).toHaveValue("Asia/Almaty");
+    expect(within(select).getAllByRole("option")).toHaveLength(8);
+
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("timezone");
+
+    await user.selectOptions(select, "Asia/Bishkek");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText(/Часовой пояс изменён/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PATCH")[1].body.timezone).toBe("Asia/Bishkek");
+  });
+
+  it("смена часового пояса при активных записях: 409 показывается у поля", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": () =>
+        json(409, { detail: "Нельзя сменить часовой пояс: есть активные будущие записи (3)", code: "conflict" }),
+    });
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Часовой пояс"), "Asia/Bishkek");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText(/есть активные будущие записи \(3\)/)).toBeInTheDocument();
+    expect(screen.queryByText("Сохранено")).not.toBeInTheDocument();
+  });
+
+  it("пояс вне списка (старые данные) не ломает сохранение остального", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, { ...FULL, timezone: "Europe/Moscow" }),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    expect(await screen.findByLabelText("Часовой пояс")).toHaveValue("Europe/Moscow");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("timezone");
   });
 
   it("422 с сервера привязывается к полю", async () => {

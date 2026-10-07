@@ -5,9 +5,9 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
-  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 191 tests passing.
-  - Frontend: 90 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
-  - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 2 tests pass in ~20s: `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
+  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 201 tests passing.
+  - Frontend: 109 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
+  - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 3 tests pass in ~22s: `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
 - **Database Concurrency & Integrity:**
@@ -15,7 +15,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
   - Race condition prevention on work-bay deactivation vs booking: `FOR SHARE` on booking creation, `FOR UPDATE` on bay deactivation.
   - Multi-tenant isolation: Full scoping by `organization_id`; foreign resources return `404 Not Found`.
 - **Time & Scheduling:**
-  - DB stores UTC (`timestamptz`), slots computed in `organization.timezone` (Asia/Almaty UTC+5).
+  - DB stores UTC (`timestamptz`), slots computed in `organization.timezone` (default Asia/Almaty UTC+5). Timezone is editable (PATCH `/admin/organization`) from a closed list `ALLOWED_TIMEZONES` (Almaty, Qyzylorda, Aqtau, Aqtobe, Atyrau, Oral, Tashkent, Bishkek); a change returns `409 conflict` while active future bookings exist (schedule is wall-clock, bookings are UTC).
   - Schedule rules support multiple daily windows (lunch breaks) + `ScheduleException` (day off or one-off shift).
   - Pending reservation timeout auto-handling.
 - **Client protection & tickets (no client account):**
@@ -42,14 +42,17 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
   - Kazakhstan license plate input component.
   - Dynamic theming via CSS variables (`brand`, `radius`), dark mode support.
   - Localization support (`strings.ts`, ready for Kazakh/Russian). 50 tests passing.
-- **Client tickets:** page `/b/:slug/t/:token` (`pages/client/TicketPage.tsx`) — status, copy link, two-step cancel. `Success` component is shared by "just booked" and the ticket page. Tickets are kept per slug in `localStorage` (`autoslot:tickets:{slug}`, `lib/tickets.ts`); `TicketBanner` on the service step shows "У вас есть запись …" for upcoming ones; closed tickets are pruned when the ticket page loads.
+- **Client tickets:** page `/b/:slug/t/:token` (`pages/client/TicketPage.tsx`) — status, copy link, two-step cancel. `Success` component is shared by "just booked" and the ticket page. Tickets are kept per slug in `localStorage` (`autoslot:tickets:{slug}`, `lib/tickets.ts`); `TicketBanner` on the service step shows "У вас есть запись …" for upcoming ones; with several, "и ещё N" + button "Все записи (N)" opens `TicketsSheet` (Modal) listing every active ticket, each linking to its own `/b/:slug/t/:token`; closed tickets are pruned when the ticket page loads.
   - "Позже" date-strip button verified in headless Chrome at 390 and 1280 px: not cropped (trailing spacer works).
 - **Admin Panel (`/admin`, Stage 1 done):**
   - Files: `api/admin.ts` (Bearer client, 401 → `clearToken()`), `lib/adminSession.ts` (localStorage JWT + subscribe, syncs across tabs), `lib/adminStrings.ts` (`ta` strings), `pages/admin/{AdminLayout,AuthPage,LoginPage,BookingsPage}.tsx`, `components/admin/{BookingCard,DayNav,QuickBookingSheet,StatusBadge}.tsx`, tests in `src/test/admin.test.tsx`.
   - **Auth (`/admin/auth?token=`, `/admin/login`):** magic-link exchange via `POST /admin/auth/verify-magic-link`. One token = one request (module-level in-flight map, protects against the StrictMode double effect burning the single-use token). `/admin/login` only explains `/login` in the bot (no password). `AdminLayout` checks `GET /admin/auth/me`; no token or 401 → redirect to `/admin/login` (with "session expired" note if there was a token). Network/5xx errors show "Повторить", they do not log out. `useAdminOrg()` gives the org inside the layout.
   - **Bookings (`/admin`, `/admin/bookings` redirects here):** one day at a time (`?d=YYYY-MM-DD`, default today in org timezone), `DayNav` (arrows, Сегодня, Завтра, date picker). Grouped by active work bays (empty bay = "Свободно"; archived bay shown only if it has bookings), sorted by time. Actions: pending → Подтвердить / Отклонить; confirmed → Завершить / Отменить. Reject/cancel need inline confirmation. `409 invalid_transition` → "Статус уже изменился" + silent reload of the same day (no skeleton flash). Cancelled/rejected hidden behind a toggle. Stale responses are discarded when switching days quickly.
   - **Quick Booking (`QuickBookingSheet`):** FAB "+ Запись", bottom sheet on mobile. Fields: service (active only), bay (default "any free"), date, time (`<input type=time>`, suggested next half hour — there is NO admin slots endpoint, so conflicts are caught by the backend), name, phone (+7, 10 digits), car, KZ plate, comment. `POST /admin/bookings/quick`; `409 slot_unavailable` stays in the form with a message; 422 field errors map back to fields. Creating on another day jumps to that day.
-- **Admin management (Stage 2 done):** nav strip `AdminNav` in `AdminLayout`; pages `ServicesPage`, `BaysPage` (reorder renumbers sort_order 1..n; 409 -> inline message), `SchedulePage` (`lib/schedule.ts`: day = hours + breaks <-> API windows; exceptions add/delete), `SettingsPage` (profile + theme + live preview). Shared: `Modal`, `ResourceGate`, `ServiceForm`, `lib/useResource.ts`. `request()` handles 204. Tests: `src/test/admin-manage.test.tsx` (19). Not covered in UI: auto_confirm, slot_step, lead time, pending timeout settings (API supports them).
+- **Admin management (Stage 2 done):** nav strip `AdminNav` in `AdminLayout`; pages `ServicesPage`, `BaysPage` (reorder renumbers sort_order 1..n; 409 -> inline message), `SchedulePage` (`lib/schedule.ts`: day = hours + breaks <-> API windows; exceptions add/delete), `SettingsPage` (profile + timezone select + auto-confirm switch + pending timeout/action (shown only when auto-confirm is off) + theme + logo/banner upload + live preview). Shared: `Modal`, `ResourceGate`, `ServiceForm`, `lib/useResource.ts`. `request()` handles 204. Tests: `src/test/admin-manage.test.tsx` (19). Not covered in UI: slot_step and lead time (API supports them). After a timezone change the admin header/"today" use the old zone until the page is reloaded (a hint is shown).
+  - **Branding (done):** logo/banner are uploaded as files, not links: `lib/image.ts` resizes in the browser (logo fit 256x256 PNG, banner cover-crop 1200x400 WebP/JPEG, <= 380 KB) and the API stores a data-URL (`organizations.logo_url/banner_url` are `Text`, migration 0005; backend accepts png/jpeg/webp data-URL <= 400 KB with magic-bytes check, no SVG, or a legacy https link). Public `GET /public/{slug}` therefore carries the images inline (known cost; move to files/bytea endpoint if payload becomes a problem). Defaults are generated inline: `OrgBranding.tsx` (brand-colour gradient banner with a car, circle with the first letter as logo). The banner is now shown at the top of the booking page and the ticket (`OrgHeader`).
+  - **Maps:** the address in `OrgHeader` and in the ticket's "Где" row is a button (`AddressLink`) opening a menu: 2ГИС / Яндекс Карты / Google Maps (https search links by "address, city", `lib/maps.ts`).
+  - **Defaults:** `organizations.auto_confirm` now defaults to `true` for NEW orgs (existing orgs keep their value).
 - **Pending Frontend Tasks:**
   - Admin panel not yet seen visually with live data / on a real phone (only tests + typecheck + build).
   - Not tested on a real phone yet (laptop and phone were on different networks).
@@ -70,12 +73,25 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
   (Docker Desktop must be running; if the container is gone: `docker run -d --name autoslot-test-pg -e POSTGRES_USER=autoslot -e POSTGRES_PASSWORD=autoslot -p 127.0.0.1:15432:5432 postgres:16-alpine`).
   Port 5432 on this machine belongs to an unrelated Odoo PostgreSQL — never use it.
 
-## 6. Next Priorities (Stage 1 and Stage 2 of the admin UI are done)
-Done in Stage 2 (this session, uncommitted): services, bays, schedule, settings screens + nav; see section 3. Verified only by tests/typecheck/build, not yet seen in a browser with live data.
-1. Visual check of the admin panel with live data (user wants to review it). Login needs a JWT: normally via the Telegram bot `/login` (needs BotFather token + owner binding, user has not confirmed the bot is configured). Fallback offered: seed "Nomad Auto" and mint a JWT for the demo org directly (no Telegram).
-2. Optional admin UI gaps: org settings `auto_confirm`, `slot_step_minutes`, `min_lead_minutes`, `pending_timeout_*` (API exists, no UI); header org name does not refresh after saving settings; mobile layout not checked on a real phone.
-3. Real-device smoke test (hotspot or tunnel with the user's OK) with a live Telegram bot.
-4. Pilot stages from the plan: first real deployment (infra files are ready, see "Production infrastructure" below), monitoring, CI, onboarding of the first STO.
+## 6. Session summary and next steps (updated 2026-10-07)
+
+**Check status (all green at last run):** backend pytest 201 passed (one run in four showed a failure in `test_concurrency.py::test_parallel_overlapping_but_different_start_times`; it passed alone 5/5 and in 3 later full runs, does not touch changed code, looks flaky: capture the assertion message if it recurs); frontend vitest 109 passed, `tsc --noEmit` clean, `npm run build` ok; Playwright E2E 3 passed (~21s).
+
+**Latest features (all committed):**
+- Client: `TicketsSheet` (all active tickets, each links to its own `/b/:slug/t/:token`); address is a button with a 2ГИС / Яндекс Карты / Google Maps menu (header and ticket); banner shown on top of the booking page and ticket; generated default logo (letter in a circle) and banner (brand gradient + car).
+- Admin settings: logo/banner uploaded as files (browser resize, data-URL in DB, migration 0005); auto-confirm switch (default `true` for NEW orgs; pending timeout/action only when off); timezone select from a closed list, `409 conflict` while active future bookings exist.
+- Docs: `SYSTEM_CONTEXT.md`, `README.md`, `DEPLOY.md` updated.
+
+**Production readiness:** `Caddyfile`, `docker-compose.prod.yml`, `frontend/Dockerfile`, `.env.prod.example`, `DEPLOY.md` are ready and validated locally (compose config, image builds, `caddy validate`). NOT verified: full-stack run, real Let's Encrypt certificate, live Telegram webhook, a real VPS (see section 7).
+
+**Known limits / decisions:** no roles in admin (access = whoever owns the bound private bot chat; `/login` private-chat only; binding a group would let members press confirm buttons but nobody could open the admin); posts = capacity (no staff assignment); rate limiter is in-process (one backend replica); after a timezone change the admin header/"today" use the old zone until reload; images travel inline in `GET /public/{slug}`; slot_step and min_lead have no UI; mobile layout and map/gallery behaviour not tried on a real phone.
+
+**Next steps:**
+1. Deploy to a VPS following `DEPLOY.md` (needs: server IP + SSH, domain with an A record, BotFather token/username). Secrets go straight into the server `.env`, never into chat.
+2. Live smoke test with the real domain and bot: `/health`, `/docs` -> 404, `getWebhookInfo`, `/b/<slug>`, `/login` -> admin, test booking from a phone, Telegram card with confirm buttons, 2ГИС/Яндекс links on a phone, logo/banner upload from the phone gallery.
+3. Then: monitoring/backups cron in place, CI, onboarding of the first STO, optional staff roles / separate access for employees.
+
+Start of next session: read this file, run `npm test` and `npm run typecheck` in `frontend/` (109 tests) and, with Docker running, backend pytest and `npx playwright test` to confirm the baseline, then continue with step 1.
 
 ## 7. Production infrastructure (Stage 3, files prepared; NOT yet run on a real server)
 - Files: `docker-compose.prod.yml`, `Caddyfile`, `frontend/Dockerfile`, root `.dockerignore`, `.env.prod.example`, `DEPLOY.md` (Ubuntu VPS step by step, seed, checks, update, `pg_dump` backup + cron + restore).
@@ -84,6 +100,3 @@ Done in Stage 2 (this session, uncommitted): services, bays, schedule, settings 
 - Compose sets itself from `DOMAIN`: `APP_ENV=prod`, `TELEGRAM_MODE=webhook`, `TELEGRAM_WEBHOOK_BASE_URL`, `ADMIN_BASE_URL`, `CORS_ORIGINS`, `TRUST_PROXY=true`. Required in `.env`: `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET` (>=32), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`. `.env.prod.example` sets `COMPOSE_FILE=docker-compose.prod.yml`.
 - Verified locally (Docker 29): `docker compose config` (also fails with a clear message on missing required vars), `docker compose build` for both images, `caddy validate` + `caddy fmt --diff` clean in the built image, `/srv` contains dist, backend prod settings reject a missing `JWT_SECRET`. NOT verified: full-stack smoke run (deliberately skipped: ports 80/443 on the work laptop), real Let's Encrypt issuance, live Telegram webhook delivery, behavior on a real VPS.
 - Known limits: rate limiter is in-process memory (single backend replica only); caddy image runs as root (default caddy image).
-5. Commit the uncommitted work (Stage 1 + Stage 2 files) when the user asks.
-
-Start of next session: read this file, run `npm test` / `npm run typecheck` in `frontend/` to confirm the baseline (90 tests), then continue with item 1.

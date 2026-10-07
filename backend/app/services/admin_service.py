@@ -137,8 +137,26 @@ _THEME_COLUMNS = {
 }
 
 
-async def update_organization(session: AsyncSession, org: Organization, data: OrganizationUpdate) -> Organization:
+async def update_organization(
+    session: AsyncSession, org: Organization, data: OrganizationUpdate, *, now: datetime | None = None
+) -> Organization:
     changes = data.model_dump(exclude_unset=True, exclude={"theme"})
+    if changes.get("timezone", org.timezone) != org.timezone:
+        # Записи хранятся в UTC, а график — в местных часах: со сменой пояса визиты клиентов сдвинулись бы
+        upcoming = await session.scalar(
+            select(func.count())
+            .select_from(Booking)
+            .where(
+                Booking.organization_id == org.id,
+                Booking.status.in_(ACTIVE_STATUSES),
+                Booking.end_time > (now or datetime.now(timezone.utc)),
+            )
+        )
+        if upcoming:
+            raise Conflict(
+                f"Нельзя сменить часовой пояс: есть активные будущие записи ({upcoming}). "
+                "Отмените или завершите их, затем повторите"
+            )
     for field, value in changes.items():
         setattr(org, field, value)
     if data.theme is not None:

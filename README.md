@@ -172,7 +172,7 @@ WHERE (status IN ('pending', 'confirmed'))
 | PATCH | `/admin/work-bays/{id}` | имя, `sort_order`, `is_active`. Отключить пост с активными будущими записями нельзя → `409 bay_has_active_bookings` |
 | GET / POST | `/admin/services` | услуги (включая скрытые) / добавить (цена в ₸, 5–720 мин) |
 | PATCH | `/admin/services/{id}` | любые поля, скрыть = `is_active=false` (уже созданные записи не меняются) |
-| GET / PATCH | `/admin/organization` | профиль, настройки записи (`auto_confirm`, шаг слотов, min_lead, таймаут pending) и `theme` {`brand` `#RRGGBB`, `radius` sharp/soft/round, `logo_url`, `banner_url` — только https}. `slug` и `timezone` не меняются |
+| GET / PATCH | `/admin/organization` | профиль, настройки записи (`auto_confirm`, шаг слотов, min_lead, таймаут pending) и `theme` {`brand` `#RRGGBB`, `radius` sharp/soft/round, `logo_url`, `banner_url` — data-URL png/jpeg/webp до 400 КБ (или старая https-ссылка)} и `timezone` из списка (Казахстан + соседи). `slug` не меняется; смена `timezone` → `409 conflict`, пока есть активные будущие записи. Для новых СТО `auto_confirm` по умолчанию `true` |
 | GET / PUT | `/admin/schedule` | недельный график: ровно 7 дней, у дня несколько окон (обед = два окна) или `is_day_off`; PUT атомарный. В ответе — будущие исключения |
 | POST / DELETE | `/admin/schedule/exceptions[/{id}]` | выходной на дату или **разовая рабочая смена** `start_time–end_time` (она заменяет график этого дня недели). Одно исключение на дату → иначе `409 conflict` |
 
@@ -184,7 +184,6 @@ WHERE (status IN ('pending', 'confirmed'))
 - **Rate limit** хранится в памяти процесса — достаточно для одного инстанса. За прокси включите `TRUST_PROXY=true`;
   при нескольких инстансах лимиты нужно вынести на уровень Caddy/Nginx или в Redis.
 - **Миграции** накатываются при старте контейнера — безопасно для одной реплики backend.
-- **Админ-API готов целиком.** Нет админ-панели (интерфейса), загрузки картинок (логотип и баннер — только ссылка https)
-  и создания СТО из интерфейса (пока сид-скрипт).
+- **Нет создания СТО из интерфейса** (пока сид-скрипт). Ролей в админке нет: вход получает тот, чей личный чат привязан к СТО (`/login` работает только в личке бота).
 - **Сессия админки** — только JWT без отзыва по одной сессии; отзыв — отвязка чата или смена `JWT_SECRET` (выкинет всех).
 - **Интерфейс только на русском**; тексты вынесены в `frontend/src/lib/strings.ts` для будущего казахского языка.

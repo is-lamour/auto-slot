@@ -8,6 +8,7 @@ import { downloadIcs } from "@/lib/ics";
 import { t } from "@/lib/strings";
 import { copyText } from "@/lib/tickets";
 import type { BookingPublic } from "@/types";
+import { AddressLink } from "./AddressLink";
 import { PlateBadge } from "./KzPlate";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -106,6 +107,7 @@ function CopyLink({ url }: { url: string }) {
 export function Success({
   booking,
   timezone,
+  city,
   onAgain,
   againLabel = t.bookAgain,
   linkUrl,
@@ -113,6 +115,8 @@ export function Success({
 }: {
   booking: BookingPublic;
   timezone: string;
+  /** Нужен для поиска адреса в картах (если города нет в самом адресе). */
+  city?: string;
   onAgain: () => void;
   againLabel?: string;
   /** Ссылка на талон — показываем кнопку «Скопировать». */
@@ -158,7 +162,9 @@ export function Success({
             <span className="block first-letter:uppercase">{formatDateLong(date)}</span>
             {from} – {to}
           </Row>
-          <Row label="Где">{booking.organization_address}</Row>
+          <Row label="Где">
+            <AddressLink address={booking.organization_address} city={city} align="right" icon={false} className="text-right" />
+          </Row>
           <Row label="Авто">
             {car}
             {plate && (

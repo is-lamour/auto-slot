@@ -122,6 +122,7 @@ export default function TicketPage() {
               <Success
                 booking={ticket.booking}
                 timezone={org.timezone}
+                city={org.city}
                 linkUrl={isActive(ticket.booking) ? ticketUrl(slug, token) : undefined}
                 onCancel={isActive(ticket.booking) ? doCancel : undefined}
                 againLabel={isActive(ticket.booking) ? t.bookAgain : t.ticket.bookNew}

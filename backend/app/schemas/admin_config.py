@@ -1,5 +1,6 @@
 """Схемы настройки СТО из админки: посты, услуги, организация, расписание."""
 
+import base64
 import datetime as dt
 import re
 import uuid
@@ -112,14 +113,49 @@ class ServiceUpdate(PartialUpdate):
 Radius = Literal["sharp", "soft", "round"]
 
 
-def _https_url(v: object) -> object:
-    if isinstance(v, str):
-        v = v.strip()
-        if not v:
-            return None
-        # Только https и без пробелов/кавычек: значение попадёт в <img src> публичной страницы
-        if not re.fullmatch(r"https://[^\s\"'<>]+", v):
-            raise ValueError("Ссылка должна начинаться с https:// и не содержать пробелов")
+MAX_IMAGE_BYTES = 400 * 1024  # размер файла после декодирования
+# Клиент уменьшает картинку заранее (см. frontend/src/lib/image.ts); SVG не принимаем — в нём может быть скрипт
+_DATA_URL = re.compile(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})")
+_MAGIC = {
+    "png": lambda b: b.startswith(b"\x89PNG\r\n\x1a\n"),
+    "jpeg": lambda b: b.startswith(b"\xff\xd8\xff"),
+    "webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP",
+}
+
+# Часовые пояса, доступные в настройках: Казахстан и соседи (UTC+5 / UTC+6)
+ALLOWED_TIMEZONES = (
+    "Asia/Almaty",
+    "Asia/Qyzylorda",
+    "Asia/Aqtau",
+    "Asia/Aqtobe",
+    "Asia/Atyrau",
+    "Asia/Oral",
+    "Asia/Tashkent",
+    "Asia/Bishkek",
+)
+
+
+def _image(v: object) -> object:
+    """https-ссылка (старые данные) или data-URL png/jpeg/webp до 400 КБ. Пустая строка = сброс."""
+    if not isinstance(v, str):
+        return v
+    v = v.strip()
+    if not v:
+        return None
+    # Без пробелов и кавычек: значение попадёт в <img src> публичной страницы
+    if re.fullmatch(r"https://[^\s\"'<>]+", v) and len(v) <= 500:
+        return v
+    m = _DATA_URL.fullmatch(v)
+    if m is None:
+        raise ValueError("Загрузите картинку PNG, JPEG или WebP")
+    try:
+        raw = base64.b64decode(m.group(2), validate=True)
+    except ValueError as exc:
+        raise ValueError("Файл повреждён") from exc
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ValueError("Картинка больше 400 КБ")
+    if not _MAGIC[m.group(1)](raw):
+        raise ValueError("Содержимое файла не совпадает с его форматом")
     return v
 
 
@@ -146,11 +182,11 @@ class ThemeUpdate(BaseModel):
 
     brand: str | None = None
     radius: Radius | None = None
-    logo_url: str | None = Field(default=None, max_length=500)
-    banner_url: str | None = Field(default=None, max_length=500)
+    logo_url: str | None = None
+    banner_url: str | None = None
 
     _brand_v = field_validator("brand", mode="before")(_brand)
-    _url_v = field_validator("logo_url", "banner_url", mode="before")(_https_url)
+    _image_v = field_validator("logo_url", "banner_url", mode="before")(_image)
 
 
 class OrganizationOut(BaseModel):
@@ -170,10 +206,11 @@ class OrganizationOut(BaseModel):
 
 
 class OrganizationUpdate(PartialUpdate):
-    """slug и timezone не меняются: slug — публичная ссылка, timezone сдвинул бы весь график."""
+    """slug не меняется (публичная ссылка). timezone — только из ALLOWED_TIMEZONES и только пока нет активных
+    будущих записей: график хранится в местных часах, а записи в UTC — смена пояса сдвинула бы визиты клиентов."""
 
     non_nullable = (
-        "name", "phone", "address", "city", "auto_confirm", "slot_step_minutes",
+        "name", "phone", "address", "city", "timezone", "auto_confirm", "slot_step_minutes",
         "min_lead_minutes", "pending_timeout_minutes", "pending_timeout_action", "theme",
     )
 
@@ -181,6 +218,7 @@ class OrganizationUpdate(PartialUpdate):
     phone: str | None = None
     address: str | None = Field(default=None, min_length=2, max_length=300)
     city: str | None = Field(default=None, min_length=2, max_length=80)
+    timezone: str | None = None
     auto_confirm: bool | None = None
     slot_step_minutes: int | None = Field(default=None, ge=5, le=240)
     min_lead_minutes: int | None = Field(default=None, ge=0, le=10_080)
@@ -189,6 +227,13 @@ class OrganizationUpdate(PartialUpdate):
     theme: ThemeUpdate | None = None
 
     _text = field_validator("name", "address", "city", mode="before")(_clean)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone(cls, v: str | None) -> str | None:
+        if v is not None and v not in ALLOWED_TIMEZONES:
+            raise ValueError("Выберите часовой пояс из списка")
+        return v
 
     @field_validator("phone")
     @classmethod

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import datetime as dt
 import uuid
 
@@ -12,6 +13,12 @@ from tests.test_admin_auth import auth_headers
 A = "/api/v1/admin"
 CHAT_A, CHAT_B = 555_001, 555_002
 DAY = next_weekday(2)  # среда
+
+_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+PNG = "data:image/png;base64," + base64.b64encode(_PNG).decode()
+JPEG = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 32).decode()
+WEBP = "data:image/webp;base64," + base64.b64encode(b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * 32).decode()
+BIG_PNG = "data:image/png;base64," + base64.b64encode(_PNG + b"\x00" * (400 * 1024)).decode()
 
 
 def full_week(per_day: dict[int, dict] | None = None) -> dict:
@@ -243,8 +250,10 @@ async def test_organization_get_and_patch_profile_settings_theme(session, client
 @pytest.mark.parametrize(
     "payload",
     [
-        {"slug": "hacked"},  # slug и timezone менять нельзя
-        {"timezone": "UTC"},
+        {"slug": "hacked"},  # slug менять нельзя
+        {"timezone": "UTC"},  # только из списка
+        {"timezone": "Europe/Moscow"},
+        {"timezone": None},
         {"id": str(uuid.uuid4())},
         {"telegram_chat_id": 1},
         {"name": None},
@@ -259,6 +268,10 @@ async def test_organization_get_and_patch_profile_settings_theme(session, client
         {"theme": {"logo_url": "javascript:alert(1)"}},
         {"theme": {"logo_url": "http://insecure.kz/a.png"}},
         {"theme": {"logo_url": 'https://x.kz/a.png" onerror="x'}},
+        {"theme": {"logo_url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="}},  # SVG нельзя
+        {"theme": {"logo_url": "data:image/png;base64,!!!"}},
+        {"theme": {"logo_url": "data:image/png;base64," + base64.b64encode(b"not a png").decode()}},  # не PNG
+        {"theme": {"banner_url": BIG_PNG}},  # > 400 КБ
         {"theme": {"unknown": 1}},
     ],
 )
@@ -266,6 +279,61 @@ async def test_organization_patch_validation(session, client, payload):
     w = await make_world(session, chat_id=CHAT_A)
     h = await auth_headers(client, session, w)
     assert (await client.patch(f"{A}/organization", json=payload, headers=h)).status_code == 422
+
+
+async def test_organization_image_upload_roundtrip(session, client):
+    w = await make_world(session, chat_id=CHAT_A)
+    h = await auth_headers(client, session, w)
+
+    r = await client.patch(f"{A}/organization", json={"theme": {"logo_url": PNG, "banner_url": JPEG}}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["theme"]["logo_url"] == PNG and r.json()["theme"]["banner_url"] == JPEG
+
+    pub = (await client.get("/api/v1/public/test-sto")).json()
+    assert pub["theme"]["logoUrl"] == PNG and pub["theme"]["bannerUrl"] == JPEG
+
+    r = await client.patch(f"{A}/organization", json={"theme": {"logo_url": WEBP}}, headers=h)
+    assert r.status_code == 200 and r.json()["theme"]["logo_url"] == WEBP and r.json()["theme"]["banner_url"] == JPEG
+
+    r = await client.patch(f"{A}/organization", json={"theme": {"logo_url": None, "banner_url": ""}}, headers=h)
+    assert r.json()["theme"]["logo_url"] is None and r.json()["theme"]["banner_url"] is None
+
+
+async def test_new_organization_confirms_automatically_by_default(session, client):
+    from app.models import Organization
+
+    org = Organization(name="Новое СТО", slug="new-sto", phone="+77010000001", address="Алматы, 1", city="Алматы")
+    session.add(org)
+    await session.commit()
+    await session.refresh(org)
+    assert org.auto_confirm is True
+
+
+async def test_timezone_change_allowed_without_upcoming_bookings(session, client):
+    w = await make_world(session, chat_id=CHAT_A)
+    h = await auth_headers(client, session, w)
+
+    r = await client.patch(f"{A}/organization", json={"timezone": "Asia/Bishkek"}, headers=h)
+    assert r.status_code == 200 and r.json()["timezone"] == "Asia/Bishkek"
+    assert (await client.get("/api/v1/public/test-sto")).json()["timezone"] == "Asia/Bishkek"
+
+    # то же значение — не смена, всегда можно
+    assert (await client.patch(f"{A}/organization", json={"timezone": "Asia/Bishkek"}, headers=h)).status_code == 200
+
+
+async def test_timezone_change_blocked_by_upcoming_active_booking(session, client):
+    w = await make_world(session, chat_id=CHAT_A)
+    b = await make_booking(session, w, start=local_dt(DAY, "10:00"), status=BookingStatus.CONFIRMED)
+    h = await auth_headers(client, session, w)
+
+    r = await client.patch(f"{A}/organization", json={"timezone": "Asia/Bishkek", "name": "Другое имя"}, headers=h)
+    assert r.status_code == 409 and r.json()["code"] == "conflict"
+    org = (await client.get(f"{A}/organization", headers=h)).json()
+    assert org["timezone"] == "Asia/Almaty" and org["name"] == "Nomad Auto"  # ничего не применилось
+
+    # отменённая запись не мешает
+    await client.patch(f"{A}/bookings/{b.id}/status", json={"status": "cancelled"}, headers=h)
+    assert (await client.patch(f"{A}/organization", json={"timezone": "Asia/Bishkek"}, headers=h)).status_code == 200
 
 
 # ═══════════════════════════════ расписание ═══════════════════════════════

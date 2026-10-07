@@ -9,7 +9,9 @@ export interface OrgTheme {
   brand?: string;
   /** Скругление интерфейса. */
   radius?: "sharp" | "soft" | "round";
-  logoUrl?: string;
+  /** Логотип и баннер: data-URL загруженного файла (или старая https-ссылка). Нет — рисуем стандартные. */
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
 }
 
 export interface ServicePublic {
@@ -212,5 +214,9 @@ export interface OrganizationPatch {
   phone?: string;
   address?: string;
   city?: string;
+  timezone?: string;
+  auto_confirm?: boolean;
+  pending_timeout_minutes?: number;
+  pending_timeout_action?: "confirm" | "reject";
   theme?: Partial<AdminTheme>;
 }

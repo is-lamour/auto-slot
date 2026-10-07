@@ -2,22 +2,27 @@ import { MapPin } from "lucide-react";
 import { useMemo, useState } from "react";
 import { getOrganization, updateOrganization } from "@/api/admin";
 import type { ApiError } from "@/api/client";
+import { ImageField } from "@/components/admin/ImageField";
 import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
+import { OrgBanner, OrgLogo } from "@/components/booking/OrgBranding";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
+import { Field, Input, inputClass } from "@/components/ui/Field";
 import { ta } from "@/lib/adminStrings";
 import { cn } from "@/lib/cn";
+import { isImageSrc } from "@/lib/image";
 import { formatLocalPhone, isCompletePhone, sanitizeLocalPhone, toE164 } from "@/lib/phone";
 import { parseHex, themeStyle } from "@/lib/theme";
+import { TIMEZONES } from "@/lib/timezones";
 import { useResource } from "@/lib/useResource";
 import type { AdminOrganizationFull, AdminTheme } from "@/types";
 
 const t = ta.settings;
 const RADII: NonNullable<AdminTheme["radius"]>[] = ["sharp", "soft", "round"];
-const HTTPS = /^https:\/\/[^\s"'<>]+$/;
 
-type Errors = Partial<Record<"name" | "phone" | "address" | "city" | "brand" | "logo" | "banner", string>>;
+type Errors = Partial<
+  Record<"name" | "phone" | "address" | "city" | "brand" | "logo" | "banner" | "timezone" | "timeout", string>
+>;
 const SERVER_FIELD: Record<string, keyof Errors> = {
   name: "name",
   phone: "phone",
@@ -26,6 +31,8 @@ const SERVER_FIELD: Record<string, keyof Errors> = {
   brand: "brand",
   logo_url: "logo",
   banner_url: "banner",
+  timezone: "timezone",
+  pending_timeout_minutes: "timeout",
 };
 
 const normalizeBrand = (v: string) => (v.startsWith("#") || v === "" ? v : `#${v}`);
@@ -38,15 +45,17 @@ function Preview({ name, address, brand, radius, logo, banner }: { name: string;
       style={style}
       className="overflow-hidden rounded-lg border border-border bg-background text-foreground"
     >
-      {HTTPS.test(banner) && <img src={banner} alt="" className="h-24 w-full object-cover" />}
       <div className="space-y-3 p-4">
-        <div>
-          {HTTPS.test(logo) && <img src={logo} alt="" className="mb-2 h-8 w-auto max-w-[8rem] object-contain object-left" />}
-          <p data-testid="preview-name" className="text-lg font-semibold leading-tight">{name || "—"}</p>
-          <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
-            <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span>{address || "—"}</span>
-          </p>
+        <OrgBanner src={isImageSrc(banner) ? banner : null} className="h-20" />
+        <div className="flex items-start gap-3">
+          <OrgLogo src={isImageSrc(logo) ? logo : null} name={name} />
+          <div className="min-w-0">
+            <p data-testid="preview-name" className="text-lg font-semibold leading-tight">{name || "—"}</p>
+            <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+              <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{address || "—"}</span>
+            </p>
+          </div>
         </div>
         <div className="rounded-lg border-2 border-brand bg-surface p-3">
           <p className="font-medium">{t.previewService}</p>
@@ -69,9 +78,14 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
   const [radius, setRadius] = useState<AdminTheme["radius"]>(org.theme.radius);
   const [logo, setLogo] = useState(org.theme.logo_url ?? "");
   const [banner, setBanner] = useState(org.theme.banner_url ?? "");
+  const [timezone, setTimezone] = useState(org.timezone);
+  const [autoConfirm, setAutoConfirm] = useState(org.auto_confirm);
+  const [timeoutMinutes, setTimeoutMinutes] = useState(String(org.pending_timeout_minutes));
+  const [timeoutAction, setTimeoutAction] = useState(org.pending_timeout_action);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [tzChanged, setTzChanged] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const touch = <T,>(set: (v: T) => void) => (v: T) => {
@@ -87,8 +101,8 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
     if (address.trim().length < 2) e.address = t.errors.address;
     if (city.trim().length < 2) e.city = t.errors.city;
     if (brand && !parseHex(brand)) e.brand = t.brandInvalid;
-    if (logo && !HTTPS.test(logo)) e.logo = t.urlInvalid;
-    if (banner && !HTTPS.test(banner)) e.banner = t.urlInvalid;
+    const minutes = Number(timeoutMinutes);
+    if (!autoConfirm && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440)) e.timeout = t.pendingMinutesInvalid;
     setErrors(e);
     setFormError(null);
     setSaved(false);
@@ -101,6 +115,11 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
         phone: toE164(phone),
         address: address.trim(),
         city: city.trim(),
+        auto_confirm: autoConfirm,
+        // Таймаут важен только при ручном подтверждении; при автоподтверждении оставляем сохранённые значения
+        ...(autoConfirm ? {} : { pending_timeout_minutes: minutes, pending_timeout_action: timeoutAction }),
+        // Присылаем только при смене: у СТО со «старым» поясом вне списка иначе любое сохранение давало бы 422
+        ...(timezone !== org.timezone ? { timezone } : {}),
         theme: {
           brand: brand ? normalizeBrand(brand).toLowerCase() : null,
           radius,
@@ -109,12 +128,14 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
         },
       });
       setSaved(true);
+      setTzChanged(updated.timezone !== org.timezone);
       onSaved(updated);
     } catch (err) {
       const apiErr = err as ApiError;
       const mapped: Errors = {};
       for (const [k, v] of Object.entries(apiErr.fieldErrors ?? {})) if (SERVER_FIELD[k]) mapped[SERVER_FIELD[k]] = v;
-      if (Object.keys(mapped).length) setErrors(mapped);
+      if (apiErr.status === 409) setErrors({ timezone: apiErr.message }); // есть активные будущие записи
+      else if (Object.keys(mapped).length) setErrors(mapped);
       else setFormError(`${ta.common.saveFailed}: ${apiErr.message}`);
     } finally {
       setBusy(false);
@@ -167,6 +188,74 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
               <Input id={id} aria-describedby={describedBy} invalid={invalid} value={city} onChange={(e) => touch(setCity)(e.target.value)} />
             )}
           </Field>
+          <Field label={t.timezone} hint={t.timezoneHint} error={errors.timezone}>
+            {({ id, describedBy, invalid }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={invalid || undefined}
+                className={inputClass(invalid)}
+                value={timezone}
+                onChange={(e) => touch(setTimezone)(e.target.value)}
+              >
+                {!TIMEZONES.some((z) => z.value === org.timezone) && <option value={org.timezone}>{org.timezone}</option>}
+                {TIMEZONES.map((z) => (
+                  <option key={z.value} value={z.value}>
+                    {z.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </section>
+
+        <section className="space-y-4" aria-labelledby="booking-title">
+          <h2 id="booking-title" className="text-lg font-semibold">{t.booking}</h2>
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface p-3">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={autoConfirm}
+              onChange={(e) => touch(setAutoConfirm)(e.target.checked)}
+              className="mt-1 size-5 shrink-0 accent-[hsl(var(--brand))]"
+            />
+            <span>
+              <span className="block font-medium">{t.autoConfirm}</span>
+              <span className="block text-sm text-muted-foreground">{autoConfirm ? t.autoConfirmOn : t.autoConfirmOff}</span>
+            </span>
+          </label>
+          {!autoConfirm && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t.pendingMinutes} error={errors.timeout}>
+                {({ id, describedBy, invalid }) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={1440}
+                    aria-describedby={describedBy}
+                    invalid={invalid}
+                    value={timeoutMinutes}
+                    onChange={(e) => touch(setTimeoutMinutes)(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label={t.pendingAction}>
+                {({ id }) => (
+                  <select
+                    id={id}
+                    className={inputClass()}
+                    value={timeoutAction}
+                    onChange={(e) => touch(setTimeoutAction)(e.target.value as "confirm" | "reject")}
+                  >
+                    <option value="reject">{t.pendingActions.reject}</option>
+                    <option value="confirm">{t.pendingActions.confirm}</option>
+                  </select>
+                )}
+              </Field>
+            </div>
+          )}
         </section>
 
         <section className="space-y-4" aria-labelledby="look-title">
@@ -222,20 +311,13 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
             </div>
           </fieldset>
 
-          <Field label={t.logo} aside={ta.common.optional} hint={t.urlHint} error={errors.logo}>
-            {({ id, describedBy, invalid }) => (
-              <Input id={id} type="url" autoComplete="off" placeholder="https://" aria-describedby={describedBy} invalid={invalid} value={logo} onChange={(e) => touch(setLogo)(e.target.value.trim())} />
-            )}
-          </Field>
-          <Field label={t.banner} aside={ta.common.optional} hint={t.urlHint} error={errors.banner}>
-            {({ id, describedBy, invalid }) => (
-              <Input id={id} type="url" autoComplete="off" placeholder="https://" aria-describedby={describedBy} invalid={invalid} value={banner} onChange={(e) => touch(setBanner)(e.target.value.trim())} />
-            )}
-          </Field>
+          <ImageField kind="logo" label={t.logo} hint={t.logoHint} value={logo} error={errors.logo} onChange={touch(setLogo)} />
+          <ImageField kind="banner" label={t.banner} hint={t.bannerHint} value={banner} error={errors.banner} onChange={touch(setBanner)} />
         </section>
 
         {formError && <Alert>{formError}</Alert>}
         {saved && <Alert tone="info">{ta.common.saved}</Alert>}
+        {saved && tzChanged && <Alert tone="info">{t.timezoneChanged}</Alert>}
         <Button type="submit" className="w-full" disabled={busy}>
           {busy ? ta.common.saving : ta.common.save}
         </Button>
