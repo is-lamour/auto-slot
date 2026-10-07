@@ -17,3 +17,6 @@ frontend/tests/e2e/screenshots/*
 frontend/tests/e2e/.auth/
 frontend/tests/e2e/.report/
 frontend/tests/e2e/.results/
+
+# Prod env copies
+.env.prod

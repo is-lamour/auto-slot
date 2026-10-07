@@ -1,0 +1,91 @@
+# Боевой стек: Caddy (80/443, HTTPS, SPA, прокси) → backend → PostgreSQL.
+# Наружу публикуются только порты Caddy; db и backend доступны лишь во внутренней сети Docker.
+#   cp .env.prod.example .env   # заполнить, см. DEPLOY.md
+#   docker compose up -d --build   (COMPOSE_FILE=docker-compose.prod.yml задан в .env)
+
+x-backend: &backend
+  build: ./backend
+  image: autoslot-backend:prod
+  environment:
+    APP_ENV: prod
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-autoslot}:${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-autoslot}
+    JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET (минимум 32 символа)}
+    ADMIN_BASE_URL: https://${DOMAIN:?задайте DOMAIN}
+    CORS_ORIGINS: '["https://${DOMAIN}"]'
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?задайте TELEGRAM_BOT_TOKEN}
+    TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+    TELEGRAM_MODE: webhook
+    TELEGRAM_WEBHOOK_BASE_URL: https://${DOMAIN}
+    TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?задайте TELEGRAM_WEBHOOK_SECRET}
+    TRUST_PROXY: "true" # за Caddy: клиентский IP берём из X-Forwarded-For
+    RATE_LIMIT_ENABLED: "true"
+    EXPIRY_WORKER_ENABLED: "true"
+    BOOKING_HORIZON_DAYS: ${BOOKING_HORIZON_DAYS:-60}
+    ADMIN_SESSION_HOURS: ${ADMIN_SESSION_HOURS:-12}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-autoslot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-autoslot}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # ports: намеренно нет — БД видна только сервисам этой compose-сети
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Одноразовая миграция: backend стартует только после её успешного завершения
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # ports: намеренно нет — снаружи backend доступен только через Caddy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  caddy:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: autoslot-caddy:prod
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?задайте DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - caddy_data:/data # сертификаты — не терять между перезапусками (лимиты Let's Encrypt)
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

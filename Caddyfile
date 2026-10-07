@@ -1,0 +1,45 @@
+# Домен берётся из переменной окружения DOMAIN (см. docker-compose.prod.yml).
+# Для публичного домена Caddy сам получает и продлевает сертификат Let's Encrypt:
+# нужны открытые 80/443 и A-запись домена на этот сервер.
+{$DOMAIN} {
+	root * /srv
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# img-src https: — логотип и баннер СТО задаются ссылками (только https, см. theme в API)
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Swagger/OpenAPI в проде не публикуем (без этого SPA-fallback отдал бы им index.html)
+	@apidocs path /docs /docs/* /redoc /redoc/* /openapi.json
+	handle @apidocs {
+		respond 404
+	}
+
+	# API, вебхук Telegram (/api/v1/webhooks/telegram) и healthcheck — на backend.
+	# Caddy сам выставляет X-Forwarded-For: бэкенд работает с TRUST_PROXY=true.
+	@backend path /api/* /health
+	handle @backend {
+		reverse_proxy backend:8000
+	}
+
+	# Файлы сборки с хешем в имени — кэшируем на год
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Остальное — SPA (/b/*, /admin/*, ...): нет такого файла → index.html. index.html не кэшируем,
+	# чтобы после обновления пользователи сразу получали новые хеши ассетов.
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

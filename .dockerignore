@@ -1,0 +1,14 @@
+# Корневой контекст используется только образом caddy (frontend/Dockerfile)
+.git
+.claude
+.env*
+!.env.example
+!.env.prod.example
+backend
+**/node_modules
+**/.venv
+**/__pycache__
+frontend/dist
+frontend/tests
+frontend/playwright.config.ts
+*.md

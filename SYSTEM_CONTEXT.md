@@ -75,7 +75,15 @@ Done in Stage 2 (this session, uncommitted): services, bays, schedule, settings 
 1. Visual check of the admin panel with live data (user wants to review it). Login needs a JWT: normally via the Telegram bot `/login` (needs BotFather token + owner binding, user has not confirmed the bot is configured). Fallback offered: seed "Nomad Auto" and mint a JWT for the demo org directly (no Telegram).
 2. Optional admin UI gaps: org settings `auto_confirm`, `slot_step_minutes`, `min_lead_minutes`, `pending_timeout_*` (API exists, no UI); header org name does not refresh after saving settings; mobile layout not checked on a real phone.
 3. Real-device smoke test (hotspot or tunnel with the user's OK) with a live Telegram bot.
-4. Pilot stages from the plan: deployment (Caddy + HTTPS, prod `.env`, webhook mode, backups, monitoring), CI, onboarding of the first STO.
+4. Pilot stages from the plan: first real deployment (infra files are ready, see "Production infrastructure" below), monitoring, CI, onboarding of the first STO.
+
+## 7. Production infrastructure (Stage 3, files prepared; NOT yet run on a real server)
+- Files: `docker-compose.prod.yml`, `Caddyfile`, `frontend/Dockerfile`, root `.dockerignore`, `.env.prod.example`, `DEPLOY.md` (Ubuntu VPS step by step, seed, checks, update, `pg_dump` backup + cron + restore).
+- Stack: `db` (Postgres 16, no published ports) -> `migrate` (one-shot `alembic upgrade head`) -> `backend` (uvicorn, no published ports, healthcheck on `/health`) -> `caddy` (80/443/udp443; single image: node build of `dist` + Caddyfile on `caddy:2-alpine`, build context = repo root).
+- Caddy: `{$DOMAIN}` with automatic Let's Encrypt; zstd/gzip; HSTS, CSP (`img-src https:` for org logo/banner), X-Frame-Options, etc.; `/api/*` and `/health` -> `backend:8000` (the Telegram webhook is `POST /api/v1/webhooks/telegram`, covered by `/api/*`); `/docs`, `/redoc`, `/openapi.json` -> 404; `/assets/*` cached 1y immutable; everything else SPA fallback to `index.html` (no-cache).
+- Compose sets itself from `DOMAIN`: `APP_ENV=prod`, `TELEGRAM_MODE=webhook`, `TELEGRAM_WEBHOOK_BASE_URL`, `ADMIN_BASE_URL`, `CORS_ORIGINS`, `TRUST_PROXY=true`. Required in `.env`: `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET` (>=32), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`. `.env.prod.example` sets `COMPOSE_FILE=docker-compose.prod.yml`.
+- Verified locally (Docker 29): `docker compose config` (also fails with a clear message on missing required vars), `docker compose build` for both images, `caddy validate` + `caddy fmt --diff` clean in the built image, `/srv` contains dist, backend prod settings reject a missing `JWT_SECRET`. NOT verified: full-stack smoke run (deliberately skipped: ports 80/443 on the work laptop), real Let's Encrypt issuance, live Telegram webhook delivery, behavior on a real VPS.
+- Known limits: rate limiter is in-process memory (single backend replica only); caddy image runs as root (default caddy image).
 5. Commit the uncommitted work (Stage 1 + Stage 2 files) when the user asks.
 
 Start of next session: read this file, run `npm test` / `npm run typecheck` in `frontend/` to confirm the baseline (90 tests), then continue with item 1.
