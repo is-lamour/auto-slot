@@ -581,10 +581,32 @@ def test_dev_key_is_long_enough_for_the_validator():
 
 
 @pytest.mark.parametrize("base", ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost"])
-def test_dev_key_applies_in_dev_on_localhost_without_explicit_key(base):
+def test_dev_key_applies_in_dev_on_localhost_with_explicit_flag(base):
     from app.core.config import Settings
 
-    s = Settings(app_env="dev", admin_base_url=base, superadmin_api_key=None, _env_file=None)
+    s = Settings(
+        app_env="dev", admin_base_url=base, superadmin_api_key=None, allow_dev_superadmin=True, _env_file=None
+    )
+    assert s.effective_superadmin_key.get_secret_value() == DEV_KEY
+
+
+def test_dev_key_is_off_by_default(monkeypatch):
+    # Значения по умолчанию (dev + localhost) совпадают с «ничего не настроили»: без флага ключа нет
+    from app.core.config import Settings
+
+    for name in ("ALLOW_DEV_SUPERADMIN", "SUPERADMIN_API_KEY", "APP_ENV", "ADMIN_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    s = Settings(_env_file=None)
+    assert s.app_env == "dev" and s.allow_dev_superadmin is False
+    assert s.effective_superadmin_key is None
+
+
+def test_dev_key_flag_is_read_from_env(monkeypatch):
+    from app.core.config import Settings
+
+    monkeypatch.delenv("SUPERADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_DEV_SUPERADMIN", "true")
+    s = Settings(app_env="dev", admin_base_url="http://localhost:5173", _env_file=None)
     assert s.effective_superadmin_key.get_secret_value() == DEV_KEY
 
 
@@ -600,7 +622,11 @@ def test_dev_key_applies_in_dev_on_localhost_without_explicit_key(base):
 def test_dev_key_is_off_for_public_hosts_and_prod(env, base):
     from app.core.config import Settings
 
-    s = Settings(app_env=env, admin_base_url=base, superadmin_api_key=None, jwt_secret="j" * 40, _env_file=None)
+    # Флаг включён: в prod и на публичном адресе он всё равно ничего не открывает
+    s = Settings(
+        app_env=env, admin_base_url=base, superadmin_api_key=None, allow_dev_superadmin=True,
+        jwt_secret="j" * 40, _env_file=None,
+    )
     assert s.effective_superadmin_key is None
 
 
@@ -615,6 +641,11 @@ async def test_dev_key_works_over_http_in_dev_on_localhost(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "superadmin_api_key", None)
     monkeypatch.setattr(get_settings(), "app_env", "dev")
     monkeypatch.setattr(get_settings(), "admin_base_url", "http://localhost:5173")
+    monkeypatch.setattr(get_settings(), "allow_dev_superadmin", False)
+    # без явного флага API выключено, даже в dev на localhost
+    assert (await client.get(LIST_URL, headers={"Authorization": f"Bearer {DEV_KEY}"})).status_code == 404
+
+    monkeypatch.setattr(get_settings(), "allow_dev_superadmin", True)
     ok = await client.get(LIST_URL, headers={"Authorization": f"Bearer {DEV_KEY}"})
     assert ok.status_code == 200
     assert (await client.get(LIST_URL, headers={"Authorization": "Bearer wrong"})).status_code == 401

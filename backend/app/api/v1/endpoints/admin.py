@@ -26,7 +26,14 @@ def _to_admin_booking(booking: Booking, tz: ZoneInfo) -> AdminBooking:
         source=booking.source,
         start_time=booking.start_time.astimezone(tz),
         end_time=booking.end_time.astimezone(tz),
-        service=ServiceRef.model_validate(booking.service),
+        # Название, цена и длительность — снимок на момент записи, а не текущий прайс
+        service=ServiceRef(
+            id=booking.service_id,
+            name=booking.service_name,
+            price=booking.price,
+            duration_minutes=booking.duration_min,
+        ),
+        currency=booking.currency,  # type: ignore[arg-type]
         work_bay=BayRef.model_validate(booking.work_bay),
         client_name=booking.client_name,
         client_phone=booking.client_phone,

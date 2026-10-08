@@ -68,13 +68,13 @@ def format_when(start: datetime, end: datetime, tz: ZoneInfo, now: datetime | No
 
 
 def render_booking_message(booking: Booking, now: datetime | None = None) -> str:
-    org, service, bay = booking.organization, booking.service, booking.work_bay
+    org, bay = booking.organization, booking.work_bay
     tz = ZoneInfo(org.timezone)
     wa_digits = booking.client_phone.lstrip("+")
 
     lines = [
         f"🔔 <b>Новая запись на СТО: {e(org.name)}!</b>",
-        f"Услуга: {e(service.name)} ({service.duration_minutes} мин)",
+        f"Услуга: {e(booking.service_name)} ({booking.duration_min} мин)",
         f"Время: {format_when(booking.start_time, booking.end_time, tz, now)}",
         f"Авто: {e(booking.car_brand_model)}" + (f", {e(booking.car_plate)}" if booking.car_plate else ""),
         f"Клиент: {e(booking.client_name)} ({e(format_phone(booking.client_phone))}) "
@@ -108,7 +108,7 @@ def _booking_rows(bookings: list[Booking], tz: ZoneInfo) -> str:
     for b in bookings:
         s, f = b.start_time.astimezone(tz), b.end_time.astimezone(tz)
         rows.append(
-            f"{STATUS_ICON[b.status]} <b>{s:%H:%M}–{f:%H:%M}</b> · {e(b.service.name)}\n"
+            f"{STATUS_ICON[b.status]} <b>{s:%H:%M}–{f:%H:%M}</b> · {e(b.service_name)}\n"
             f"    🚗 {e(b.car_brand_model)}"
             + (f" ({e(b.car_plate)})" if b.car_plate else "")
             + f"\n    👤 {e(b.client_name)} {e(format_phone(b.client_phone))} · {e(b.work_bay.name)}"
@@ -278,7 +278,7 @@ class TelegramService:
                 text = (
                     f"🚫 <b>Клиент отменил запись</b>\n"
                     f"{e(booking.client_name)} ({e(format_phone(booking.client_phone))})\n"
-                    f"{e(booking.service.name)}, {format_when(booking.start_time, booking.end_time, tz)}\n"
+                    f"{e(booking.service_name)}, {format_when(booking.start_time, booking.end_time, tz)}\n"
                     f"Пост: {e(booking.work_bay.name)} освобождён"
                 )
         except Exception:

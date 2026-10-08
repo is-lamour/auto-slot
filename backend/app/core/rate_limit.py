@@ -7,9 +7,10 @@
 import time
 from collections import defaultdict, deque
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 
 from app.core.config import get_settings
+from app.core.errors import DailyLimit, RateLimited
 
 
 class SlidingWindowLimiter:
@@ -69,10 +70,6 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _too_many(retry_after: float, detail: str) -> HTTPException:
-    return HTTPException(status_code=429, detail=detail, headers={"Retry-After": str(int(retry_after) + 1)})
-
-
 DAY_SECONDS = 24 * 60 * 60
 
 
@@ -97,7 +94,7 @@ class DailyBookingQuota:
             return
         retry_after = self._get().peek(client_ip(request))
         if retry_after is not None:
-            raise _too_many(retry_after, "С вашего адреса сегодня создано слишком много записей. Позвоните в СТО")
+            raise DailyLimit("С вашего адреса сегодня создано слишком много записей. Позвоните в СТО", retry_after)
 
     def consume(self, request: Request) -> None:
         if get_settings().rate_limit_enabled:
@@ -116,6 +113,6 @@ def rate_limit(name: str, limit: int, window_seconds: int):
             return
         retry_after = limiter.hit(f"{name}:{client_ip(request)}")
         if retry_after is not None:
-            raise _too_many(retry_after, "Слишком много запросов. Попробуйте чуть позже")
+            raise RateLimited("Слишком много запросов. Попробуйте чуть позже", retry_after)
 
     return dependency

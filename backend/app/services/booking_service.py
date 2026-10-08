@@ -13,6 +13,7 @@ from app.core.errors import (
     InvalidRequest,
     InvalidTransition,
     NotFound,
+    OnlineBookingUnavailable,
     OrgDailyLimit,
     SlotUnavailable,
     TooManyBookings,
@@ -73,6 +74,16 @@ def is_bay_conflict(exc: DBAPIError) -> bool:
     строки и каждая ждёт другую при проверке EXCLUDE: одна из них всё равно проиграла бы с 23P01.
     """
     return _sqlstate(exc) in ("23P01", "40P01")
+
+
+def service_snapshot(org: Organization, service: Service) -> dict[str, str | int]:
+    """Поля записи, которые фиксируют услугу на момент создания: название, цена, валюта, длительность."""
+    return {
+        "service_name": service.name,
+        "price": service.price,
+        "currency": org.currency,
+        "duration_min": service.duration_minutes,
+    }
 
 
 # ─────────────────────────── чтение: услуги и слоты ───────────────────────────
@@ -281,6 +292,9 @@ async def create_booking(
     заняли (23P01 или дедлок 40P01), пробуем следующий. Если не осталось постов — 409.
     """
     now = now or _now()
+    if org.telegram_chat_id is None:
+        # Без привязанного чата заявку никто не увидит: уведомить некого, а в админку без привязки не войти
+        raise OnlineBookingUnavailable(f"Онлайн-запись временно недоступна, свяжитесь по телефону: {org.phone}")
     validate_day(org, day, now)
 
     starts, bays, busy = await _available_starts(session, org, service, day, now, lock_bays=True)
@@ -311,6 +325,7 @@ async def create_booking(
             status=status,
             source=source,
             manage_token_hash=hash_token(token),
+            **service_snapshot(org, service),
         )
         try:
             async with session.begin_nested():
@@ -379,6 +394,7 @@ async def create_manual_booking(
             end_time=end_utc,
             status=BookingStatus.CONFIRMED,
             source=BookingSource.MANUAL_ADMIN,
+            **service_snapshot(org, service),
         )
         try:
             async with session.begin_nested():

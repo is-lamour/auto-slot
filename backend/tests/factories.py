@@ -1,13 +1,16 @@
 import datetime as dt
 import itertools
 from dataclasses import dataclass
+from types import EllipsisType
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Booking, BookingStatus, Organization, ScheduleRule, Service, WorkBay
+from app.services.booking_service import service_snapshot
 
 ALMATY = ZoneInfo("Asia/Almaty")
+_chat_seq = itertools.count(700_000_001)
 
 
 @dataclass
@@ -24,12 +27,18 @@ async def make_world(
     slug: str = "test-sto",
     bays: int = 2,
     auto_confirm: bool = False,
-    chat_id: int | None = None,
+    chat_id: int | None | EllipsisType = ...,
     open_at: dt.time = dt.time(9),
     close_at: dt.time = dt.time(18),
     **org_kwargs,
 ) -> World:
-    """СТО с графиком Пн–Сб open–close (Вс выходной), N постами и услугами на 30 и 60 минут."""
+    """СТО с графиком Пн–Сб open–close (Вс выходной), N постами и услугами на 30 и 60 минут.
+
+    chat_id не указан — Telegram «привязан» к уникальному чату: без привязки виджет записи закрыт.
+    chat_id=None — СТО без привязки.
+    """
+    if chat_id is ...:
+        chat_id = next(_chat_seq)
     org = Organization(
         name="Nomad Auto",
         slug=slug,
@@ -97,7 +106,7 @@ async def make_booking(
         start_time=start,
         end_time=start + dt.timedelta(minutes=minutes),
         status=status,
-        **kwargs,
+        **{**service_snapshot(world.org, service), **kwargs},
     )
     session.add(b)
     if commit:

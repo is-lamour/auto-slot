@@ -41,6 +41,9 @@ class OrganizationPublic(BaseModel):
     instagram: str | None = None
     website: str | None = None
     auto_confirm: bool
+    online_booking: bool = Field(
+        default=True, description="false — Telegram СТО не привязан: /book ответит 409 online_booking_unavailable"
+    )
     services: list[ServicePublic]
     theme: ThemePublic = Field(default_factory=ThemePublic)
 
@@ -93,6 +96,7 @@ class BookingPublic(BaseModel):
     end_time: dt.datetime
     service_name: str
     service_price: int
+    currency: Currency = Field(description="Валюта цены на момент записи")
     organization_name: str
     organization_address: str
     organization_phone: str

@@ -116,7 +116,7 @@ export function Success({
 }: {
   booking: BookingPublic;
   timezone: string;
-  /** Валюта СТО для строки «Стоимость» */
+  /** Валюта СТО для строки «Стоимость», если в записи нет своей (снимок на момент записи) */
   currency?: string;
   /** Нужен для поиска адреса в картах (если города нет в самом адресе). */
   city?: string;
@@ -185,7 +185,7 @@ export function Success({
               </>
             )}
           </Row>
-          <Row label="Стоимость">{formatPrice(booking.service_price, currency)}</Row>
+          <Row label="Стоимость">{formatPrice(booking.service_price, booking.currency ?? currency)}</Row>
         </dl>
       </article>
 

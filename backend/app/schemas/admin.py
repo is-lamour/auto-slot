@@ -53,7 +53,8 @@ class AdminBooking(BaseModel):
     source: BookingSource
     start_time: dt.datetime = Field(description="В часовом поясе СТО")
     end_time: dt.datetime
-    service: ServiceRef
+    service: ServiceRef = Field(description="Снимок услуги на момент записи")
+    currency: Currency = Field(description="Валюта цены на момент записи")
     work_bay: BayRef
     client_name: str
     client_phone: str

@@ -30,8 +30,10 @@ def _booking_public(booking: Booking) -> BookingPublic:
         status=booking.status,
         start_time=booking.start_time.astimezone(tz),
         end_time=booking.end_time.astimezone(tz),
-        service_name=booking.service.name,
-        service_price=booking.service.price,
+        # Снимок на момент записи, а не текущий прайс
+        service_name=booking.service_name,
+        service_price=booking.price,
+        currency=booking.currency,  # type: ignore[arg-type]
         organization_name=booking.organization.name,
         organization_address=booking.organization.address,
         organization_phone=booking.organization.phone,
@@ -58,6 +60,7 @@ async def get_organization(slug: str, session: AsyncSession = Depends(get_sessio
         instagram=org.instagram,
         website=org.website,
         auto_confirm=org.auto_confirm,
+        online_booking=org.telegram_chat_id is not None,
         services=[ServicePublic.model_validate(s) for s in services],
         theme=ThemePublic(
             brand=org.theme_brand, radius=org.theme_radius, logoUrl=org.logo_url, bannerUrl=org.banner_url

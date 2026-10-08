@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/NotFound";
 import SuperadminPage from "@/pages/SuperadminPage";
@@ -17,24 +18,26 @@ import TicketPage from "@/pages/client/TicketPage";
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/b/:slug" element={<BookingPage />} />
-        <Route path="/b/:slug/t/:token" element={<TicketPage />} />
-        <Route path="/admin/auth" element={<AuthPage />} />
-        <Route path="/admin/login" element={<LoginPage />} />
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<BookingsPage />} />
-          <Route path="bookings" element={<Navigate to="/admin" replace />} />
-          <Route path="history" element={<HistoryPage />} />
-          <Route path="services" element={<ServicesPage />} />
-          <Route path="bays" element={<BaysPage />} />
-          <Route path="schedule" element={<SchedulePage />} />
-          <Route path="settings" element={<SettingsPage />} />
-        </Route>
-        <Route path="/superadmin" element={<SuperadminPage />} />
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      <ErrorBoundary>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/b/:slug" element={<BookingPage />} />
+          <Route path="/b/:slug/t/:token" element={<TicketPage />} />
+          <Route path="/admin/auth" element={<AuthPage />} />
+          <Route path="/admin/login" element={<LoginPage />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<BookingsPage />} />
+            <Route path="bookings" element={<Navigate to="/admin" replace />} />
+            <Route path="history" element={<HistoryPage />} />
+            <Route path="services" element={<ServicesPage />} />
+            <Route path="bays" element={<BaysPage />} />
+            <Route path="schedule" element={<SchedulePage />} />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
+          <Route path="/superadmin" element={<SuperadminPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }

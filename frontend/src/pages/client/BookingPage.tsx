@@ -1,4 +1,4 @@
-import { ArrowLeft, Loader2, RotateCw } from "lucide-react";
+import { ArrowLeft, Loader2, Phone, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
@@ -15,7 +15,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDateRelative, todayInTz } from "@/lib/dates";
-import { formatDuration, formatPrice } from "@/lib/format";
+import { formatDuration, formatPhoneDisplay, formatPrice } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For } from "@/lib/phone";
 import { t } from "@/lib/strings";
 import { saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
@@ -154,6 +154,8 @@ export default function BookingPage() {
   }, [step]);
 
   const org = state.status === "ready" ? state.org : null;
+  // Telegram СТО не привязан — заявку никто бы не увидел: вместо шагов записи показываем звонок
+  const closed = org?.online_booking === false;
   useEffect(() => {
     if (org) document.title = `${org.name} — онлайн-запись`;
   }, [org]);
@@ -225,6 +227,10 @@ export default function BookingPage() {
         }
         setErrors(mapped);
         setServerError(Object.keys(mapped).length ? null : err.message);
+      } else if (err?.code === "online_booking_unavailable") {
+        reload(); // СТО отключило запись, пока клиент заполнял форму: покажем заглушку со звонком
+      } else if (err?.code === "daily_limit") {
+        setServerError(t.errors.dailyLimit); // суточный лимит: «подождите минуту» тут не поможет
       } else if (err?.status === 429) {
         setServerError(t.errors.rate);
       } else {
@@ -280,7 +286,24 @@ export default function BookingPage() {
           </div>
         )}
 
-        {org && (
+        {org && closed && (
+          <>
+            <OrgHeader org={org} />
+            <main className="flex-1 space-y-4 pb-6">
+              <TicketBanner slug={slug} timezone={org.timezone} />
+              <Alert tone="info">{t.bookingClosed}</Alert>
+              <a
+                href={`tel:${org.phone}`}
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand font-semibold text-brand-foreground hover:brightness-95"
+              >
+                <Phone className="size-4" aria-hidden />
+                {t.call} {formatPhoneDisplay(org.phone)}
+              </a>
+            </main>
+          </>
+        )}
+
+        {org && !closed && (
           <>
             <OrgHeader org={org} />
             {step !== "done" && <Progress current={step} />}

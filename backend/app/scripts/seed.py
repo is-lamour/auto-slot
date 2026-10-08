@@ -7,6 +7,7 @@
 
 import argparse
 import asyncio
+import sys
 from datetime import time
 
 from sqlalchemy import select
@@ -65,6 +66,10 @@ async def seed(slug: str, name: str) -> None:
 
 
 if __name__ == "__main__":
+    # stdout не всегда UTF-8 (Windows: cp1251 при выводе в pipe, так сид запускает Playwright):
+    # символ вне кодировки не должен ронять сид уже после того, как данные записаны
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--slug", default="nomad-auto")
     parser.add_argument("--name", default="Nomad Auto")

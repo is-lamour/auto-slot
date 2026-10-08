@@ -211,8 +211,8 @@ export default function SuperadminPage() {
               </Button>
             }
           >
-            Локальная разработка: если в <code>.env</code> не задан <code>SUPERADMIN_API_KEY</code>, бэкенд принимает
-            ключ <code className="break-all">{DEV_SUPERADMIN_KEY}</code>.
+            Локальная разработка: если в <code>.env</code> стоит <code>ALLOW_DEV_SUPERADMIN=true</code> и не задан{" "}
+            <code>SUPERADMIN_API_KEY</code>, бэкенд принимает ключ <code className="break-all">{DEV_SUPERADMIN_KEY}</code>.
           </Alert>
         )}
         {listError && <Alert>{listError}</Alert>}

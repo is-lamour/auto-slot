@@ -38,6 +38,8 @@ export interface OrganizationPublic {
   instagram?: string | null;
   website?: string | null;
   auto_confirm: boolean;
+  /** false — Telegram СТО не привязан, запись из виджета закрыта; старый ответ без поля — открыта */
+  online_booking?: boolean;
   services: ServicePublic[];
   theme?: OrgTheme | null;
 }
@@ -65,8 +67,10 @@ export interface BookingPublic {
   status: BookingStatus;
   start_time: string; // ISO с оффсетом СТО
   end_time: string;
+  /** Название, цена и валюта — снимок на момент записи (правка прайса их не меняет) */
   service_name: string;
   service_price: number;
+  currency?: CurrencyCode;
   organization_name: string;
   organization_address: string;
   organization_phone: string;
@@ -113,7 +117,10 @@ export interface AdminBooking {
   source: "client_widget" | "manual_admin";
   start_time: string; // ISO с оффсетом СТО
   end_time: string;
+  /** Снимок услуги на момент записи */
   service: AdminServiceRef;
+  /** Валюта цены на момент записи; старый ответ без поля — валюта СТО */
+  currency?: CurrencyCode;
   work_bay: AdminBayRef;
   client_name: string;
   client_phone: string;

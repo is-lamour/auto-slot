@@ -48,7 +48,7 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
             {formatClock(b.start_time, timezone)}–{formatClock(b.end_time, timezone)}
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {b.service.name}, {formatPrice(b.service.price, currency)}
+            {b.service.name}, {formatPrice(b.service.price, b.currency ?? currency)}
           </p>
         </div>
         <StatusBadge status={b.status} />

@@ -142,7 +142,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="AutoSlot KZ API", version="0.1.0", lifespan=lifespan)
+    # Swagger/OpenAPI в prod не публикуем: Caddy их тоже закрывает, но backend не должен на него полагаться
+    docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.app_env == "prod" else {}
+    app = FastAPI(title="AutoSlot KZ API", version="0.1.0", lifespan=lifespan, **docs)
 
     app.add_middleware(
         CORSMiddleware,
@@ -153,7 +155,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(_: Request, exc: DomainError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, "code": exc.code})
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.message, "code": exc.code},
+            headers=getattr(exc, "headers", None),
+        )
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:

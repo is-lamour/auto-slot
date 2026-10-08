@@ -5,7 +5,8 @@ from urllib.parse import urlparse
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Ключ суперадмина для локальной разработки (32 символа). Действует только при APP_ENV=dev и localhost
+# Ключ суперадмина для локальной разработки (32 символа). Действует только при APP_ENV=dev,
+# ALLOW_DEV_SUPERADMIN=true и ADMIN_BASE_URL на localhost
 DEV_SUPERADMIN_KEY = "dev-superadmin-secret-key-123456"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -34,8 +35,10 @@ class Settings(BaseSettings):
     admin_base_url: str = "http://localhost:5173"
 
     # --- Superadmin API (создание СТО): Bearer-ключ; не задан — эндпоинты отвечают 404 ----
-    # (в dev на localhost без ключа подставляется DEV_SUPERADMIN_KEY, см. effective_superadmin_key)
+    # (в dev с ALLOW_DEV_SUPERADMIN=true без ключа подставляется DEV_SUPERADMIN_KEY, см. effective_superadmin_key)
     superadmin_api_key: SecretStr | None = None
+    # Явное разрешение известного dev-ключа. По умолчанию выключено: забытый env не открывает суперадминку
+    allow_dev_superadmin: bool = False
 
     # --- Бизнес-правила ---------------------------------------------------
     booking_horizon_days: int = 60
@@ -62,14 +65,20 @@ class Settings(BaseSettings):
 
     @property
     def effective_superadmin_key(self) -> SecretStr | None:
-        """Явный ключ; без него — известный dev-ключ, но только в dev и когда сайт открывается с localhost.
+        """Явный ключ; без него — известный dev-ключ, но только в dev, только с явным флагом
+        ALLOW_DEV_SUPERADMIN=true и только когда сайт открывается с localhost.
 
-        Забытый APP_ENV=dev на публичном сервере не должен открывать суперадминку по известной строке,
-        поэтому второе условие — адрес фронтенда (ADMIN_BASE_URL) не публичный.
+        Значения по умолчанию (APP_ENV=dev, ADMIN_BASE_URL на localhost) совпадают с «ничего не настроили»,
+        поэтому одних их мало: забытый env на публичном сервере не должен открывать суперадминку
+        по известной строке. В prod флаг игнорируется.
         """
         if self.superadmin_api_key is not None:
             return self.superadmin_api_key
-        if self.app_env == "dev" and (urlparse(self.admin_base_url).hostname or "") in LOCAL_HOSTS:
+        if (
+            self.app_env == "dev"
+            and self.allow_dev_superadmin
+            and (urlparse(self.admin_base_url).hostname or "") in LOCAL_HOSTS
+        ):
             return SecretStr(DEV_SUPERADMIN_KEY)
         return None
 

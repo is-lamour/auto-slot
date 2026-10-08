@@ -18,5 +18,5 @@ export function setSuperadminKey(key: string) {
   }
 }
 
-/** Ключ из backend (DEV_SUPERADMIN_KEY): действует только при APP_ENV=dev и ADMIN_BASE_URL на localhost. */
+/** Ключ из backend (DEV_SUPERADMIN_KEY): действует только при APP_ENV=dev, ALLOW_DEV_SUPERADMIN=true и ADMIN_BASE_URL на localhost. */
 export const DEV_SUPERADMIN_KEY = "dev-superadmin-secret-key-123456";

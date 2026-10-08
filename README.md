@@ -10,7 +10,7 @@ cp .env.example .env            # заполните TELEGRAM_BOT_TOKEN (нео�
 docker compose up --build       # Postgres → миграции Alembic → FastAPI
 ```
 
-- Swagger: http://localhost:8000/docs
+- Swagger: http://localhost:8000/docs (только в dev: при `APP_ENV=prod` `/docs`, `/redoc` и `/openapi.json` отключены)
 - Health: http://localhost:8000/health
 
 Демо-данные (СТО «Nomad Auto», 3 поста, 5 услуг, график Пн–Сб с обедом):

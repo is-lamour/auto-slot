@@ -49,6 +49,30 @@ class OrgDailyLimit(DomainError):
     code = "org_daily_limit"
 
 
+class OnlineBookingUnavailable(DomainError):
+    """СТО не принимает записи из виджета: Telegram не привязан, заявку никто бы не увидел."""
+
+    status_code = 409
+    code = "online_booking_unavailable"
+
+
+class RateLimited(DomainError):
+    """Слишком частые запросы с одного IP. retry_after — через сколько секунд повторить (заголовок Retry-After)."""
+
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, message: str, retry_after: float) -> None:
+        super().__init__(message)
+        self.headers = {"Retry-After": str(int(retry_after) + 1)}
+
+
+class DailyLimit(RateLimited):
+    """Суточный лимит записей с одного IP: ждать минуту бесполезно, клиенту нужен другой текст."""
+
+    code = "daily_limit"
+
+
 class BayHasActiveBookings(DomainError):
     status_code = 409
     code = "bay_has_active_bookings"

@@ -55,6 +55,13 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
     return s.status === "ready" && s.slots.length === 0;
   });
   const canExtend = count < MAX_DAYS;
+  // Дата не выбралась сама, потому что дни не загрузились (сеть, 429, услугу скрыли): без этого скелетон висел бы вечно
+  const firstError = days.map(get).find((s) => s.status === "error");
+  const anyFree = days.some((d) => {
+    const s = get(d);
+    return s.status === "ready" && s.slots.length > 0;
+  });
+  const loadError = !date && allResolved && !anyFree && firstError?.status === "error" ? firstError.error : null;
 
   return (
     <div className="space-y-5">
@@ -118,7 +125,20 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
 
       {date && <h2 className="text-xl font-semibold tracking-tight first-letter:uppercase">{formatDateRelative(date, today)}</h2>}
 
-      {!date && !nothingInWindow && <SlotsSkeleton />}
+      {!date && !nothingInWindow && !loadError && <SlotsSkeleton />}
+
+      {loadError && (
+        <Alert
+          action={
+            <Button size="md" variant="outline" onClick={reload}>
+              <RotateCw className="size-4" aria-hidden />
+              {t.retry}
+            </Button>
+          }
+        >
+          {loadError.status === 429 ? t.slotsRate : `${t.slotsFailed} ${loadError.message}`}
+        </Alert>
+      )}
 
       {nothingInWindow && !date && (
         <Alert tone="info" action={canExtend ? <Button size="md" variant="outline" onClick={() => setCount((n) => n + PAGE)}>Позже</Button> : undefined}>
@@ -137,7 +157,7 @@ export function StepTime({ slug, timezone, service, date, time, notice, onPickDa
             </Button>
           }
         >
-          {selected.error.status === 429 ? "Слишком много запросов. Подождите минуту." : selected.error.message}
+          {selected.error.status === 429 ? t.slotsRate : selected.error.message}
         </Alert>
       )}
 

@@ -77,4 +77,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Playwright читает вывод через pipe: на Windows это cp1251, символ вне кодировки не должен ронять подготовку
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     main()

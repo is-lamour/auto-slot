@@ -64,7 +64,7 @@ curl -sS -X POST https://<домен>/api/v1/superadmin/organizations \
   -d '{"name":"Мой СТО","slug":"my-sto","phone":"+7 701 123 45 67","address":"Алматы, ул. Абая, 1","city":"Алматы"}'
 ```
 
-Создаётся СТО с одним постом «Пост 1» и графиком Пн–Сб 09:00–18:00 (Вс выходной), без услуг: прайс владелец заводит в админке. Ответ содержит `booking_url`, `bind_token`, `bind_url` (`https://t.me/<бот>?start=<токен>` — личный чат) и `bind_group_url` (`…?startgroup=<токен>` — привязка группы; ссылки `null`, если не задан `TELEGRAM_BOT_USERNAME`). `slug` занят — `409`. Лимит: 20 запросов в минуту с IP.
+Создаётся СТО с одним постом «Пост 1» и графиком Пн–Сб 09:00–18:00 (Вс выходной), без услуг: прайс владелец заводит в админке. **Пока владелец не привязал Telegram, онлайн-запись закрыта:** виджет показывает «Онлайн-запись временно недоступна, свяжитесь по телефону» с кнопкой звонка, а `POST …/book` отвечает `409 online_booking_unavailable` — иначе заявку никто бы не увидел. Ответ содержит `booking_url`, `bind_token`, `bind_url` (`https://t.me/<бот>?start=<токен>` — личный чат) и `bind_group_url` (`…?startgroup=<токен>` — привязка группы; ссылки `null`, если не задан `TELEGRAM_BOT_USERNAME`). `slug` занят — `409`. Лимит: 20 запросов в минуту с IP.
 
 **Веб-интерфейс.** То же без curl: `https://<домен>/superadmin` — вставьте ключ (хранится только в `sessionStorage` вкладки) и получите таблицу всех СТО с поиском и статусом Telegram. «Новое СТО» открывает форму, «Ссылки привязки» — окно со ссылками и готовым сообщением владельцу (ссылки запрашиваются отдельно по одному СТО, в списке токенов нет), «Войти в панель» открывает админку СТО в новой вкладке (доступно для привязанных СТО). Ссылки привязки одноразовы (после первой привязки токен меняется); у привязанного СТО окно предупреждает, что новая привязка заменит чат.
 
@@ -72,7 +72,7 @@ curl -sS -X POST https://<домен>/api/v1/superadmin/organizations \
 
 Дополнительные эндпоинты (тот же Bearer-ключ, 20 запросов/мин): `GET /api/v1/superadmin/organizations` (список: название, slug, телефон, город, `telegram_linked`), `GET /api/v1/superadmin/organizations/<slug>/links` (`booking_url`, `bind_url`, `bind_group_url`), `POST /api/v1/superadmin/organizations/<slug>/login-link` (одноразовая ссылка `…/admin/auth?token=…` на 10 минут; предыдущая живая ссылка этого СТО гасится; `404` — СТО нет, `409` — Telegram ещё не привязан).
 
-**Локальная разработка без ключа.** При `APP_ENV=dev`, пустом `SUPERADMIN_API_KEY` и `ADMIN_BASE_URL` на `localhost`/`127.0.0.1` бэкенд принимает ключ `dev-superadmin-secret-key-123456`; страница `/superadmin` в `npm run dev` показывает его с кнопкой «Подставить dev-ключ». В проде (`APP_ENV=prod` или публичный `ADMIN_BASE_URL`) этого ключа нет: без `SUPERADMIN_API_KEY` API отвечает 404.
+**Локальная разработка без ключа.** Только при явном `ALLOW_DEV_SUPERADMIN=true` в `.env` (плюс `APP_ENV=dev`, пустой `SUPERADMIN_API_KEY` и `ADMIN_BASE_URL` на `localhost`/`127.0.0.1`) бэкенд принимает ключ `dev-superadmin-secret-key-123456`; страница `/superadmin` в `npm run dev` показывает его с кнопкой «Подставить dev-ключ». По умолчанию флаг выключен, а в проде (`APP_ENV=prod` или публичный `ADMIN_BASE_URL`) игнорируется: без `SUPERADMIN_API_KEY` API отвечает 404. На сервере этот флаг не задавайте.
 
 Памятки: `docs/MANUAL_FOR_FOUNDER.md` (для вас), `docs/MANUAL_FOR_AUTO_SERVICE.md` (для владельцев и мастеров СТО).
 
@@ -84,7 +84,7 @@ curl -sS -X POST https://<домен>/api/v1/superadmin/organizations \
 
 ```bash
 curl -fsS https://ВАШ-ДОМЕН/health                                    # {"status":"ok"}
-curl -sI https://ВАШ-ДОМЕН/docs | head -1                              # HTTP/2 404 (документация закрыта)
+curl -sI https://ВАШ-ДОМЕН/docs | head -1                              # HTTP/2 404 (документация закрыта: и в Caddy, и в самом backend при APP_ENV=prod)
 curl -s "https://api.telegram.org/bot<ТОКЕН>/getWebhookInfo"           # url=https://ВАШ-ДОМЕН/api/v1/webhooks/telegram, без last_error_message
 ```
 
@@ -172,4 +172,5 @@ docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
 - Запросы к API больше 2 МБ Caddy отклоняет с кодом 413 (лимит `request_body` в `Caddyfile`).
 - Уведомление о записи, не дошедшее до Telegram (сбой сети, лимит 429, рестарт), досылается автоматически раз в минуту в течение суток; таймер авто-отклонения pending стартует с доставки. Вебхук при сбое на старте переустанавливается сам — в логах backend должно появиться `Telegram webhook set`.
 - Суточные лимиты записей из виджета: `BOOKING_DAILY_LIMIT_PER_IP` (15, в памяти процесса — рестарт backend обнуляет счётчики) и `BOOKING_DAILY_LIMIT_PER_ORG` (150, по БД). Записи, которые мастер создаёт из админки, не ограничены.
+- Миграция `0010` добавляет в `bookings` снимок услуги (`service_name`, `price`, `currency`, `duration_min`) и заполняет его у существующих записей: название и цена — из услуги, валюта — из СТО, длительность — фактическая (конец минус начало). После неё правка прайса и смена валюты не меняют уже созданные записи.
 - Версии Python-зависимостей зафиксированы в `backend/requirements.txt` (генерируется из `requirements.in`, см. шапку файла).

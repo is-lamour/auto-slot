@@ -104,10 +104,12 @@ async def test_booking_via_api_sends_notification_with_buttons(client, session, 
     assert saved.tg_message_id == 101  # id сообщения сохранён для последующего редактирования
 
 
-async def test_no_notification_when_chat_not_linked(client, session, fake_bot):
+async def test_no_booking_and_no_notification_when_chat_not_linked(client, session, fake_bot):
+    # Без привязанного чата заявку никто бы не увидел: виджет записи закрыт (409), боту отправлять нечего
     w = await make_world(session, chat_id=None)
     r = await client.post("/api/v1/public/test-sto/book", json=booking_payload(w, DAY, "10:00"))
-    assert r.status_code == 201 and fake_bot.sent == []
+    assert r.status_code == 409 and r.json()["code"] == "online_booking_unavailable"
+    assert fake_bot.sent == [] and (await session.scalar(select(Booking))) is None
 
 
 async def test_telegram_failure_never_breaks_booking(client, session):
