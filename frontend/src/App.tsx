@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/NotFound";
+import SuperadminPage from "@/pages/SuperadminPage";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import AuthPage from "@/pages/admin/AuthPage";
 import BaysPage from "@/pages/admin/BaysPage";
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="schedule" element={<SchedulePage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
+        <Route path="/superadmin" element={<SuperadminPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>

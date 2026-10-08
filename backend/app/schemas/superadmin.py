@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -40,6 +41,32 @@ class OrganizationCreate(BaseModel):
     @classmethod
     def _phone(cls, v: str) -> str:
         return normalize_phone(v)
+
+
+class OrganizationListItem(BaseModel):
+    """Строка таблицы «Все СТО». Токен привязки сюда не попадает: ссылки запрашиваются по одному СТО."""
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    phone: str
+    city: str
+    telegram_linked: bool = Field(description="Бот привязан к чату (группе или личке)")
+    created_at: datetime
+
+
+class OrganizationLinks(BaseModel):
+    name: str
+    slug: str
+    telegram_linked: bool = Field(description="Если true, новая привязка заменит текущий чат")
+    booking_url: str
+    bind_url: str | None = Field(description="Привязка личного чата; null без TELEGRAM_BOT_USERNAME")
+    bind_group_url: str | None = Field(description="Привязка группы; null без TELEGRAM_BOT_USERNAME")
+
+
+class OrganizationLoginLink(BaseModel):
+    login_url: str = Field(description="Одноразовая ссылка входа в админку СТО (как из команды /login в боте)")
+    expires_in_minutes: int
 
 
 class OrganizationCreated(BaseModel):

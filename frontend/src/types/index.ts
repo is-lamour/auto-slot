@@ -233,3 +233,50 @@ export interface OrganizationPatch {
   pending_timeout_action?: "confirm" | "reject";
   theme?: Partial<AdminTheme>;
 }
+
+/* ── Superadmin (см. backend/app/schemas/superadmin.py) ──────────────────── */
+
+export interface SuperadminOrgInput {
+  name: string;
+  slug: string;
+  /** E.164, например +77011234567 */
+  phone: string;
+  address: string;
+  city: string;
+}
+
+export interface SuperadminOrgCreated {
+  id: string;
+  name: string;
+  slug: string;
+  booking_url: string;
+  bind_token: string;
+  /** null — на сервере не задан TELEGRAM_BOT_USERNAME */
+  bind_url: string | null;
+  bind_group_url: string | null;
+}
+
+export interface SuperadminLoginLink {
+  login_url: string;
+  expires_in_minutes: number;
+}
+
+export interface SuperadminOrgListItem {
+  id: string;
+  name: string;
+  slug: string;
+  phone: string;
+  city: string;
+  telegram_linked: boolean;
+  created_at: string;
+}
+
+export interface SuperadminOrgLinks {
+  name: string;
+  slug: string;
+  /** true — новая привязка заменит текущий чат */
+  telegram_linked: boolean;
+  booking_url: string;
+  bind_url: string | null;
+  bind_group_url: string | null;
+}

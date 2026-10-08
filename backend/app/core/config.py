@@ -1,8 +1,13 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Ключ суперадмина для локальной разработки (32 символа). Действует только при APP_ENV=dev и localhost
+DEV_SUPERADMIN_KEY = "dev-superadmin-secret-key-123456"
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 class Settings(BaseSettings):
@@ -29,6 +34,7 @@ class Settings(BaseSettings):
     admin_base_url: str = "http://localhost:5173"
 
     # --- Superadmin API (создание СТО): Bearer-ключ; не задан — эндпоинты отвечают 404 ----
+    # (в dev на localhost без ключа подставляется DEV_SUPERADMIN_KEY, см. effective_superadmin_key)
     superadmin_api_key: SecretStr | None = None
 
     # --- Бизнес-правила ---------------------------------------------------
@@ -53,6 +59,19 @@ class Settings(BaseSettings):
         if self.superadmin_api_key is not None and len(self.superadmin_api_key.get_secret_value()) < 32:
             raise ValueError("SUPERADMIN_API_KEY должен быть не короче 32 символов")
         return self
+
+    @property
+    def effective_superadmin_key(self) -> SecretStr | None:
+        """Явный ключ; без него — известный dev-ключ, но только в dev и когда сайт открывается с localhost.
+
+        Забытый APP_ENV=dev на публичном сервере не должен открывать суперадминку по известной строке,
+        поэтому второе условие — адрес фронтенда (ADMIN_BASE_URL) не публичный.
+        """
+        if self.superadmin_api_key is not None:
+            return self.superadmin_api_key
+        if self.app_env == "dev" and (urlparse(self.admin_base_url).hostname or "") in LOCAL_HOSTS:
+            return SecretStr(DEV_SUPERADMIN_KEY)
+        return None
 
     @property
     def telegram_enabled(self) -> bool:

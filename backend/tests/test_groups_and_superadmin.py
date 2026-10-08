@@ -340,6 +340,7 @@ def superadmin_on(monkeypatch):
 
 async def test_superadmin_is_404_when_key_not_configured(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "superadmin_api_key", None)
+    monkeypatch.setattr(get_settings(), "admin_base_url", "https://autoslot.kz")  # не localhost: dev-ключа нет
     for headers in ({}, AUTH):
         r = await client.post(URL, json=NEW_ORG, headers=headers)
         assert r.status_code == 404
@@ -432,3 +433,191 @@ def test_superadmin_key_must_be_long_enough():
     with pytest.raises(ValueError):
         Settings(superadmin_api_key="short")
     assert Settings(superadmin_api_key="x" * 32).superadmin_api_key is not None
+
+
+# ─────────────── Superadmin: ссылка входа в админку СТО (техподдержка) ───────────────
+
+LOGIN_URL = "/api/v1/superadmin/organizations/test-sto/login-link"
+
+
+async def test_login_link_requires_superadmin_key(client, superadmin_on, session):
+    await make_world(session, chat_id=GROUP)
+    await session.commit()
+    for headers in ({}, {"Authorization": "Bearer nope"}):
+        assert (await client.post(LOGIN_URL, headers=headers)).status_code == 401
+
+
+async def test_login_link_is_404_when_key_not_configured(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "superadmin_api_key", None)
+    monkeypatch.setattr(get_settings(), "admin_base_url", "https://autoslot.kz")
+    assert (await client.post(LOGIN_URL, headers=AUTH)).status_code == 404
+
+
+async def test_login_link_gives_working_one_time_link(client, superadmin_on, session):
+    w = await make_world(session, chat_id=GROUP)
+    await session.commit()
+
+    r = await client.post(LOGIN_URL, headers=AUTH)
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "/admin/auth?token=" in body["login_url"] and body["expires_in_minutes"] > 0
+    token = body["login_url"].split("token=")[1]
+    ok = await client.post(VERIFY, json={"token": token})
+    assert ok.status_code == 200
+    me = await client.get(
+        "/api/v1/admin/auth/me", headers={"Authorization": f"Bearer {ok.json()['access_token']}"}
+    )
+    assert me.json()["id"] == str(w.org.id)
+    assert (await client.post(VERIFY, json={"token": token})).status_code == 401  # одноразовая
+
+
+async def test_login_link_revokes_previous_live_link(client, superadmin_on, session):
+    await make_world(session, chat_id=GROUP)
+    await session.commit()
+    first = (await client.post(LOGIN_URL, headers=AUTH)).json()["login_url"].split("token=")[1]
+    second = (await client.post(LOGIN_URL, headers=AUTH)).json()["login_url"].split("token=")[1]
+    assert (await client.post(VERIFY, json={"token": first})).status_code == 401
+    assert (await client.post(VERIFY, json={"token": second})).status_code == 200
+
+
+async def test_login_link_slug_is_case_insensitive(client, superadmin_on, session):
+    await make_world(session, chat_id=GROUP)
+    await session.commit()
+    r = await client.post(LOGIN_URL.replace("test-sto", "TEST-STO"), headers=AUTH)
+    assert r.status_code == 200
+
+
+async def test_login_link_unknown_org_is_404(client, superadmin_on):
+    assert (await client.post(LOGIN_URL, headers=AUTH)).status_code == 404
+
+
+async def test_login_link_for_unbound_org_is_409_and_issues_no_token(client, superadmin_on, session):
+    await make_world(session, chat_id=None)
+    await session.commit()
+    r = await client.post(LOGIN_URL, headers=AUTH)
+    assert r.status_code == 409 and r.json()["code"] == "conflict"
+    assert await session.scalar(select(func.count()).select_from(AdminLoginToken)) == 0
+
+
+# ─────────────── Superadmin: список СТО, ссылки, dev-ключ ───────────────
+
+LIST_URL = "/api/v1/superadmin/organizations"
+
+
+async def test_list_requires_key_and_is_404_when_disabled(client, superadmin_on, monkeypatch):
+    assert (await client.get(LIST_URL)).status_code == 401
+    assert (await client.get(LIST_URL, headers={"Authorization": "Bearer nope"})).status_code == 401
+    monkeypatch.setattr(get_settings(), "superadmin_api_key", None)
+    monkeypatch.setattr(get_settings(), "admin_base_url", "https://autoslot.kz")
+    assert (await client.get(LIST_URL, headers=AUTH)).status_code == 404
+
+
+async def test_list_is_empty_without_orgs(client, superadmin_on):
+    r = await client.get(LIST_URL, headers=AUTH)
+    assert r.status_code == 200 and r.json() == []
+
+
+async def test_list_shows_orgs_newest_first_with_telegram_status_and_no_tokens(client, superadmin_on, session):
+    await make_world(session, slug="old-sto", chat_id=GROUP)
+    await session.commit()
+    created = await client.post(URL, json=NEW_ORG, headers=AUTH)
+    assert created.status_code == 201
+
+    r = await client.get(LIST_URL, headers=AUTH)
+
+    assert r.status_code == 200
+    rows = r.json()
+    assert [row["slug"] for row in rows] == ["test-servis", "old-sto"]
+    new, old = rows
+    assert new["name"] == "Тест Сервис" and new["phone"] == "+77015554433" and new["city"] == "Алматы"
+    assert new["telegram_linked"] is False and old["telegram_linked"] is True
+    assert set(new) == {"id", "name", "slug", "phone", "city", "telegram_linked", "created_at"}
+    assert created.json()["bind_token"] not in r.text
+
+
+async def test_links_endpoint_returns_bind_links_and_status(client, superadmin_on, session):
+    created = (await client.post(URL, json=NEW_ORG, headers=AUTH)).json()
+
+    r = await client.get(f"{URL}/TEST-servis/links", headers=AUTH)
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["telegram_linked"] is False and body["slug"] == "test-servis"
+    assert body["booking_url"] == created["booking_url"]
+    assert body["bind_url"] == created["bind_url"] and body["bind_group_url"] == created["bind_group_url"]
+
+
+async def test_links_for_bound_org_carry_a_fresh_token_and_linked_flag(client, superadmin_on, session):
+    created = (await client.post(URL, json=NEW_ORG, headers=AUTH)).json()
+    await handlers.cmd_start(FakeGroupMessage(), start(created["bind_token"]))  # привязка меняет токен
+
+    body = (await client.get(f"{URL}/test-servis/links", headers=AUTH)).json()
+
+    assert body["telegram_linked"] is True
+    assert created["bind_token"] not in (body["bind_url"] or "")  # старая ссылка уже не действует
+
+
+async def test_links_unknown_org_404_and_needs_key(client, superadmin_on):
+    assert (await client.get(f"{URL}/nope-sto/links", headers=AUTH)).status_code == 404
+    assert (await client.get(f"{URL}/nope-sto/links")).status_code == 401
+
+
+async def test_links_are_null_without_bot_username(client, superadmin_on, monkeypatch):
+    await client.post(URL, json=NEW_ORG, headers=AUTH)
+    monkeypatch.setattr(get_settings(), "telegram_bot_username", None)
+    body = (await client.get(f"{URL}/test-servis/links", headers=AUTH)).json()
+    assert body["bind_url"] is None and body["bind_group_url"] is None and body["booking_url"]
+
+
+DEV_KEY = "dev-superadmin-secret-key-123456"
+
+
+def test_dev_key_is_long_enough_for_the_validator():
+    from app.core.config import DEV_SUPERADMIN_KEY, Settings
+
+    assert DEV_SUPERADMIN_KEY == DEV_KEY and len(DEV_KEY) >= 32
+    assert Settings(superadmin_api_key=DEV_KEY).superadmin_api_key is not None
+
+
+@pytest.mark.parametrize("base", ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost"])
+def test_dev_key_applies_in_dev_on_localhost_without_explicit_key(base):
+    from app.core.config import Settings
+
+    s = Settings(app_env="dev", admin_base_url=base, superadmin_api_key=None, _env_file=None)
+    assert s.effective_superadmin_key.get_secret_value() == DEV_KEY
+
+
+@pytest.mark.parametrize(
+    "env, base",
+    [
+        ("dev", "https://autoslot.kz"),
+        ("dev", "http://localhost.evil.com"),
+        ("dev", "http://192.168.1.5:5173"),
+        ("prod", "http://localhost:5173"),
+    ],
+)
+def test_dev_key_is_off_for_public_hosts_and_prod(env, base):
+    from app.core.config import Settings
+
+    s = Settings(app_env=env, admin_base_url=base, superadmin_api_key=None, jwt_secret="j" * 40, _env_file=None)
+    assert s.effective_superadmin_key is None
+
+
+def test_explicit_key_beats_dev_key():
+    from app.core.config import Settings
+
+    s = Settings(app_env="dev", admin_base_url="http://localhost:5173", superadmin_api_key="x" * 40, _env_file=None)
+    assert s.effective_superadmin_key.get_secret_value() == "x" * 40
+
+
+async def test_dev_key_works_over_http_in_dev_on_localhost(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "superadmin_api_key", None)
+    monkeypatch.setattr(get_settings(), "app_env", "dev")
+    monkeypatch.setattr(get_settings(), "admin_base_url", "http://localhost:5173")
+    ok = await client.get(LIST_URL, headers={"Authorization": f"Bearer {DEV_KEY}"})
+    assert ok.status_code == 200
+    assert (await client.get(LIST_URL, headers={"Authorization": "Bearer wrong"})).status_code == 401
+
+    monkeypatch.setattr(get_settings(), "admin_base_url", "https://autoslot.kz")
+    assert (await client.get(LIST_URL, headers={"Authorization": f"Bearer {DEV_KEY}"})).status_code == 404
