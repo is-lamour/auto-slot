@@ -170,9 +170,9 @@ WHERE (status IN ('pending', 'confirmed'))
 |---|---|---|
 | GET / POST | `/admin/work-bays` | посты (активные и архивные) / добавить |
 | PATCH | `/admin/work-bays/{id}` | имя, `sort_order`, `is_active`. Отключить пост с активными будущими записями нельзя → `409 bay_has_active_bookings` |
-| GET / POST | `/admin/services` | услуги (включая скрытые) / добавить (цена в ₸, 5–720 мин) |
+| GET / POST | `/admin/services` | услуги (включая скрытые) / добавить (цена в валюте СТО до 100 000 000, 5–720 мин) |
 | PATCH | `/admin/services/{id}` | любые поля, скрыть = `is_active=false` (уже созданные записи не меняются) |
-| GET / PATCH | `/admin/organization` | профиль, настройки записи (`auto_confirm`, шаг слотов, min_lead, таймаут pending) и `theme` {`brand` `#RRGGBB`, `radius` sharp/soft/round, `logo_url`, `banner_url` — data-URL png/jpeg/webp до 400 КБ (или старая https-ссылка)} и `timezone` из списка (Казахстан + соседи). `slug` не меняется; смена `timezone` → `409 conflict`, пока есть активные будущие записи. Для новых СТО `auto_confirm` по умолчанию `true` |
+| GET / PATCH | `/admin/organization` | профиль, настройки записи (`auto_confirm`, шаг слотов, min_lead, таймаут pending) и `theme` {`brand` `#RRGGBB`, `radius` sharp/soft/round, `logo_url`, `banner_url` — data-URL png/jpeg/webp до 400 КБ (или старая https-ссылка)} `timezone` из списка (10 поясов СНГ без летнего времени) и `currency` (13 валют: KZT, RUB, KGS, UZS, BYN, AZN, GEL, AMD, TJS, MDL, TMT, USD, EUR; меняется только подпись, суммы не пересчитываются). `slug` не меняется; смена `timezone` → `409 conflict`, пока есть активные будущие записи. Для новых СТО `auto_confirm` по умолчанию `true` |
 | GET / PUT | `/admin/schedule` | недельный график: ровно 7 дней, у дня несколько окон (обед = два окна) или `is_day_off`; PUT атомарный. В ответе — будущие исключения |
 | POST / DELETE | `/admin/schedule/exceptions[/{id}]` | выходной на дату или **разовая рабочая смена** `start_time–end_time` (она заменяет график этого дня недели). Одно исключение на дату → иначе `409 conflict` |
 
