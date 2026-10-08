@@ -10,7 +10,10 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from app.core.phone import normalize_phone
+from app.core.regions import ALLOWED_TIMEZONES, Currency
 
+# Верхняя граница цены услуги: с запасом на валюты с большими номиналами (сум, драм)
+MAX_PRICE = 100_000_000
 # Время наружу и внутрь — "HH:MM", как в публичном /slots
 HHMM = Annotated[dt.time, PlainSerializer(lambda t: t.strftime("%H:%M"), return_type=str)]
 _HEX_COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
@@ -88,7 +91,7 @@ class ServiceCreate(BaseModel):
 
     name: str = Field(min_length=2, max_length=200)
     description: str | None = Field(default=None, max_length=1000)
-    price: int = Field(ge=0, le=10_000_000, description="Тенге")
+    price: int = Field(ge=0, le=MAX_PRICE, description="В валюте СТО (organizations.currency)")
     duration_minutes: int = Field(ge=5, le=720)
     is_active: bool = True
 
@@ -101,7 +104,7 @@ class ServiceUpdate(PartialUpdate):
 
     name: str | None = Field(default=None, min_length=2, max_length=200)
     description: str | None = Field(default=None, max_length=1000)
-    price: int | None = Field(default=None, ge=0, le=10_000_000)
+    price: int | None = Field(default=None, ge=0, le=MAX_PRICE)
     duration_minutes: int | None = Field(default=None, ge=5, le=720)
     is_active: bool | None = None
 
@@ -122,16 +125,6 @@ _MAGIC = {
     "jpeg": lambda b: b.startswith(b"\xff\xd8\xff"),
     "webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP",
 }
-
-# Часовые пояса, доступные в настройках: Казахстан (единый UTC+5) и соседи по СНГ.
-# Список дублируется в frontend/src/lib/timezones.ts
-ALLOWED_TIMEZONES = (
-    "Asia/Almaty",  # Казахстан — UTC+5 (по умолчанию)
-    "Asia/Tashkent",  # Узбекистан — UTC+5
-    "Asia/Bishkek",  # Кыргызстан — UTC+6
-    "Europe/Moscow",  # Москва, Минск — UTC+3
-    "Asia/Baku",  # Баку, Тбилиси, Ереван — UTC+4
-)
 
 _INSTAGRAM = re.compile(r"[A-Za-z0-9._]{1,30}")
 _URL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
@@ -255,6 +248,7 @@ class OrganizationOut(BaseModel):
     address: str
     city: str
     timezone: str
+    currency: Currency
     extra_phone: str | None = None
     whatsapp: str | None = None
     instagram: str | None = None
@@ -272,7 +266,7 @@ class OrganizationUpdate(PartialUpdate):
     будущих записей: график хранится в местных часах, а записи в UTC — смена пояса сдвинула бы визиты клиентов."""
 
     non_nullable = (
-        "name", "phone", "address", "city", "timezone", "auto_confirm", "slot_step_minutes",
+        "name", "phone", "address", "city", "timezone", "currency", "auto_confirm", "slot_step_minutes",
         "min_lead_minutes", "pending_timeout_minutes", "pending_timeout_action", "theme",
     )
 
@@ -281,6 +275,7 @@ class OrganizationUpdate(PartialUpdate):
     address: str | None = Field(default=None, min_length=2, max_length=300)
     city: str | None = Field(default=None, min_length=2, max_length=80)
     timezone: str | None = None
+    currency: Currency | None = None
     # Контакты можно очистить: пустая строка или null
     extra_phone: str | None = None
     whatsapp: str | None = None

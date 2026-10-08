@@ -5,6 +5,7 @@ import datetime as dt
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.phone import normalize_phone
+from app.core.regions import Currency
 from app.models import BookingStatus
 
 
@@ -34,6 +35,7 @@ class OrganizationPublic(BaseModel):
     address: str
     city: str
     timezone: str
+    currency: Currency = "KZT"
     extra_phone: str | None = None
     whatsapp: str | None = None
     instagram: str | None = None

@@ -20,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.regions import CURRENCIES
 
 UUID_PK = dict(primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()"))
 
@@ -40,6 +41,9 @@ class Organization(Base):
             "pending_timeout_action IN ('confirm', 'reject')", name="pending_timeout_action_valid"
         ),
         CheckConstraint("theme_radius IN ('sharp', 'soft', 'round')", name="theme_radius_valid"),
+        CheckConstraint(
+            "currency IN (" + ",".join(f"'{c}'" for c in CURRENCIES) + ")", name="currency_valid"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(**UUID_PK)
@@ -49,6 +53,8 @@ class Organization(Base):
     address: Mapped[str] = mapped_column(String(300))
     city: Mapped[str] = mapped_column(String(80))
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Almaty", server_default="Asia/Almaty")
+    # Валюта цен услуг (ISO 4217). Только подпись: суммы не пересчитываются при смене
+    currency: Mapped[str] = mapped_column(String(3), default="KZT", server_default="KZT")
 
     # --- контакты (необязательные; нормализуются в schemas.admin_config) ---
     extra_phone: Mapped[str | None] = mapped_column(String(20))
@@ -111,7 +117,7 @@ class Service(Base):
     )
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
-    price: Mapped[int] = mapped_column(Integer)  # тенге
+    price: Mapped[int] = mapped_column(Integer)  # в валюте СТО (organizations.currency)
     duration_minutes: Mapped[int] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
 

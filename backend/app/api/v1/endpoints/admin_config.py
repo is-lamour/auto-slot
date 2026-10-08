@@ -113,6 +113,7 @@ def _to_organization_out(org: Organization) -> OrganizationOut:
         address=org.address,
         city=org.city,
         timezone=org.timezone,
+        currency=org.currency,  # type: ignore[arg-type]
         extra_phone=org.extra_phone,
         whatsapp=org.whatsapp,
         instagram=org.instagram,

@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, NotFound
+from app.core.regions import DEFAULT_CURRENCY, DEFAULT_TIMEZONE
 from app.models import Organization, ScheduleRule, WorkBay
 from app.models.organization import new_bind_token
 
@@ -84,7 +85,15 @@ async def migrate_chat(session: AsyncSession, old_chat_id: int, new_chat_id: int
 
 
 async def create_organization(
-    session: AsyncSession, *, name: str, slug: str, phone: str, address: str, city: str
+    session: AsyncSession,
+    *,
+    name: str,
+    slug: str,
+    phone: str,
+    address: str,
+    city: str,
+    currency: str = DEFAULT_CURRENCY,
+    timezone: str = DEFAULT_TIMEZONE,
 ) -> Organization:
     """Новое СТО с минимальной настройкой, чтобы владельцу оставалось только завести прайс:
     пост «Пост 1» и график Пн–Сб 09:00–18:00, воскресенье выходной. Услуг нет.
@@ -92,7 +101,9 @@ async def create_organization(
     if await session.scalar(select(Organization.id).where(Organization.slug == slug)) is not None:
         raise Conflict("СТО с таким slug уже существует")
 
-    org = Organization(name=name, slug=slug, phone=phone, address=address, city=city)
+    org = Organization(
+        name=name, slug=slug, phone=phone, address=address, city=city, currency=currency, timezone=timezone
+    )
     session.add(org)
     try:
         await session.flush()

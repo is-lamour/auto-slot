@@ -319,7 +319,11 @@ async def test_new_organization_confirms_automatically_by_default(session, clien
 
 
 @pytest.mark.parametrize(
-    "tz", ["Asia/Almaty", "Asia/Tashkent", "Asia/Bishkek", "Europe/Moscow", "Asia/Baku"]
+    "tz",
+    [
+        "Asia/Almaty", "Asia/Tashkent", "Asia/Bishkek", "Europe/Moscow", "Asia/Baku",
+        "Europe/Minsk", "Asia/Tbilisi", "Asia/Yerevan", "Asia/Dushanbe", "Asia/Ashgabat",
+    ],
 )
 async def test_all_listed_timezones_accepted(session, client, tz):
     w = await make_world(session, chat_id=CHAT_A)

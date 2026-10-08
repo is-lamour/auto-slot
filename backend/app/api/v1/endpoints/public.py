@@ -52,6 +52,7 @@ async def get_organization(slug: str, session: AsyncSession = Depends(get_sessio
         address=org.address,
         city=org.city,
         timezone=org.timezone,
+        currency=org.currency,  # type: ignore[arg-type]
         extra_phone=org.extra_phone,
         whatsapp=org.whatsapp,
         instagram=org.instagram,

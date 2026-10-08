@@ -4,9 +4,12 @@ import re
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.phone import normalize_phone
+from app.core.regions import ALLOWED_TIMEZONES, Currency, region_for_phone
 
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -19,6 +22,8 @@ class OrganizationCreate(BaseModel):
     phone: str
     address: str = Field(min_length=3, max_length=300)
     city: str = Field(min_length=2, max_length=80)
+    currency: Currency | None = Field(default=None, description="Не указана — по коду страны телефона")
+    timezone: str | None = Field(default=None, description="Не указан — по коду страны телефона")
 
     @field_validator("name", "address", "city", mode="before")
     @classmethod
@@ -41,6 +46,23 @@ class OrganizationCreate(BaseModel):
     @classmethod
     def _phone(cls, v: str) -> str:
         return normalize_phone(v)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone(cls, v: str | None) -> str | None:
+        if v is not None and v not in ALLOWED_TIMEZONES:
+            raise ValueError("Выберите часовой пояс из списка")
+        return v
+
+    @model_validator(mode="after")
+    def _regional_defaults(self) -> Self:
+        """Валюта и пояс, которые не прислали, берём по коду страны телефона (+7 -> KZT, Asia/Almaty)."""
+        currency, timezone = region_for_phone(self.phone)
+        if self.currency is None:
+            self.currency = currency  # type: ignore[assignment]
+        if self.timezone is None:
+            self.timezone = timezone
+        return self
 
 
 class OrganizationListItem(BaseModel):

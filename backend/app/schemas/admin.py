@@ -5,6 +5,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.phone import normalize_phone
+from app.core.regions import Currency
 from app.models import BookingSource, BookingStatus
 
 
@@ -27,6 +28,7 @@ class AdminOrganization(BaseModel):
     name: str
     slug: str
     timezone: str
+    currency: Currency
 
 
 class _Ref(BaseModel):
