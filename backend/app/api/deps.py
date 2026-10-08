@@ -21,6 +21,7 @@ async def get_current_admin(
     org_id = decode_access_token(credentials.credentials)
     org = await session.get(Organization, org_id)
     # Чат отвязан = доступ отозван: JWT остаётся «живым» до exp, но не пускает
-    if org is None or org.telegram_chat_id is None:
+    # Отключённое суперадмином СТО тоже не пускаем, даже с ещё живым JWT
+    if org is None or org.telegram_chat_id is None or not org.is_active:
         raise Unauthorized("Сессия недействительна или истекла")
     return org

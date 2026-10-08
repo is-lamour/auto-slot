@@ -231,6 +231,9 @@ async def cmd_login(message: Message) -> None:
         if org is None:
             await message.answer(NOT_LINKED)
             return
+        if not org.is_active:
+            await message.answer("⛔ Доступ к админке этого СТО отключён. Свяжитесь с поддержкой AutoSlot.")
+            return
         token, ttl = await auth_service.issue_magic_token(session, org)
         await session.commit()
         org_name = org.name

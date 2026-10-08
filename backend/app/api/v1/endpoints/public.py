@@ -52,7 +52,7 @@ def _booking_public(booking: Booking) -> BookingPublic:
 
 @router.get("", response_model=OrganizationPublic, summary="СТО и список активных услуг")
 async def get_organization(slug: str, session: AsyncSession = Depends(get_session)) -> OrganizationPublic:
-    org = await organization_service.get_by_slug(session, slug)
+    org = await organization_service.get_public_by_slug(session, slug)
     await organization_service.load_images(session, org)
     services = await booking_service.get_active_services(session, org)
     return OrganizationPublic(
@@ -88,7 +88,7 @@ async def get_slots(
     service_id: uuid.UUID = Query(),
     session: AsyncSession = Depends(get_session),
 ) -> SlotsResponse:
-    org = await organization_service.get_by_slug(session, slug)
+    org = await organization_service.get_public_by_slug(session, slug)
     service = await booking_service.get_active_service(session, org, service_id)
     slots = await booking_service.list_slots(session, org, service, date)
     return SlotsResponse(date=date, service_id=service.id, timezone=org.timezone, slots=slots)
@@ -108,7 +108,7 @@ async def get_slots_range(
     service_id: uuid.UUID = Query(),
     session: AsyncSession = Depends(get_session),
 ) -> SlotsRangeResponse:
-    org = await organization_service.get_by_slug(session, slug)
+    org = await organization_service.get_public_by_slug(session, slug)
     service = await booking_service.get_active_service(session, org, service_id)
     by_day = await booking_service.list_slots_range(session, org, service, from_date, days)
     return SlotsRangeResponse(
@@ -137,7 +137,7 @@ async def create_booking(
         # Скрытое поле заполняют только боты. Отказ общий, без подсказки, что именно не так
         log.warning("Honeypot filled: booking for %s rejected", slug)
         raise InvalidRequest("Не удалось отправить запись. Позвоните в СТО")
-    org = await organization_service.get_by_slug(session, slug)
+    org = await organization_service.get_public_by_slug(session, slug)
     service = await booking_service.get_active_service(session, org, payload.service_id)
     booking, token = await booking_service.create_booking(
         session,
@@ -163,7 +163,7 @@ async def create_booking(
     dependencies=[Depends(rate_limit("ticket", limit=60, window_seconds=60))],
 )
 async def get_ticket(slug: str, token: str, session: AsyncSession = Depends(get_session)) -> BookingPublic:
-    org = await organization_service.get_by_slug(session, slug)
+    org = await organization_service.get_public_by_slug(session, slug)
     return _booking_public(await booking_service.get_booking_by_token(session, org, token))
 
 
@@ -179,7 +179,7 @@ async def cancel_ticket(
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ) -> BookingPublic:
-    org = await organization_service.get_by_slug(session, slug)
+    org = await organization_service.get_public_by_slug(session, slug)
     booking = await booking_service.cancel_by_client(session, org, token)
     await session.commit()
     background.add_task(telegram.notify_client_cancelled, booking.id)

@@ -532,7 +532,10 @@ async def test_list_shows_orgs_newest_first_with_telegram_status_and_no_tokens(c
     new, old = rows
     assert new["name"] == "Тест Сервис" and new["phone"] == "+77015554433" and new["city"] == "Алматы"
     assert new["telegram_linked"] is False and old["telegram_linked"] is True
-    assert set(new) == {"id", "name", "slug", "phone", "city", "telegram_linked", "created_at"}
+    assert new["is_active"] is True and new["address"] == "Алматы, ул. Абая, 1" and new["timezone"] == "Asia/Almaty"
+    assert set(new) == {
+        "id", "name", "slug", "phone", "address", "city", "timezone", "is_active", "telegram_linked", "created_at"
+    }
     assert created.json()["bind_token"] not in r.text
 
 

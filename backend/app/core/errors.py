@@ -30,6 +30,19 @@ class Conflict(DomainError):
     code = "conflict"
 
 
+class SlugAlreadyExists(Conflict):
+    """Адрес страницы записи уже занят другим СТО."""
+
+    code = "slug_already_exists"
+
+
+class ReservedSlug(DomainError):
+    """slug совпадает со служебным путём сайта или API."""
+
+    status_code = 422
+    code = "reserved_slug"
+
+
 class DuplicateBooking(DomainError):
     """У клиента (по телефону) уже есть активная запись, пересекающаяся с новой."""
 

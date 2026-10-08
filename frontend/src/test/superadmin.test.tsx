@@ -2,11 +2,16 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isValidSlug, slugify } from "@/lib/slugify";
+import { isReservedSlug, isValidSlug, slugify, SLUG_MAX } from "@/lib/slugify";
 import { ownerMessage, whatsappLink } from "@/lib/superadminMessage";
 import SuperadminLoginPage from "@/pages/SuperadminLoginPage";
 import SuperadminPage from "@/pages/SuperadminPage";
-import type { SuperadminOrgCreated, SuperadminOrgLinks, SuperadminOrgListItem } from "@/types";
+import type {
+  SuperadminOrgCreated,
+  SuperadminOrgLinks,
+  SuperadminOrgListItem,
+  SuperadminOrgUpdated,
+} from "@/types";
 
 const KEY = "k".repeat(40);
 const DEV_KEY = "dev-superadmin-secret-key-123456";
@@ -26,7 +31,10 @@ const ORG_LINKED: SuperadminOrgListItem = {
   name: "Астана Сервис",
   slug: "astana-servis",
   phone: "+77172123456",
+  address: "Астана, пр. Мангилик Ел, 5",
   city: "Астана",
+  timezone: "Asia/Almaty",
+  is_active: true,
   telegram_linked: true,
   created_at: "2026-10-05T10:00:00Z",
 };
@@ -35,7 +43,10 @@ const ORG_WAITING: SuperadminOrgListItem = {
   name: "Бишкек Моторс",
   slug: "bishkek-motors",
   phone: "+996555123456",
+  address: "Бишкек, ул. Токтогула, 10",
   city: "Бишкек",
+  timezone: "Asia/Bishkek",
+  is_active: true,
   telegram_linked: false,
   created_at: "2026-10-06T10:00:00Z",
 };
@@ -139,15 +150,24 @@ describe("slugify", () => {
   it("убирает лишние дефисы и ограничивает длину", () => {
     expect(slugify("--Auto -- Plus--")).toBe("auto-plus");
     const long = slugify("а".repeat(200));
-    expect(long.length).toBeLessThanOrEqual(80);
+    expect(long.length).toBeLessThanOrEqual(SLUG_MAX);
+    expect(SLUG_MAX).toBe(40);
     expect(isValidSlug(long)).toBe(true);
   });
 
   it("isValidSlug совпадает с правилами backend", () => {
     expect(isValidSlug("nur-avto")).toBe(true);
-    for (const bad of ["ab", "-lead", "trail-", "double--dash", "Upper", "кириллица", "has space"]) {
+    for (const bad of ["ab", "-lead", "trail-", "double--dash", "Upper", "кириллица", "has space", "a".repeat(41)]) {
       expect(isValidSlug(bad)).toBe(false);
     }
+    expect(isValidSlug("a".repeat(40))).toBe(true);
+  });
+
+  it("зарезервированные имена совпадают со списком backend", () => {
+    for (const name of ["admin", "superadmin", "api", "auth", "public", "health", "static", "b", "t", "login", "assets"]) {
+      expect(isReservedSlug(name)).toBe(true);
+    }
+    expect(isReservedSlug("admin-service")).toBe(false);
   });
 });
 
@@ -641,6 +661,256 @@ describe("«Новое СТО»", () => {
     await openAndFill(u);
     await submit(u);
     expect(await screen.findByText("String should have at least 3 characters")).toBeInTheDocument();
+  });
+});
+
+describe("«Редактировать СТО»", () => {
+  type User = ReturnType<typeof userEvent.setup>;
+
+  const updated = (over: Partial<SuperadminOrgUpdated> = {}): SuperadminOrgUpdated => ({
+    ...ORG_LINKED,
+    ...over,
+    booking_url: `https://autoslot.kz/b/${over.slug ?? ORG_LINKED.slug}`,
+  });
+
+  /** Список + PATCH, который «сохраняет» изменения; повторный GET отдаёт уже обновлённые строки. */
+  function editApi(respond: (c: Call) => Response) {
+    let rows = [ORG_LINKED, ORG_WAITING];
+    return mockApi(
+      (c) => (c.method === "GET" && c.path === "/organizations" ? json(200, rows) : undefined),
+      (c) => {
+        if (c.method !== "PATCH" || c.path !== "/organizations/o2") return undefined;
+        const res = respond(c);
+        if (res.ok) rows = [{ ...ORG_LINKED, ...c.body }, ORG_WAITING];
+        return res;
+      },
+      (c) =>
+        c.method === "GET" && c.path === "/organizations/denso-service/links"
+          ? json(200, {
+              ...LINKS,
+              name: "Denso Service",
+              slug: "denso-service",
+              booking_url: "https://autoslot.kz/b/denso-service",
+            })
+          : undefined,
+    );
+  }
+
+  async function openEdit(u: User, name = "Астана Сервис") {
+    await screen.findByRole("table");
+    await u.click(screen.getByRole("button", { name: `Редактировать: ${name}` }));
+    return screen.findByRole("dialog", { name: `Редактировать: ${name}` });
+  }
+  const save = (u: User) => u.click(screen.getByRole("button", { name: "Сохранить" }));
+  const patchCalls = (calls: Call[]) => calls.filter((c) => c.method === "PATCH");
+
+  it("у каждой строки есть «Редактировать»; окно открывается с текущими значениями и предупреждением", async () => {
+    mockApi(listRoute());
+    const u = setup();
+    await screen.findByRole("table");
+    expect(screen.getAllByRole("button", { name: /^Редактировать:/ })).toHaveLength(2);
+
+    const dialog = await openEdit(u);
+
+    expect(within(dialog).getByLabelText("Название СТО")).toHaveValue("Астана Сервис");
+    expect(within(dialog).getByLabelText("Slug (url-имя)")).toHaveValue("astana-servis");
+    expect(within(dialog).getByLabelText("Адрес")).toHaveValue("Астана, пр. Мангилик Ел, 5");
+    expect(within(dialog).getByLabelText("Часовой пояс")).toHaveValue("Asia/Almaty");
+    expect(within(dialog).getByRole("checkbox", { name: /СТО активно/ })).toBeChecked();
+    expect(within(dialog).getByRole("note")).toHaveTextContent(
+      "Внимание: смена адреса ссылки сделает старые ссылки в 2ГИС/Instagram недействительными",
+    );
+  });
+
+  it("смена только названия: уходит одно поле, slug остаётся прежним, таблица обновляется", async () => {
+    const calls = editApi(() => json(200, updated({ name: "Денсо Сервис" })));
+    const u = setup();
+    const dialog = await openEdit(u);
+
+    const name = within(dialog).getByLabelText("Название СТО");
+    await u.clear(name);
+    await u.type(name, "Денсо Сервис");
+    expect(within(dialog).getByLabelText("Slug (url-имя)")).toHaveValue("astana-servis"); // за названием не следует
+    await save(u);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(patchCalls(calls)).toHaveLength(1);
+    expect(patchCalls(calls)[0]).toMatchObject({ path: "/organizations/o2", auth: null, body: { name: "Денсо Сервис" } });
+    expect(await screen.findByText("Денсо Сервис")).toBeInTheDocument();
+    expect(screen.queryByText("Астана Сервис")).not.toBeInTheDocument();
+    expect(screen.getByText("astana-servis")).toBeInTheDocument();
+  });
+
+  it("смена slug: таблица обновляется, а «Ссылки» сразу открываются с новым /b/<slug>", async () => {
+    const calls = editApi(() => json(200, updated({ name: "Denso Service", slug: "denso-service" })));
+    const u = setup();
+    const dialog = await openEdit(u);
+
+    const name = within(dialog).getByLabelText("Название СТО");
+    await u.clear(name);
+    await u.type(name, "Denso Service");
+    const slug = within(dialog).getByLabelText("Slug (url-имя)");
+    await u.clear(slug);
+    await u.type(slug, "denso-service");
+    await save(u);
+
+    const links = await screen.findByRole("dialog", { name: "Адрес обновлён: Denso Service" });
+    expect(await within(links).findByText("https://autoslot.kz/b/denso-service")).toBeInTheDocument();
+    expect(patchCalls(calls)[0].body).toEqual({ name: "Denso Service", slug: "denso-service" });
+    expect(calls.some((c) => c.method === "GET" && c.path === "/organizations/denso-service/links")).toBe(true);
+    expect(calls.some((c) => c.path === "/organizations/astana-servis/links")).toBe(false); // старый адрес не используется
+
+    await u.click(within(links).getByRole("button", { name: "Закрыть" }));
+    expect(await screen.findByText("denso-service")).toBeInTheDocument();
+    expect(screen.queryByText("astana-servis")).not.toBeInTheDocument();
+  });
+
+  it("«Сгенерировать из названия» подставляет slug, который можно поправить вручную", async () => {
+    mockApi(listRoute());
+    const u = setup();
+    const dialog = await openEdit(u);
+    const name = within(dialog).getByLabelText("Название СТО");
+    await u.clear(name);
+    await u.type(name, "Нур Авто");
+
+    await u.click(within(dialog).getByRole("button", { name: "Сгенерировать из названия" }));
+    const slug = within(dialog).getByLabelText("Slug (url-имя)");
+    expect(slug).toHaveValue("nur-avto");
+
+    await u.type(slug, "-2");
+    expect(slug).toHaveValue("nur-avto-2");
+    expect(within(dialog).getByText("/b/nur-avto-2")).toBeInTheDocument();
+  });
+
+  it("409 slug_already_exists: ошибка под полем slug, окно и введённое остаются", async () => {
+    const calls = editApi(() => json(409, { detail: "Такой адрес уже занят другим СТО", code: "slug_already_exists" }));
+    const u = setup();
+    const dialog = await openEdit(u);
+    const slug = within(dialog).getByLabelText("Slug (url-имя)");
+    await u.clear(slug);
+    await u.type(slug, "bishkek-motors");
+    await save(u);
+
+    expect(await within(dialog).findByText("Такой адрес уже занят другим СТО — выберите другой")).toBeInTheDocument();
+    expect(slug).toHaveAttribute("aria-invalid", "true");
+    expect(slug).toHaveValue("bishkek-motors");
+    expect(screen.getByRole("dialog", { name: "Редактировать: Астана Сервис" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Сохранить" })).toBeEnabled();
+    expect(patchCalls(calls)).toHaveLength(1);
+  });
+
+  it("422 reserved_slug с сервера подсвечивает slug", async () => {
+    editApi(() => json(422, { detail: "Адрес «assets2» зарезервирован", code: "reserved_slug" }));
+    const u = setup();
+    const dialog = await openEdit(u);
+    const slug = within(dialog).getByLabelText("Slug (url-имя)");
+    await u.clear(slug);
+    await u.type(slug, "assets2");
+    await save(u);
+
+    expect(await within(dialog).findByText("Адрес «assets2» зарезервирован")).toBeInTheDocument();
+    expect(slug).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("422 с полями раскладывается по полям формы", async () => {
+    editApi(() =>
+      json(422, { detail: [{ loc: ["body", "slug"], msg: "Value error, slug: латиница a-z, цифры и дефисы" }] }),
+    );
+    const u = setup();
+    const dialog = await openEdit(u);
+    const slug = within(dialog).getByLabelText("Slug (url-имя)");
+    await u.clear(slug);
+    await u.type(slug, "valid-slug");
+    await save(u);
+
+    expect(await within(dialog).findByText("slug: латиница a-z, цифры и дефисы")).toBeInTheDocument();
+    expect(slug).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("зарезервированное и невалидное имя ловятся до запроса", async () => {
+    const calls = editApi(() => json(200, updated()));
+    const u = setup();
+    const dialog = await openEdit(u);
+    const slug = within(dialog).getByLabelText("Slug (url-имя)");
+
+    await u.clear(slug);
+    await u.type(slug, "admin");
+    await save(u);
+    expect(within(dialog).getByText(/зарезервирован для служебных страниц/)).toBeInTheDocument();
+
+    await u.clear(slug);
+    await u.type(slug, "ab");
+    await save(u);
+    expect(within(dialog).getByText(/Только латиница a-z, цифры и дефис между ними, 3–40 символов/)).toBeInTheDocument();
+
+    // ввод приводится к нижнему регистру, пробелы по краям срезаются
+    await u.clear(slug);
+    await u.type(slug, " Mixed-Case ");
+    expect(slug).toHaveValue("mixed-case");
+
+    expect(patchCalls(calls)).toHaveLength(0);
+  });
+
+  it("пустое название и адрес подсвечиваются, запрос не уходит", async () => {
+    const calls = editApi(() => json(200, updated()));
+    const u = setup();
+    const dialog = await openEdit(u);
+    await u.clear(within(dialog).getByLabelText("Название СТО"));
+    await u.clear(within(dialog).getByLabelText("Адрес"));
+    await save(u);
+
+    expect(within(dialog).getByText("Название — минимум 2 символа")).toBeInTheDocument();
+    expect(within(dialog).getByText("Укажите адрес")).toBeInTheDocument();
+    expect(patchCalls(calls)).toHaveLength(0);
+  });
+
+  it("без изменений «Сохранить» просто закрывает окно без запроса", async () => {
+    const calls = editApi(() => json(200, updated()));
+    const u = setup();
+    await openEdit(u);
+
+    await save(u);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(patchCalls(calls)).toHaveLength(0);
+  });
+
+  it("пояс уходит как есть, а 409 на смену пояса показывается над кнопкой", async () => {
+    const calls = editApi(() =>
+      json(409, { detail: "Нельзя сменить часовой пояс: есть активные будущие записи (2)", code: "conflict" }),
+    );
+    const u = setup();
+    const dialog = await openEdit(u);
+    await u.selectOptions(within(dialog).getByLabelText("Часовой пояс"), "Asia/Tashkent");
+    await save(u);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("есть активные будущие записи (2)");
+    expect(patchCalls(calls)[0].body).toEqual({ timezone: "Asia/Tashkent" });
+    expect(screen.queryByRole("dialog", { name: /Адрес обновлён/ })).not.toBeInTheDocument();
+  });
+
+  it("отключение СТО: is_active=false уходит на сервер, строка помечена, вход в панель недоступен", async () => {
+    const calls = editApi(() => json(200, updated({ is_active: false })));
+    const u = setup();
+    const dialog = await openEdit(u);
+    await u.click(within(dialog).getByRole("checkbox", { name: /СТО активно/ }));
+    await save(u);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(patchCalls(calls)[0].body).toEqual({ is_active: false });
+    const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
+    expect(within(row).getByText("Отключено")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Войти в панель: Астана Сервис" })).toBeDisabled();
+  });
+
+  it("401 на сохранении уводит на страницу входа", async () => {
+    editApi(() => unauthorized());
+    const u = setup();
+    const dialog = await openEdit(u);
+    await u.type(within(dialog).getByLabelText("Адрес"), " 2");
+    await save(u);
+
+    expect(await screen.findByLabelText("Ключ суперадмина")).toBeInTheDocument();
   });
 });
 

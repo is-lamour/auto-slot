@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import uuid
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,6 +19,8 @@ from app.schemas.superadmin import (
     OrganizationLinks,
     OrganizationListItem,
     OrganizationLoginLink,
+    OrganizationPatch,
+    OrganizationUpdated,
     SuperadminLogin,
 )
 from app.services import auth_service, organization_service
@@ -155,20 +158,42 @@ async def create_organization(
     )
 
 
+def _list_item(o: Organization) -> OrganizationListItem:
+    return OrganizationListItem(
+        id=o.id, name=o.name, slug=o.slug, phone=o.phone, address=o.address, city=o.city, timezone=o.timezone,
+        is_active=o.is_active, telegram_linked=o.telegram_chat_id is not None, created_at=o.created_at,
+    )
+
+
 @router.get(
     "/organizations",
     response_model=list[OrganizationListItem],
-    summary="Все СТО: название, slug, телефон, город, привязан ли Telegram (новые сверху)",
+    summary="Все СТО: название, slug, контакты, пояс, активность, привязан ли Telegram (новые сверху)",
 )
 async def list_organizations(session: AsyncSession = Depends(get_session)) -> list[OrganizationListItem]:
     rows = await session.scalars(select(Organization).order_by(Organization.created_at.desc(), Organization.name))
-    return [
-        OrganizationListItem(
-            id=o.id, name=o.name, slug=o.slug, phone=o.phone, city=o.city,
-            telegram_linked=o.telegram_chat_id is not None, created_at=o.created_at,
-        )
-        for o in rows
-    ]
+    return [_list_item(o) for o in rows]
+
+
+@router.patch(
+    "/organizations/{org_id}",
+    response_model=OrganizationUpdated,
+    summary="Изменить СТО: название, slug, адрес, телефон, пояс, активность",
+    responses={
+        409: {"description": "slug занят (code=slug_already_exists) или пояс нельзя менять при активных записях"},
+        422: {"description": "Формат slug/полей или зарезервированный slug (code=reserved_slug)"},
+    },
+)
+async def update_organization(
+    org_id: uuid.UUID, payload: OrganizationPatch, session: AsyncSession = Depends(get_session)
+) -> OrganizationUpdated:
+    org = await session.get(Organization, org_id)
+    if org is None:
+        raise NotFound("СТО не найдено")
+    await organization_service.update_organization(session, org, payload)
+    await session.commit()
+    await session.refresh(org)
+    return OrganizationUpdated(**_list_item(org).model_dump(), booking_url=_links(org).booking_url)
 
 
 @router.get(
@@ -187,6 +212,8 @@ async def get_links(slug: str, session: AsyncSession = Depends(get_session)) -> 
 )
 async def create_login_link(slug: str, session: AsyncSession = Depends(get_session)) -> OrganizationLoginLink:
     org = await organization_service.get_by_slug(session, slug.strip().lower())
+    if not org.is_active:
+        raise Conflict("СТО отключено: вход в его админку закрыт. Сначала включите СТО")
     if org.telegram_chat_id is None:
         # Вход по ссылке требует привязанного чата (см. auth_service.consume_magic_token)
         raise Conflict("СТО ещё не привязало Telegram: вход по ссылке станет доступен после привязки")

@@ -114,7 +114,7 @@ export function CreateOrgModal({ onClose, onCreated }: Props) {
         <Field
           label="Slug (url-имя)"
           error={errors.slug}
-          hint={slug ? `Страница записи: /b/${slug}. Потом изменить нельзя.` : "Подставится из названия, можно изменить"}
+          hint={slug ? `Страница записи: /b/${slug}. Позже его можно изменить в списке СТО, но старые ссылки перестанут работать.` : "Подставится из названия, можно изменить"}
         >
           {({ id, describedBy, invalid }) => (
             <Input

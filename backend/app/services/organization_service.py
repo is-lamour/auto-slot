@@ -1,19 +1,82 @@
-from datetime import time
+from datetime import datetime, time, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import Conflict, NotFound
+from app.core.errors import Conflict, NotFound, ReservedSlug, SlugAlreadyExists
 from app.core.regions import DEFAULT_CURRENCY, DEFAULT_TIMEZONE
-from app.models import Organization, ScheduleRule, WorkBay
+from app.core.slug import RESERVED_SLUGS
+from app.models import ACTIVE_STATUSES, Booking, Organization, ScheduleRule, WorkBay
 from app.models.organization import new_bind_token
+from app.schemas.superadmin import OrganizationPatch
 
 
 async def get_by_slug(session: AsyncSession, slug: str) -> Organization:
     org = await session.scalar(select(Organization).where(Organization.slug == slug))
     if org is None:
         raise NotFound("СТО не найдено")
+    return org
+
+
+async def get_public_by_slug(session: AsyncSession, slug: str) -> Organization:
+    """СТО для клиентского виджета: отключённое неотличимо от несуществующего."""
+    org = await get_by_slug(session, slug)
+    if not org.is_active:
+        raise NotFound("СТО не найдено")
+    return org
+
+
+def ensure_slug_allowed(slug: str) -> None:
+    if slug in RESERVED_SLUGS:
+        raise ReservedSlug(f"Адрес «{slug}» зарезервирован для служебных страниц. Выберите другой")
+
+
+async def ensure_timezone_change_allowed(
+    session: AsyncSession, org: Organization, *, now: datetime | None = None
+) -> None:
+    """Записи хранятся в UTC, а график — в местных часах: со сменой пояса визиты клиентов сдвинулись бы."""
+    upcoming = await session.scalar(
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.organization_id == org.id,
+            Booking.status.in_(ACTIVE_STATUSES),
+            Booking.end_time > (now or datetime.now(timezone.utc)),
+        )
+    )
+    if upcoming:
+        raise Conflict(
+            f"Нельзя сменить часовой пояс: есть активные будущие записи ({upcoming}). "
+            "Отмените или завершите их, затем повторите"
+        )
+
+
+async def update_organization(
+    session: AsyncSession, org: Organization, data: OrganizationPatch, *, now: datetime | None = None
+) -> Organization:
+    """Правка СТО суперадмином. Брони привязаны к organization_id, поэтому смена slug их не затрагивает:
+    токены управления продолжают работать, но уже под новым адресом."""
+    changes = data.model_dump(exclude_unset=True)
+
+    new_slug = changes.get("slug")
+    if new_slug is not None and new_slug != org.slug:
+        ensure_slug_allowed(new_slug)
+        taken = await session.scalar(
+            select(Organization.id).where(Organization.slug == new_slug, Organization.id != org.id)
+        )
+        if taken is not None:
+            raise SlugAlreadyExists("Такой адрес уже занят другим СТО")
+    if changes.get("timezone", org.timezone) != org.timezone:
+        await ensure_timezone_change_allowed(session, org, now=now)
+
+    for field, value in changes.items():
+        setattr(org, field, value)
+    try:
+        await session.flush()
+    except IntegrityError:  # параллельный запрос успел занять slug между проверкой и записью
+        await session.rollback()
+        raise SlugAlreadyExists("Такой адрес уже занят другим СТО") from None
     return org
 
 
@@ -98,6 +161,7 @@ async def create_organization(
     """Новое СТО с минимальной настройкой, чтобы владельцу оставалось только завести прайс:
     пост «Пост 1» и график Пн–Сб 09:00–18:00, воскресенье выходной. Услуг нет.
     """
+    ensure_slug_allowed(slug)
     if await session.scalar(select(Organization.id).where(Organization.slug == slug)) is not None:
         raise Conflict("СТО с таким slug уже существует")
 

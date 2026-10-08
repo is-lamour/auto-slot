@@ -46,7 +46,8 @@ async def consume_magic_token(
     if row is None or row.used_at is not None or row.expires_at <= now:
         raise Unauthorized(INVALID_LINK)
     org = await session.get(Organization, row.organization_id)
-    if org is None or org.telegram_chat_id is None:  # чат отвязан после выдачи ссылки
+    # чат отвязан или СТО отключено после выдачи ссылки
+    if org is None or org.telegram_chat_id is None or not org.is_active:
         raise Unauthorized(INVALID_LINK)
     row.used_at = now
     await session.flush()

@@ -4,6 +4,8 @@ import type {
   SuperadminOrgInput,
   SuperadminOrgLinks,
   SuperadminOrgListItem,
+  SuperadminOrgPatch,
+  SuperadminOrgUpdated,
 } from "@/types";
 import { ApiError, request } from "./client";
 
@@ -37,6 +39,10 @@ export const listOrganizations = () => authed<SuperadminOrgListItem[]>("/organiz
 
 export const createOrganization = (payload: SuperadminOrgInput) =>
   authed<SuperadminOrgCreated>("/organizations", { method: "POST", body: JSON.stringify(payload) });
+
+/** Правка СТО по id (а не по slug: slug сам может меняться). */
+export const updateOrganization = (id: string, patch: SuperadminOrgPatch) =>
+  authed<SuperadminOrgUpdated>(`/organizations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
 
 export const getOrganizationLinks = (slug: string) => authed<SuperadminOrgLinks>(`${orgPath(slug)}/links`);
 

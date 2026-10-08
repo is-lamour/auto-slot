@@ -1,4 +1,4 @@
-import { LogIn, LogOut, Plus, RotateCw, Search } from "lucide-react";
+import { LogIn, LogOut, Pencil, Plus, RotateCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/client";
@@ -8,19 +8,23 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { CreateOrgModal } from "@/components/superadmin/CreateOrgModal";
+import { EditOrgModal } from "@/components/superadmin/EditOrgModal";
 import { LinksModal } from "@/components/superadmin/LinksModal";
 import { CopyButton, describeError, useClosedPage } from "@/components/superadmin/shared";
 import { cn } from "@/lib/cn";
 import { formatPhoneDisplay } from "@/lib/format";
-import type { SuperadminOrgCreated, SuperadminOrgListItem } from "@/types";
+import type { SuperadminOrgCreated, SuperadminOrgListItem, SuperadminOrgUpdated } from "@/types";
 
 type Modal =
   | { kind: "create" }
+  | { kind: "edit"; org: SuperadminOrgListItem }
   | {
       kind: "links";
       org: { slug: string; name: string; phone: string };
       /** Сразу после создания ссылки уже известны — повторный запрос не нужен */
       created?: SuperadminOrgCreated;
+      /** После смены slug окно показывает обновлённый адрес страницы записи */
+      slugChanged?: boolean;
     };
 
 const matches = (o: SuperadminOrgListItem, q: string) => {
@@ -32,6 +36,14 @@ const matches = (o: SuperadminOrgListItem, q: string) => {
     (digits.length > 1 && o.phone.replace(/\D/g, "").includes(digits))
   );
 };
+
+function InactiveBadge() {
+  return (
+    <span className="ml-2 inline-flex shrink-0 items-center rounded-sm bg-danger/15 px-2 py-0.5 align-middle text-xs font-medium text-danger">
+      Отключено
+    </span>
+  );
+}
 
 function TelegramBadge({ linked }: { linked: boolean }) {
   return (
@@ -126,6 +138,17 @@ export default function SuperadminPage() {
 
   function onCreated(org: SuperadminOrgCreated, phone: string) {
     setModal({ kind: "links", org: { slug: org.slug, name: org.name, phone }, created: org });
+    void load();
+  }
+
+  function onSaved(org: SuperadminOrgUpdated, slugChanged: boolean) {
+    // Строку обновляем сразу, не дожидаясь перезагрузки списка
+    setOrgs((rows) => rows && rows.map((o) => (o.id === org.id ? { ...o, ...org } : o)));
+    setModal(
+      slugChanged
+        ? { kind: "links", org: { slug: org.slug, name: org.name, phone: org.phone }, slugChanged: true }
+        : null,
+    );
     void load();
   }
 
@@ -253,7 +276,10 @@ export default function SuperadminPage() {
                       key={o.id}
                       className="block space-y-1 border-t border-border px-4 py-3 first:border-t-0 sm:table-row sm:space-y-0 sm:px-0 sm:py-0"
                     >
-                      <td className="block text-base font-semibold sm:table-cell sm:px-4 sm:py-3 sm:text-sm">{o.name}</td>
+                      <td className="block text-base font-semibold sm:table-cell sm:px-4 sm:py-3 sm:text-sm">
+                        {o.name}
+                        {!o.is_active && <InactiveBadge />}
+                      </td>
                       <td className="block text-muted-foreground sm:table-cell sm:whitespace-nowrap sm:px-4 sm:py-3">
                         <code>{o.slug}</code>
                       </td>
@@ -269,8 +295,14 @@ export default function SuperadminPage() {
                           <Button
                             size="md"
                             className="sm:whitespace-nowrap"
-                            disabled={!o.telegram_linked || enterBusy === o.slug}
-                            title={o.telegram_linked ? undefined : "Вход станет доступен после привязки Telegram"}
+                            disabled={!o.telegram_linked || !o.is_active || enterBusy === o.slug}
+                            title={
+                              !o.is_active
+                                ? "СТО отключено: вход в админку закрыт"
+                                : o.telegram_linked
+                                  ? undefined
+                                  : "Вход станет доступен после привязки Telegram"
+                            }
                             aria-label={`Войти в панель: ${o.name}`}
                             onClick={() => enterPanel(o)}
                           >
@@ -288,6 +320,16 @@ export default function SuperadminPage() {
                           >
                             Ссылки привязки
                           </Button>
+                          <Button
+                            variant="outline"
+                            size="md"
+                            className="sm:whitespace-nowrap"
+                            aria-label={`Редактировать: ${o.name}`}
+                            onClick={() => setModal({ kind: "edit", org: o })}
+                          >
+                            <Pencil className="size-4" aria-hidden />
+                            Редактировать
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -304,12 +346,19 @@ export default function SuperadminPage() {
       )}
 
       {modal?.kind === "create" && <CreateOrgModal onClose={closeModal} onCreated={onCreated} />}
+      {modal?.kind === "edit" && <EditOrgModal org={modal.org} onClose={closeModal} onSaved={onSaved} />}
       {modal?.kind === "links" && (
         <LinksModal
           slug={modal.org.slug}
           name={modal.org.name}
           phone={modal.org.phone}
-          title={modal.created ? `СТО «${modal.created.name}» создано` : undefined}
+          title={
+            modal.created
+              ? `СТО «${modal.created.name}» создано`
+              : modal.slugChanged
+                ? `Адрес обновлён: ${modal.org.name}`
+                : undefined
+          }
           preset={
             modal.created && {
               name: modal.created.name,

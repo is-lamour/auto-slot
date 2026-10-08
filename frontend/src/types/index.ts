@@ -286,9 +286,28 @@ export interface SuperadminOrgListItem {
   name: string;
   slug: string;
   phone: string;
+  address: string;
   city: string;
+  timezone: string;
+  /** false — СТО отключено: виджет и вход мастера закрыты, данные целы */
+  is_active: boolean;
   telegram_linked: boolean;
   created_at: string;
+}
+
+/** PATCH /superadmin/organizations/{id}: присылаются только изменённые поля. */
+export interface SuperadminOrgPatch {
+  name?: string;
+  slug?: string;
+  address?: string;
+  /** E.164 */
+  phone?: string;
+  timezone?: string;
+  is_active?: boolean;
+}
+
+export interface SuperadminOrgUpdated extends SuperadminOrgListItem {
+  booking_url: string;
 }
 
 export interface SuperadminOrgLinks {

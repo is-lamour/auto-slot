@@ -89,6 +89,9 @@ class Organization(Base):
     logo_url: Mapped[str | None] = mapped_column(Text, deferred=True)
     banner_url: Mapped[str | None] = mapped_column(Text, deferred=True)
 
+    # Отключает СТО целиком: виджет и публичное API дают 404, вход в админку закрыт. Данные не удаляются
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
