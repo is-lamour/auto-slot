@@ -5,23 +5,40 @@ import type {
   SuperadminOrgLinks,
   SuperadminOrgListItem,
 } from "@/types";
-import { request } from "./client";
+import { ApiError, request } from "./client";
 
-const auth = (key: string) => ({ Authorization: `Bearer ${key.trim()}` });
-const orgPath = (slug: string) => `/superadmin/organizations/${encodeURIComponent(slug)}`;
+/* Вход — по httpOnly-cookie: её ставит POST /superadmin/auth/login, а браузер сам прикладывает
+   к запросам на свой же origin. Ключ в JS не хранится и в заголовки не попадает. */
 
-export const listOrganizations = (key: string) =>
-  request<SuperadminOrgListItem[]>("/superadmin/organizations", { headers: auth(key) });
+/** Событие «сессия кончилась»: страница суперадмина по нему уводит на /superadmin/login. */
+export const SUPERADMIN_UNAUTHORIZED = "autoslot:superadmin:unauthorized";
 
-export const createOrganization = (key: string, payload: SuperadminOrgInput) =>
-  request<SuperadminOrgCreated>("/superadmin/organizations", {
-    method: "POST",
-    headers: auth(key),
-    body: JSON.stringify(payload),
-  });
+async function authed<T>(path: string, init?: RequestInit): Promise<T> {
+  try {
+    return await request<T>(`/superadmin${path}`, init);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) window.dispatchEvent(new Event(SUPERADMIN_UNAUTHORIZED));
+    throw err;
+  }
+}
 
-export const getOrganizationLinks = (key: string, slug: string) =>
-  request<SuperadminOrgLinks>(`${orgPath(slug)}/links`, { headers: auth(key) });
+const orgPath = (slug: string) => `/organizations/${encodeURIComponent(slug)}`;
 
-export const createLoginLink = (key: string, slug: string) =>
-  request<SuperadminLoginLink>(`${orgPath(slug)}/login-link`, { method: "POST", headers: auth(key) });
+/** Меняет ключ на cookie-сессию. 401 — неверный ключ, 404 — суперадминка выключена на сервере. */
+export const login = (key: string) =>
+  request<void>("/superadmin/auth/login", { method: "POST", body: JSON.stringify({ key }) });
+
+/** Есть ли действующая сессия: резолвится — есть, 401 — нет. */
+export const checkSession = () => request<void>("/superadmin/auth/session");
+
+export const logout = () => request<void>("/superadmin/auth/logout", { method: "POST" });
+
+export const listOrganizations = () => authed<SuperadminOrgListItem[]>("/organizations");
+
+export const createOrganization = (payload: SuperadminOrgInput) =>
+  authed<SuperadminOrgCreated>("/organizations", { method: "POST", body: JSON.stringify(payload) });
+
+export const getOrganizationLinks = (slug: string) => authed<SuperadminOrgLinks>(`${orgPath(slug)}/links`);
+
+export const createLoginLink = (slug: string) =>
+  authed<SuperadminLoginLink>(`${orgPath(slug)}/login-link`, { method: "POST" });

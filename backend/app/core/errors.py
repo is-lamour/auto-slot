@@ -67,12 +67,6 @@ class RateLimited(DomainError):
         self.headers = {"Retry-After": str(int(retry_after) + 1)}
 
 
-class DailyLimit(RateLimited):
-    """Суточный лимит записей с одного IP: ждать минуту бесполезно, клиенту нужен другой текст."""
-
-    code = "daily_limit"
-
-
 class BayHasActiveBookings(DomainError):
     status_code = 409
     code = "bay_has_active_bookings"

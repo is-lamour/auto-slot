@@ -238,6 +238,33 @@ async def list_slots(
     return [s.astimezone(tz).strftime("%H:%M") for s in starts]
 
 
+async def list_slots_range(
+    session: AsyncSession,
+    org: Organization,
+    service: Service,
+    first: date,
+    days: int,
+    *,
+    now: datetime | None = None,
+) -> list[tuple[date, list[str]]]:
+    """Слоты на days дней подряд, начиная с first. В отличие от list_slots, день вне допустимого
+    диапазона (прошедший или за горизонтом записи) — не ошибка, а пустой список: лента дат
+    запрашивается целиком, и её хвост может выходить за горизонт."""
+    now = now or _now()
+    tz = ZoneInfo(org.timezone)
+    today = now.astimezone(tz).date()
+    last = today + timedelta(days=get_settings().booking_horizon_days)
+    result: list[tuple[date, list[str]]] = []
+    for offset in range(days):
+        day = first + timedelta(days=offset)
+        if not today <= day <= last:
+            result.append((day, []))
+            continue
+        starts, _, _ = await _available_starts(session, org, service, day, now)
+        result.append((day, [s.astimezone(tz).strftime("%H:%M") for s in starts]))
+    return result
+
+
 # ─────────────────────────────── создание записи ──────────────────────────────
 
 
@@ -378,8 +405,8 @@ async def create_manual_booking(
     day: date,
     start_at: time,
     client_name: str,
-    client_phone: str,
-    car_brand_model: str,
+    client_phone: str | None = None,
+    car_brand_model: str | None = None,
     car_plate: str | None = None,
     comment: str | None = None,
     work_bay_id: uuid.UUID | None = None,

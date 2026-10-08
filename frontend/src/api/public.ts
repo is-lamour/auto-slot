@@ -1,4 +1,4 @@
-import type { BookingCreate, BookingCreated, BookingPublic, ISODate, OrganizationPublic, SlotsResponse } from "@/types";
+import type { BookingCreate, BookingCreated, BookingPublic, ISODate, OrganizationPublic, SlotsRangeResponse } from "@/types";
 import { request } from "./client";
 
 export const getOrganization = (slug: string) =>
@@ -21,6 +21,8 @@ export const cancelTicket = (slug: string, token: string) =>
 /* Слоты кэшируем на минуту: возврат «назад–вперёд» между шагами и услугами
    не должен жечь лимит запросов (на backend — 60/мин с одного IP). */
 const TTL_MS = 60_000;
+/** Сколько дней подряд backend отдаёт одним запросом /slots/range */
+export const SLOTS_RANGE_MAX = 7;
 const cache = new Map<string, { at: number; slots: string[] }>();
 const key = (slug: string, serviceId: string, date: ISODate) => `${slug}|${serviceId}|${date}`;
 
@@ -34,22 +36,25 @@ export function invalidateSlots(slug: string, serviceId: string, date?: ISODate)
   else for (const k of cache.keys()) if (k.startsWith(`${slug}|${serviceId}|`)) cache.delete(k);
 }
 
-const inflight = new Map<string, Promise<string[]>>();
+const inflight = new Map<string, Promise<Record<ISODate, string[]>>>();
 
-export function getSlots(slug: string, serviceId: string, date: ISODate): Promise<string[]> {
-  const cached = peekSlots(slug, serviceId, date);
-  if (cached) return Promise.resolve(cached);
-
-  const k = key(slug, serviceId, date);
+/** Свободное время на days дней подряд, начиная с from, — одним запросом. Ответ раскладывается в кэш по дням. */
+export function getSlotsRange(slug: string, serviceId: string, from: ISODate, days: number): Promise<Record<ISODate, string[]>> {
+  const k = `${key(slug, serviceId, from)}|${days}`;
   const running = inflight.get(k);
   if (running) return running; // тот же запрос уже летит — не дублируем
 
-  const promise = request<SlotsResponse>(
-    `/public/${encodeURIComponent(slug)}/slots?date=${date}&service_id=${serviceId}`,
+  const promise = request<SlotsRangeResponse>(
+    `/public/${encodeURIComponent(slug)}/slots/range?from=${from}&days=${days}&service_id=${serviceId}`,
   )
     .then((res) => {
-      cache.set(k, { at: Date.now(), slots: res.slots });
-      return res.slots;
+      const at = Date.now();
+      const byDate: Record<ISODate, string[]> = {};
+      for (const day of res.days) {
+        cache.set(key(slug, serviceId, day.date), { at, slots: day.slots });
+        byDate[day.date] = day.slots;
+      }
+      return byDate;
     })
     .finally(() => inflight.delete(k));
   inflight.set(k, promise);
@@ -57,3 +62,6 @@ export function getSlots(slug: string, serviceId: string, date: ISODate): Promis
 }
 
 export const clearSlotsCache = () => cache.clear();
+
+/** Несекретные настройки сервера. telegram_bot_username — для кнопки «Открыть Telegram-бота» на входе мастера. */
+export const getPublicConfig = () => request<{ telegram_bot_username: string | null }>("/public-config");

@@ -18,8 +18,9 @@ import { formatDateRelative, todayInTz } from "@/lib/dates";
 import { formatDuration, formatPhoneDisplay, formatPrice } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For } from "@/lib/phone";
 import { t } from "@/lib/strings";
-import { saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
+import { removeTicket, saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
 import { resolveTheme, themeStyle } from "@/lib/theme";
+import { useTicketPolling } from "@/lib/useTicketPolling";
 import type { BookingCreated, ISODate, ServicePublic } from "@/types";
 import { useOrganization } from "./useOrganization";
 
@@ -161,6 +162,12 @@ export default function BookingPage() {
     if (org) document.title = `${org.name} — онлайн-запись`;
   }, [org]);
 
+  // Экран «Заявка отправлена» сам станет «Вы записаны», когда мастер подтвердит
+  useTicketPolling(slug, result?.manage_token, result?.status, (booking) => {
+    setResult((r) => r && { ...r, ...booking });
+    if (booking.status !== "confirmed") removeTicket(slug, result?.manage_token ?? ""); // отклонена / отменена — убираем из «Ваших записей»
+  });
+
   const rootStyle = themeStyle(resolveTheme(org?.theme, search));
 
   // ── действия ──────────────────────────────────────────────────────────────
@@ -231,8 +238,6 @@ export default function BookingPage() {
         setServerError(Object.keys(mapped).length ? null : err.message);
       } else if (err?.code === "online_booking_unavailable") {
         reload(); // СТО отключило запись, пока клиент заполнял форму: покажем заглушку со звонком
-      } else if (err?.code === "daily_limit") {
-        setServerError(t.errors.dailyLimit); // суточный лимит: «подождите минуту» тут не поможет
       } else if (err?.status === 429) {
         setServerError(t.errors.rate);
       } else {

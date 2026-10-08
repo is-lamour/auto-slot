@@ -53,18 +53,19 @@ async def test_honeypot_is_checked_before_the_organization_lookup(client, sessio
 
 
 def test_default_limits(monkeypatch):
-    for name in ("BOOKING_DAILY_LIMIT_PER_IP", "BOOKING_DAILY_LIMIT_PER_ORG"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("BOOKING_DAILY_LIMIT_PER_ORG", raising=False)
     s = Settings(_env_file=None)
-    assert (s.booking_daily_limit_per_ip, s.booking_daily_limit_per_org) == (6, 80)
+    assert s.booking_daily_limit_per_org == 80
+    assert not hasattr(s, "booking_daily_limit_per_ip")  # суточного лимита по IP нет: мобильный NAT
     assert booking_service.MAX_ACTIVE_BOOKINGS_PER_PHONE == 2
 
 
-async def test_per_minute_limit_is_three_requests_per_ip(client, session, monkeypatch):
+async def test_per_minute_limit_is_ten_requests_per_ip(client, session, monkeypatch):
     monkeypatch.setattr(get_settings(), "rate_limit_enabled", True)
-    w = await make_world(session, bays=3)
-    codes = [(await client.post(BOOK, json=booking_payload(w, DAY, "10:00"))).status_code for _ in range(4)]
-    assert codes == [201, 201, 201, 429]
+    w = await make_world(session, bays=1)
+    # 07:00 — вне графика (409): лимит считает запросы, а не созданные записи
+    codes = [(await client.post(BOOK, json=booking_payload(w, DAY, "07:00"))).status_code for _ in range(11)]
+    assert codes == [409] * 10 + [429]
 
 
 async def test_third_active_booking_on_one_phone_is_refused(client, session):

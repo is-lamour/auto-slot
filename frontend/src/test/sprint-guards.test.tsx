@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { addDays, todayInTz } from "@/lib/dates";
 import Landing from "@/pages/Landing";
 import BookingPage from "@/pages/client/BookingPage";
 import type { AdminBooking, BookingCreated, OrganizationPublic } from "@/types";
+import { rangeBody } from "./slotsRange";
 
 /* Закрытый виджет без Telegram, ошибки загрузки слотов, суточный лимит, ErrorBoundary, цена из снимка записи. */
 
@@ -47,9 +48,7 @@ type Reply = { status?: number; body: unknown; headers?: Record<string, string> 
 const json = ({ status = 200, body, headers = {} }: Reply) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
-const slotsOk = (url: URL): Reply => ({
-  body: { date: url.searchParams.get("date"), service_id: "s1", timezone: TZ, slots: url.searchParams.get("date") === TOMORROW ? ["09:30"] : [] },
-});
+const slotsOk = (url: URL): Reply => ({ body: rangeBody(url, (date) => (date === TOMORROW ? ["09:30"] : [])) });
 
 function mockApi(routes: { org?: () => Reply; slots?: (url: URL) => Reply; book?: () => Reply } = {}) {
   const calls: string[] = [];
@@ -58,7 +57,7 @@ function mockApi(routes: { org?: () => Reply; slots?: (url: URL) => Reply; book?
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), "http://localhost");
       calls.push(url.pathname);
-      if (url.pathname.endsWith("/slots")) return json((routes.slots ?? slotsOk)(url));
+      if (url.pathname.endsWith("/slots/range")) return json((routes.slots ?? slotsOk)(url));
       if (url.pathname.endsWith("/book")) return json(routes.book?.() ?? { status: 201, body: BOOKED });
       return json(routes.org?.() ?? { body: ORG });
     }),
@@ -151,29 +150,17 @@ describe("слоты не загрузились", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Слишком много запросов. Подождите минуту.");
   });
 
-  it("часть дней упала, но свободное время нашлось — ошибки нет, день выбран сам", async () => {
+  it("неделя ленты дат — один запрос, «Позже» — ещё один", async () => {
     const user = userEvent.setup();
-    mockApi({
-      slots: (url) => (url.searchParams.get("date") === TOMORROW ? slotsOk(url) : { status: 500, body: { detail: "boom" } }),
-    });
+    const calls = mockApi();
     renderPage();
     await user.click(await screen.findByRole("button", { name: /Замена масла/ }));
     expect(await screen.findByRole("button", { name: "09:30" })).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-});
+    const rangeCalls = () => calls.filter((p) => p.endsWith("/slots/range")).length;
+    expect(rangeCalls()).toBe(1);
 
-describe("суточный лимит записей с IP", () => {
-  it("говорит про сегодня и телефон СТО, а не «подождите минуту»", async () => {
-    const user = userEvent.setup();
-    mockApi({
-      book: () => ({ status: 429, body: { detail: "x", code: "daily_limit" }, headers: { "retry-after": "80000" } }),
-    });
-    renderPage();
-    await submitBooking(user);
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("сегодня создано слишком много записей");
-    expect(alert).not.toHaveTextContent("Подождите минуту");
+    await user.click(screen.getByRole("button", { name: "Позже" }));
+    await waitFor(() => expect(rangeCalls()).toBe(2));
   });
 });
 
@@ -184,7 +171,7 @@ describe("поле-ловушка от ботов", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), "http://localhost");
-        if (url.pathname.endsWith("/slots")) return json(slotsOk(url));
+        if (url.pathname.endsWith("/slots/range")) return json(slotsOk(url));
         if (url.pathname.endsWith("/book")) {
           bodies.push(JSON.parse(String(init?.body)));
           return json(book?.() ?? { status: 201, body: BOOKED });
@@ -308,6 +295,29 @@ describe("цена и валюта из снимка записи", () => {
     };
     render(<BookingCard booking={booking} timezone={TZ} currency="RUB" busy={false} onStatus={() => {}} />);
     expect(screen.getByText(/Замена масла, 12\s000 ₸/)).toBeInTheDocument();
+  });
+
+  it("запись мастера без телефона и авто: строк телефона и авто нет, «null» не печатается", () => {
+    const booking: AdminBooking = {
+      id: "b2",
+      status: "confirmed",
+      source: "manual_admin",
+      start_time: `${TOMORROW}T09:30:00+05:00`,
+      end_time: `${TOMORROW}T10:00:00+05:00`,
+      service: { id: "s1", name: "Замена масла", price: 12000, duration_minutes: 30 },
+      currency: "KZT",
+      work_bay: { id: "w1", name: "Пост 1" },
+      client_name: "Клиент с улицы",
+      client_phone: null,
+      car_brand_model: null,
+      car_plate: null,
+      comment: null,
+      created_at: `${TOMORROW}T08:00:00+05:00`,
+    };
+    const { container } = render(<BookingCard booking={booking} timezone={TZ} busy={false} onStatus={() => {}} />);
+    expect(screen.getByText("Клиент с улицы")).toBeInTheDocument();
+    expect(container.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(container.textContent).not.toContain("null");
   });
 });
 

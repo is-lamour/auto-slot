@@ -10,7 +10,7 @@ from collections import defaultdict, deque
 from fastapi import Request
 
 from app.core.config import get_settings
-from app.core.errors import DailyLimit, RateLimited
+from app.core.errors import RateLimited
 
 
 class SlidingWindowLimiter:
@@ -68,40 +68,6 @@ def client_ip(request: Request) -> str:
         if forwarded:
             return forwarded.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
-
-
-DAY_SECONDS = 24 * 60 * 60
-
-
-class DailyBookingQuota:
-    """Суточный лимит СОЗДАННЫХ записей с одного IP (неудачные попытки не считаются).
-
-    check — зависимость эндпоинта: 429, если лимит исчерпан; consume вызывается после успешного создания.
-    Счётчики в памяти процесса: рестарт их обнуляет (IP клиентов в БД не храним).
-    """
-
-    def __init__(self) -> None:
-        self._limiter: SlidingWindowLimiter | None = None
-
-    def _get(self) -> SlidingWindowLimiter:
-        limit = get_settings().booking_daily_limit_per_ip
-        if self._limiter is None or self._limiter.limit != limit:
-            self._limiter = _limiters["book_daily"] = SlidingWindowLimiter(limit, DAY_SECONDS)
-        return self._limiter
-
-    async def check(self, request: Request) -> None:
-        if not get_settings().rate_limit_enabled:
-            return
-        retry_after = self._get().peek(client_ip(request))
-        if retry_after is not None:
-            raise DailyLimit("С вашего адреса сегодня создано слишком много записей. Позвоните в СТО", retry_after)
-
-    def consume(self, request: Request) -> None:
-        if get_settings().rate_limit_enabled:
-            self._get().hit(client_ip(request))
-
-
-booking_quota = DailyBookingQuota()
 
 
 def rate_limit(name: str, limit: int, window_seconds: int):

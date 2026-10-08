@@ -123,6 +123,28 @@ async def test_render_today(session):
     assert "09:00–09:30" in text and "Toyota Camry 70, 2021" in text and "777AAA01" in text and "⏳" in text
 
 
+async def test_booking_without_phone_and_car_renders_everywhere(session):
+    # запись мастера «с улицы»: ни телефона, ни авто — карточка и расписание не падают и не печатают None
+    w = await make_world(session)
+    b = await make_booking(
+        session, w, start=local_dt(DAY, "09:00"), status=BookingStatus.CONFIRMED,
+        client_name="Клиент с улицы", client_phone=None, car_brand_model=None,
+    )
+    card = render_booking_message(b)
+    today = render_today("Nomad Auto", [b], ALMATY, dt.datetime.now(UTC))
+    for text in (card, today):
+        assert "Клиент с улицы" in text and "None" not in text and "🚗" not in text and "Авто:" not in text
+    assert "wa.me" not in card
+
+    assert whatsapp_url(b) is None
+    rows = booking_keyboard(b).inline_keyboard
+    assert len(rows) == 1 and [btn.text for btn in rows[0]] == ["🏁 Выполнено", "🚫 Отменить"]
+
+    b.car_plate = "777AAA01"  # только госномер, без марки
+    assert "🚗 777AAA01" in render_today("Nomad Auto", [b], ALMATY, dt.datetime.now(UTC))
+    assert "Авто: 777AAA01" in render_booking_message(b)
+
+
 # ──────────────────── отправка уведомлений ────────────────────
 
 

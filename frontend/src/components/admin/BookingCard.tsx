@@ -60,27 +60,32 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
           <dd className="font-medium">{b.client_name}</dd>
           <dd className="text-xs text-muted-foreground">· {b.source === "manual_admin" ? ta.bookings.manual : ta.bookings.fromWidget}</dd>
         </div>
-        <div>
-          <dt className="sr-only">Телефон</dt>
-          <dd>
-            <a href={`tel:${b.client_phone}`} className="inline-flex items-center gap-2 underline-offset-2 hover:underline">
-              <Phone className="size-4 text-muted-foreground" aria-hidden />
-              {formatPhoneDisplay(b.client_phone)}
-            </a>
-          </dd>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <dt className="sr-only">Автомобиль</dt>
-          <dd className="inline-flex items-center gap-2">
-            <Car className="size-4 text-muted-foreground" aria-hidden />
-            {b.car_brand_model}
-          </dd>
-          {b.car_plate && (
-            <dd className="rounded-sm border border-foreground/60 bg-white px-1.5 py-0.5 text-xs font-semibold tracking-wide text-[#1b1e22]">
-              {formatPlate(b.car_plate)}
+        {/* Телефона и авто может не быть у записи мастера (клиент «с улицы») */}
+        {b.client_phone && (
+          <div>
+            <dt className="sr-only">Телефон</dt>
+            <dd>
+              <a href={`tel:${b.client_phone}`} className="inline-flex items-center gap-2 underline-offset-2 hover:underline">
+                <Phone className="size-4 text-muted-foreground" aria-hidden />
+                {formatPhoneDisplay(b.client_phone)}
+              </a>
             </dd>
-          )}
-        </div>
+          </div>
+        )}
+        {(b.car_brand_model || b.car_plate) && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <dt className="sr-only">Автомобиль</dt>
+            <dd className="inline-flex items-center gap-2">
+              <Car className="size-4 text-muted-foreground" aria-hidden />
+              {b.car_brand_model}
+            </dd>
+            {b.car_plate && (
+              <dd className="rounded-sm border border-foreground/60 bg-white px-1.5 py-0.5 text-xs font-semibold tracking-wide text-[#1b1e22]">
+                {formatPlate(b.car_plate)}
+              </dd>
+            )}
+          </div>
+        )}
         {b.comment && (
           <div className="flex items-start gap-2 text-sm text-muted-foreground">
             <dt className="sr-only">Комментарий</dt>

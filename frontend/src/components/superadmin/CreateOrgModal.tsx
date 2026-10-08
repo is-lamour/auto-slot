@@ -17,12 +17,11 @@ import { describeError } from "./shared";
 type FormErrors = Partial<Record<"name" | "slug" | "phone" | "address" | "city", string>>;
 
 interface Props {
-  apiKey: string;
   onClose: () => void;
   onCreated: (org: SuperadminOrgCreated, phone: string) => void;
 }
 
-export function CreateOrgModal({ apiKey, onClose, onCreated }: Props) {
+export function CreateOrgModal({ onClose, onCreated }: Props) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -64,7 +63,7 @@ export function CreateOrgModal({ apiKey, onClose, onCreated }: Props) {
     const phone = toE164For(country, digits);
     setBusy(true);
     try {
-      const org = await createOrganization(apiKey, {
+      const org = await createOrganization({
         name: name.trim(),
         slug,
         phone,

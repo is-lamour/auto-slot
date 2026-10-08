@@ -57,33 +57,49 @@ class AdminBooking(BaseModel):
     currency: Currency = Field(description="Валюта цены на момент записи")
     work_bay: BayRef
     client_name: str
-    client_phone: str
-    car_brand_model: str
+    client_phone: str | None = Field(description="NULL — запись мастера без телефона клиента")
+    car_brand_model: str | None
     car_plate: str | None
     comment: str | None
     created_at: dt.datetime
 
 
+# Имя в записи мастера, если он его не указал
+WALK_IN_NAME = "Клиент с улицы"
+
+
 class QuickBookingCreate(BaseModel):
+    """Обязательны только услуга, дата и время: мастер записывает клиента на ходу."""
+
     service_id: uuid.UUID
     date: dt.date = Field(description="Дата в часовом поясе СТО")
     time: dt.time = Field(description='Время старта "HH:MM" (часовой пояс СТО)')
     work_bay_id: uuid.UUID | None = Field(default=None, description="Не указан — первый свободный пост")
-    client_name: str = Field(min_length=2, max_length=120)
-    client_phone: str
-    car_brand_model: str = Field(min_length=2, max_length=120)
+    client_name: str = Field(default=WALK_IN_NAME, min_length=2, max_length=120)
+    client_phone: str | None = None
+    car_brand_model: str | None = Field(default=None, min_length=2, max_length=120)
     car_plate: str | None = Field(default=None, max_length=20)
     comment: str | None = Field(default=None, max_length=500)
 
-    @field_validator("client_name", "car_brand_model", mode="before")
+    @field_validator("client_name", mode="before")
     @classmethod
-    def _strip_required(cls, v: object) -> object:
-        return re.sub(r"\s+", " ", v).strip() if isinstance(v, str) else v
+    def _name_or_walk_in(cls, v: object) -> object:
+        if v is None:
+            return WALK_IN_NAME
+        return (re.sub(r"\s+", " ", v).strip() or WALK_IN_NAME) if isinstance(v, str) else v
 
-    @field_validator("client_phone")
+    @field_validator("car_brand_model", mode="before")
     @classmethod
-    def _phone(cls, v: str) -> str:
-        return normalize_phone(v)
+    def _car(cls, v: object) -> object:
+        return (re.sub(r"\s+", " ", v).strip() or None) if isinstance(v, str) else v
+
+    @field_validator("client_phone", mode="before")
+    @classmethod
+    def _phone(cls, v: object) -> object:
+        # Пусто — телефона нет; указан — проверяется так же строго, как в виджете
+        if isinstance(v, str):
+            return normalize_phone(v) if v.strip() else None
+        return v
 
     @field_validator("car_plate", "comment", mode="before")
     @classmethod

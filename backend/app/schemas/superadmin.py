@@ -14,6 +14,12 @@ from app.core.regions import ALLOWED_TIMEZONES, Currency, region_for_phone
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
+class SuperadminLogin(BaseModel):
+    """Веб-вход: ключ SUPERADMIN_API_KEY из формы /superadmin/login."""
+
+    key: str = Field(min_length=1, max_length=512)
+
+
 class OrganizationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

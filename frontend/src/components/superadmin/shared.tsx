@@ -7,14 +7,31 @@ import { ownerMessage, whatsappLink } from "@/lib/superadminMessage";
 import { copyText } from "@/lib/tickets";
 import type { SuperadminOrgLinks } from "@/types";
 
-/** Понятное сообщение по ответу API. «Not Found» — Superadmin API выключен (иначе 404 несёт своё сообщение). */
+export const API_DISABLED = "Вход суперадмина выключен: на сервере не задан SUPERADMIN_API_KEY";
+
+/** Понятное сообщение по ответу API. «Not Found» — суперадминка выключена (иначе 404 несёт своё сообщение). */
 export function describeError(err: unknown): string {
   if (!(err instanceof ApiError)) return "Что-то пошло не так. Повторите попытку";
-  if (err.status === 401) return "Неверный ключ суперадмина";
-  if (err.status === 404 && err.message === "Not Found")
-    return "Superadmin API выключен: на сервере не задан SUPERADMIN_API_KEY";
+  if (err.status === 401) return "Сессия закончилась. Войдите заново";
+  if (err.status === 404 && err.message === "Not Found") return API_DISABLED;
   if (err.status === 429) return `Слишком много попыток. Повторите через ${err.retryAfter ?? 60} с`;
   return err.message;
+}
+
+/** Закрытая страница: свой заголовок вкладки и запрет индексации поисковиками. */
+export function useClosedPage(title: string) {
+  useEffect(() => {
+    const meta = document.createElement("meta");
+    meta.name = "robots";
+    meta.content = "noindex, nofollow";
+    document.head.appendChild(meta);
+    const prevTitle = document.title;
+    document.title = title;
+    return () => {
+      meta.remove();
+      document.title = prevTitle;
+    };
+  }, [title]);
 }
 
 export function CopyButton({ text, label = "Копировать" }: { text: string; label?: string }) {

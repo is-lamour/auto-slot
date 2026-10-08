@@ -131,17 +131,10 @@ async def test_booking_is_refused_until_telegram_is_linked(client, session):
 async def test_rate_limit_errors_carry_codes(client, session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    monkeypatch.setattr(settings, "booking_daily_limit_per_ip", 1)
     w = await make_world(session, bays=1)
 
-    assert (await client.post(f"{PUBLIC}/book", json=booking_payload(w, DAY, "10:00"))).status_code == 201
-    daily = await client.post(f"{PUBLIC}/book", json=booking_payload(w, DAY, "11:00"))
-    assert daily.status_code == 429 and daily.json()["code"] == "daily_limit"
-    assert int(daily.headers["retry-after"]) > 3600
-
-    monkeypatch.setattr(settings, "booking_daily_limit_per_ip", 100)
-    responses = [await client.post(f"{PUBLIC}/book", json=booking_payload(w, DAY, "07:00")) for _ in range(5)]
-    burst = responses[-1]  # лимит 5/мин: два запроса выше + эти пять
+    responses = [await client.post(f"{PUBLIC}/book", json=booking_payload(w, DAY, "07:00")) for _ in range(11)]
+    burst = responses[-1]  # лимит 10/мин
     assert burst.status_code == 429 and burst.json()["code"] == "rate_limited" and "retry-after" in burst.headers
 
 

@@ -55,6 +55,17 @@ class SlotsResponse(BaseModel):
     slots: list[str] = Field(description='Времена старта в часовом поясе СТО, "HH:MM"')
 
 
+class DaySlots(BaseModel):
+    date: dt.date
+    slots: list[str] = Field(description='Времена старта в часовом поясе СТО, "HH:MM"')
+
+
+class SlotsRangeResponse(BaseModel):
+    service_id: uuid.UUID
+    timezone: str
+    days: list[DaySlots] = Field(description="Дни подряд; прошедший день или день за горизонтом записи — пустой")
+
+
 class BookingCreate(BaseModel):
     service_id: uuid.UUID
     date: dt.date

@@ -125,6 +125,21 @@ describe("защита админки", () => {
     expect(await screen.findByText("Вход для мастера")).toBeInTheDocument();
   });
 
+  it("на странице входа есть кнопка «Открыть Telegram-бота», которая сразу просит у бота ссылку входа", async () => {
+    mockApi({ "GET /public-config": () => json(200, { telegram_bot_username: "autoslot_bot" }) });
+    renderAdmin();
+    const link = await screen.findByRole("link", { name: "Открыть Telegram-бота" });
+    expect(link).toHaveAttribute("href", "https://t.me/autoslot_bot?start=login");
+    expect(screen.getByText(/остаётесь в системе 30 дней/)).toBeInTheDocument();
+  });
+
+  it("если имя бота на сервере не задано — остаётся текстовая инструкция с /login", async () => {
+    mockApi({ "GET /public-config": () => json(200, { telegram_bot_username: null }) });
+    renderAdmin();
+    expect(await screen.findByText(/отправьте команду \/login/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Открыть Telegram-бота" })).not.toBeInTheDocument();
+  });
+
   it("при 401 сбрасывает сессию и показывает, что она закончилась", async () => {
     setToken("expired");
     mockApi({ "GET /admin/auth/me": () => json(401, { detail: "Недействительный токен" }) });
@@ -292,7 +307,46 @@ describe("быстрая запись", () => {
     await user.click(within(dialog).getByRole("button", { name: /Записать/ }));
 
     expect(within(dialog).getByText("Выберите услугу")).toBeInTheDocument();
-    expect(within(dialog).getByText(/минимум 2 буквы/)).toBeInTheDocument();
+    // клиент необязателен: пустые имя, телефон и авто ошибкой не считаются
+    expect(within(dialog).queryByText(/минимум 2 буквы/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Введите 10 цифр/)).not.toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("клиента с улицы записывает одной услугой: имя, телефон и авто не нужны", async () => {
+    const { calls } = mockApi({
+      ...baseRoutes(),
+      "POST /admin/bookings/quick": () =>
+        json(201, booking({ status: "confirmed", source: "manual_admin", client_name: "Клиент с улицы", client_phone: null, car_brand_model: null, car_plate: null })),
+    });
+    const user = userEvent.setup();
+    renderAdmin();
+    const dialog = await openSheet(user);
+
+    expect(within(dialog).getByLabelText("Имя клиента")).toHaveAttribute("placeholder", "Клиент с улицы");
+    await user.selectOptions(within(dialog).getByLabelText("Услуга"), "s1");
+    await user.click(within(dialog).getByRole("button", { name: /Записать/ }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
+      service_id: "s1",
+      client_name: null,
+      client_phone: null,
+      car_brand_model: null,
+      car_plate: null,
+    });
+  });
+
+  it("начатый, но недописанный телефон не отправляет", async () => {
+    const { calls } = mockApi(baseRoutes());
+    const user = userEvent.setup();
+    renderAdmin();
+    const dialog = await openSheet(user);
+
+    await user.selectOptions(within(dialog).getByLabelText("Услуга"), "s1");
+    await user.type(within(dialog).getByLabelText("Телефон"), "70112");
+    await user.click(within(dialog).getByRole("button", { name: /Записать/ }));
+
     expect(within(dialog).getByText(/Введите 10 цифр/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });

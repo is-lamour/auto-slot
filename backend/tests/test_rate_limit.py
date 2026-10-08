@@ -23,9 +23,9 @@ async def test_book_endpoint_returns_429_with_retry_after(client, session, limit
     w = await make_world(session)
     day = next_weekday(1)
     codes, last = [], None
-    for _ in range(5):
+    for _ in range(12):
         last = await client.post("/api/v1/public/test-sto/book", json=booking_payload(w, day, "10:00", client_name="Иван"))
         codes.append(last.status_code)
     assert codes[:2] == [201, 201]  # 2 поста
-    assert 429 in codes and codes.index(429) == 3  # лимит 3/мин срабатывает на 4-м запросе
+    assert 429 in codes and codes.index(429) == 10  # лимит 10/мин срабатывает на 11-м запросе
     assert int(last.headers["retry-after"]) >= 1

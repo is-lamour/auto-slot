@@ -38,6 +38,8 @@ NOT_LINKED = (
     "Откройте ссылку привязки из панели управления — она выглядит как t.me/…?start=…"
 )
 
+# Параметр deep-link t.me/<бот>?start=login (не токен привязки: те — случайные строки)
+START_LOGIN = "login"
 BTN_LOGIN = "🔑 Вход в админку"
 BTN_SCHEDULE = "📅 Расписание"
 # Прежняя кнопка: у кого клавиатура ещё старая, она продолжает работать
@@ -86,6 +88,12 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             "👋 Это бот <b>AutoSlot</b>: он присылает новые записи на СТО и даёт подтвердить их одной кнопкой.\n\n"
             + NOT_LINKED
         )
+        return
+
+    if token == START_LOGIN:
+        # Кнопка «Открыть Telegram-бота» на странице входа ведёт на t.me/<бот>?start=login:
+        # мастер сразу получает ссылку входа, команду набирать не нужно
+        await cmd_login(message)
         return
 
     owner_id: int | None = None

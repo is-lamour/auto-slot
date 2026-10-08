@@ -44,11 +44,11 @@ export interface OrganizationPublic {
   theme?: OrgTheme | null;
 }
 
-export interface SlotsResponse {
-  date: ISODate;
+/** Ответ GET /slots/range: дни подряд; прошедший день или день за горизонтом записи — пустой */
+export interface SlotsRangeResponse {
   service_id: string;
   timezone: string;
-  slots: string[]; // "HH:MM" в часовом поясе СТО
+  days: { date: ISODate; slots: string[] }[]; // слоты — "HH:MM" в часовом поясе СТО
 }
 
 export interface BookingCreate {
@@ -125,8 +125,9 @@ export interface AdminBooking {
   currency?: CurrencyCode;
   work_bay: AdminBayRef;
   client_name: string;
-  client_phone: string;
-  car_brand_model: string;
+  /** null — запись мастера без телефона / без авто (клиент «с улицы») */
+  client_phone: string | null;
+  car_brand_model: string | null;
   car_plate: string | null;
   comment: string | null;
   created_at: string;
@@ -153,9 +154,10 @@ export interface QuickBookingCreate {
   date: ISODate;
   time: string; // "HH:MM" в поясе СТО
   work_bay_id?: string | null;
-  client_name: string;
-  client_phone: string;
-  car_brand_model: string;
+  /** Обязательны только услуга и время. Пустое имя сервер заменит на «Клиент с улицы» */
+  client_name?: string | null;
+  client_phone?: string | null;
+  car_brand_model?: string | null;
   car_plate?: string | null;
   comment?: string | null;
 }

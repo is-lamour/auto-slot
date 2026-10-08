@@ -8,6 +8,7 @@ import { addDays, todayInTz } from "@/lib/dates";
 import BookingPage from "@/pages/client/BookingPage";
 import TicketPage from "@/pages/client/TicketPage";
 import type { BookingPublic, OrganizationPublic } from "@/types";
+import { rangeBody } from "./slotsRange";
 
 /* ── DayNav: выбор даты ──────────────────────────────────────────────────────
    Баг: календарь был невидимым <input type="date"> поверх подписи. Chrome/Edge на десктопе открывают его,
@@ -108,10 +109,7 @@ function mockApi(org: OrganizationPublic = ORG) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), "http://localhost");
-      if (url.pathname.endsWith("/slots")) {
-        const date = url.searchParams.get("date");
-        return json(200, { date, service_id: "s1", timezone: TZ, slots: date === TOMORROW ? ["10:00"] : [] });
-      }
+      if (url.pathname.endsWith("/slots/range")) return json(200, rangeBody(url, (date) => (date === TOMORROW ? ["10:00"] : [])));
       if (url.pathname.includes("/bookings/")) return json(200, TICKET);
       return json(200, org);
     }),

@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     # --- Админка: вход по magic-ссылке из Telegram --------------------------
     # Подпись JWT. В prod обязателен; в dev без него берётся случайный ключ на процесс.
     jwt_secret: SecretStr | None = None
-    admin_session_hours: int = 12
+    # 30 дней: мастер не должен каждый день ходить в бота за ссылкой. Доступ отзывается отвязкой чата
+    admin_session_hours: int = 720
     admin_magic_link_ttl_minutes: int = 10
     # Откуда открывается фронтенд админки: ссылка в боте = <admin_base_url>/admin/auth?token=...
     admin_base_url: str = "http://localhost:5173"
@@ -39,6 +40,9 @@ class Settings(BaseSettings):
     superadmin_api_key: SecretStr | None = None
     # Явное разрешение известного dev-ключа. По умолчанию выключено: забытый env не открывает суперадминку
     allow_dev_superadmin: bool = False
+    # Веб-вход /superadmin/login меняет ключ на httpOnly-cookie с сессией на столько дней.
+    # Сессии гасит смена SUPERADMIN_API_KEY (или JWT_SECRET)
+    superadmin_session_days: int = 7
 
     # --- Бизнес-правила ---------------------------------------------------
     booking_horizon_days: int = 60
@@ -47,8 +51,8 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     # Доверять X-Forwarded-For (включать только за Nginx/Caddy)
     trust_proxy: bool = False
-    # Суточные лимиты записей из виджета: с одного IP (в памяти процесса) и на одно СТО (по БД)
-    booking_daily_limit_per_ip: int = 6
+    # Суточный лимит записей из виджета на одно СТО (по БД). Суточного лимита по IP нет:
+    # у мобильных операторов за одним адресом сидят тысячи абонентов
     booking_daily_limit_per_org: int = 80
 
     # --- Фоновые задачи ---------------------------------------------------

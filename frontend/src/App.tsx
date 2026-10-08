@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/NotFound";
+import SuperadminLoginPage from "@/pages/SuperadminLoginPage";
 import SuperadminPage from "@/pages/SuperadminPage";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import AuthPage from "@/pages/admin/AuthPage";
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="schedule" element={<SchedulePage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
+          <Route path="/superadmin/login" element={<SuperadminLoginPage />} />
           <Route path="/superadmin" element={<SuperadminPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

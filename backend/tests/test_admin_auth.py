@@ -61,6 +61,33 @@ async def test_login_command_sends_working_one_time_link(session, client):
     assert second.status_code == 401 and second.json()["code"] == "unauthorized"
 
 
+async def test_start_login_deep_link_sends_the_login_link(session, client):
+    # кнопка «Открыть Telegram-бота» на /admin/login ведёт на t.me/<бот>?start=login
+    from aiogram.filters import CommandObject
+
+    w = await make_world(session, chat_id=CHAT)
+    bind_token = w.org.telegram_bind_token
+    msg = FakeMessage(CHAT)
+    await handlers.cmd_start(msg, CommandObject(prefix="/", command="start", args="login"))
+
+    text = msg.answers[0]["text"]
+    assert "/admin/auth?token=" in text and "⚠️" not in text
+    token = text.split("token=")[1].split("<")[0]
+    r = await client.post(VERIFY, json={"token": token})
+    assert r.status_code == 200 and r.json()["expires_in"] == 30 * 24 * 3600  # сессия мастера — 30 дней
+
+    await session.refresh(w.org)
+    assert w.org.telegram_bind_token == bind_token and w.org.telegram_chat_id == CHAT  # привязка не тронута
+
+    # непривязанный чат и группа получают те же ответы, что и на /login
+    stranger = FakeMessage(999_001)
+    await handlers.cmd_start(stranger, CommandObject(prefix="/", command="start", args="login"))
+    assert "не привязан" in stranger.answers[0]["text"]
+    group = FakeMessage(CHAT, chat_type="group")
+    await handlers.cmd_start(group, CommandObject(prefix="/", command="start", args="login"))
+    assert "только в личном чате" in group.answers[0]["text"] and "token=" not in group.answers[0]["text"]
+
+
 async def test_login_localhost_sends_copyable_code_without_inline_button(session, monkeypatch):
     from aiogram.types import ReplyKeyboardMarkup
 
@@ -216,7 +243,7 @@ async def test_expired_and_foreign_signed_tokens_rejected(session, client):
     url = "/api/v1/admin/auth/me"
     now = dt.datetime.now(UTC)
 
-    expired, _ = security.create_access_token(w.org.id, now=now - dt.timedelta(days=2))
+    expired, _ = security.create_access_token(w.org.id, now=now - dt.timedelta(days=31))  # сессия живёт 30 дней
     assert (await client.get(url, headers={"Authorization": f"Bearer {expired}"})).status_code == 401
 
     forged = jwt.encode(

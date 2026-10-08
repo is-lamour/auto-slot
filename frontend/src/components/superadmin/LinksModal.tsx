@@ -7,7 +7,6 @@ import type { SuperadminOrgLinks } from "@/types";
 import { describeError, LinksContent } from "./shared";
 
 interface Props {
-  apiKey: string;
   slug: string;
   name: string;
   phone: string;
@@ -18,7 +17,7 @@ interface Props {
 }
 
 /** «Ссылки привязки»: ссылки берутся отдельным запросом, в общем списке токенов нет. */
-export function LinksModal({ apiKey, slug, name, phone, preset, title, onClose }: Props) {
+export function LinksModal({ slug, name, phone, preset, title, onClose }: Props) {
   const [links, setLinks] = useState<SuperadminOrgLinks | null>(preset ?? null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -27,13 +26,13 @@ export function LinksModal({ apiKey, slug, name, phone, preset, title, onClose }
     if (preset) return;
     let alive = true;
     setError(null);
-    getOrganizationLinks(apiKey, slug)
+    getOrganizationLinks(slug)
       .then((l) => alive && setLinks(l))
       .catch((e) => alive && setError(describeError(e)));
     return () => {
       alive = false;
     };
-  }, [apiKey, slug, preset, attempt]);
+  }, [slug, preset, attempt]);
 
   return (
     <Modal title={title ?? `Ссылки: ${name}`} onClose={onClose}>

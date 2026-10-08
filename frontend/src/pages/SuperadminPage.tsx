@@ -1,15 +1,17 @@
-import { KeyRound, LogIn, Plus, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { createLoginLink, listOrganizations } from "@/api/superadmin";
+import { LogIn, LogOut, Plus, RotateCw, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ApiError } from "@/api/client";
+import { createLoginLink, listOrganizations, logout, SUPERADMIN_UNAUTHORIZED } from "@/api/superadmin";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
+import { Input } from "@/components/ui/Field";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { CreateOrgModal } from "@/components/superadmin/CreateOrgModal";
 import { LinksModal } from "@/components/superadmin/LinksModal";
-import { CopyButton, describeError } from "@/components/superadmin/shared";
+import { CopyButton, describeError, useClosedPage } from "@/components/superadmin/shared";
 import { cn } from "@/lib/cn";
 import { formatPhoneDisplay } from "@/lib/format";
-import { DEV_SUPERADMIN_KEY, getSuperadminKey, setSuperadminKey } from "@/lib/superadminSession";
 import type { SuperadminOrgCreated, SuperadminOrgListItem } from "@/types";
 
 type Modal =
@@ -44,11 +46,16 @@ function TelegramBadge({ linked }: { linked: boolean }) {
   );
 }
 
+const LOGIN = "/superadmin/login";
+
+/** Нет входа: сессии нет (401) либо суперадминка выключена на сервере (404) — и то и другое объяснит страница входа. */
+const needsLogin = (err: unknown) =>
+  err instanceof ApiError && (err.status === 401 || (err.status === 404 && err.message === "Not Found"));
+
 export default function SuperadminPage() {
-  const [keyInput, setKeyInput] = useState(getSuperadminKey);
-  const [apiKey, setApiKey] = useState(() => getSuperadminKey().trim()); // ключ, с которым загружен список
+  const navigate = useNavigate();
   const [orgs, setOrgs] = useState<SuperadminOrgListItem[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState<Modal | null>(null);
@@ -57,55 +64,41 @@ export default function SuperadminPage() {
   // Если браузер не дал открыть вкладку, показываем ссылку, чтобы открыть вручную
   const [fallback, setFallback] = useState<{ name: string; url: string; minutes: number } | null>(null);
 
-  // Закрытая страница: поисковикам её индексировать не нужно
-  useEffect(() => {
-    const meta = document.createElement("meta");
-    meta.name = "robots";
-    meta.content = "noindex, nofollow";
-    document.head.appendChild(meta);
-    const prevTitle = document.title;
-    document.title = "Суперадмин — AutoSlot";
-    return () => {
-      meta.remove();
-      document.title = prevTitle;
-    };
-  }, []);
+  useClosedPage("Суперадмин — AutoSlot");
 
-  const load = useCallback(async (key: string) => {
+  // Сессия — в httpOnly-cookie, из JS её не видно: вошли мы или нет, говорит сам запрос списка
+  const load = useCallback(async () => {
     setLoading(true);
     setListError(null);
     try {
-      setOrgs(await listOrganizations(key));
+      setOrgs(await listOrganizations());
     } catch (err) {
       setOrgs(null);
-      setListError(describeError(err));
+      if (needsLogin(err)) navigate(LOGIN, { replace: true });
+      else setListError(describeError(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
-    if (apiKey) void load(apiKey);
-    else {
-      setOrgs(null);
-      setListError(null);
+    void load();
+  }, [load]);
+
+  // Сессия кончилась посреди работы (любой запрос панели или её окон ответил 401) — на страницу входа
+  useEffect(() => {
+    const toLogin = () => navigate(LOGIN, { replace: true });
+    window.addEventListener(SUPERADMIN_UNAUTHORIZED, toLogin);
+    return () => window.removeEventListener(SUPERADMIN_UNAUTHORIZED, toLogin);
+  }, [navigate]);
+
+  async function signOut() {
+    try {
+      await logout();
+    } catch {
+      /* cookie могла не стереться (нет сети): страница входа это заметит и вернёт обратно в панель */
     }
-  }, [apiKey, load]);
-
-  function connect(ev: FormEvent) {
-    ev.preventDefault();
-    const key = keyInput.trim();
-    setSuperadminKey(key);
-    if (key === apiKey && key) void load(key);
-    else setApiKey(key);
-  }
-
-  function forget() {
-    setKeyInput("");
-    setSuperadminKey("");
-    setApiKey("");
-    setFallback(null);
-    setEnterError(null);
+    navigate(LOGIN, { replace: true });
   }
 
   async function enterPanel(org: SuperadminOrgListItem) {
@@ -120,7 +113,7 @@ export default function SuperadminPage() {
     }
     setEnterBusy(org.slug);
     try {
-      const link = await createLoginLink(apiKey, org.slug);
+      const link = await createLoginLink(org.slug);
       if (tab) tab.location.href = link.login_url;
       else setFallback({ name: org.name, url: link.login_url, minutes: link.expires_in_minutes });
     } catch (err) {
@@ -133,13 +126,12 @@ export default function SuperadminPage() {
 
   function onCreated(org: SuperadminOrgCreated, phone: string) {
     setModal({ kind: "links", org: { slug: org.slug, name: org.name, phone }, created: org });
-    void load(apiKey);
+    void load();
   }
 
   const closeModal = useCallback(() => setModal(null), []);
   const visible = useMemo(() => (orgs ?? []).filter((o) => matches(o, query)), [orgs, query]);
   const waiting = (orgs ?? []).filter((o) => !o.telegram_linked).length;
-  const devHint = import.meta.env.DEV && keyInput.trim() !== DEV_SUPERADMIN_KEY;
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-5 px-4 py-8">
@@ -148,75 +140,39 @@ export default function SuperadminPage() {
           <h1 className="text-2xl font-semibold">Суперадмин AutoSlot</h1>
           <p className="text-sm text-muted-foreground">Все подключённые СТО. Страница не для клиентов.</p>
         </div>
-        {orgs && (
-          <Button size="md" onClick={() => setModal({ kind: "create" })}>
-            <Plus className="size-4" aria-hidden />
-            Новое СТО
+        <div className="flex flex-wrap gap-2">
+          {orgs && (
+            <Button size="md" onClick={() => setModal({ kind: "create" })}>
+              <Plus className="size-4" aria-hidden />
+              Новое СТО
+            </Button>
+          )}
+          <Button variant="ghost" size="md" onClick={() => void signOut()}>
+            <LogOut className="size-4" aria-hidden />
+            Выйти
           </Button>
-        )}
+        </div>
       </header>
 
-      <section className="space-y-3 rounded-lg border border-border bg-surface p-4 shadow-sm">
-        <form onSubmit={connect} className="flex flex-col gap-3 sm:flex-row sm:items-start">
-          <div className="flex-1">
-            <Field
-              label="Ключ суперадмина"
-              hint="Значение SUPERADMIN_API_KEY с сервера. Хранится только в этой вкладке и пропадёт при её закрытии."
-            >
-              {({ id, describedBy }) => (
-                <div className="relative">
-                  <KeyRound
-                    className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden
-                  />
-                  <Input
-                    id={id}
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-describedby={describedBy}
-                    value={keyInput}
-                    onChange={(e) => setKeyInput(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
-              )}
-            </Field>
-          </div>
-          <div className="flex gap-2 sm:mt-7">
-            <Button type="submit" size="md" disabled={!keyInput.trim() || loading}>
-              {loading ? "Загружаем…" : "Показать СТО"}
+      {loading && !orgs && (
+        <div aria-busy="true" aria-label="Загружаем СТО" className="space-y-3">
+          <Skeleton className="h-11 w-72" />
+          <Skeleton className="h-40" />
+        </div>
+      )}
+
+      {listError && (
+        <Alert
+          action={
+            <Button size="md" variant="outline" onClick={() => void load()}>
+              <RotateCw className="size-4" aria-hidden />
+              Повторить
             </Button>
-            {(keyInput || apiKey) && (
-              <Button variant="ghost" size="md" onClick={forget}>
-                Забыть ключ
-              </Button>
-            )}
-          </div>
-        </form>
-        {devHint && (
-          <Alert
-            tone="info"
-            action={
-              <Button
-                variant="outline"
-                size="md"
-                onClick={() => {
-                  setKeyInput(DEV_SUPERADMIN_KEY);
-                  setSuperadminKey(DEV_SUPERADMIN_KEY);
-                  setApiKey(DEV_SUPERADMIN_KEY);
-                }}
-              >
-                Подставить dev-ключ
-              </Button>
-            }
-          >
-            Локальная разработка: если в <code>.env</code> стоит <code>ALLOW_DEV_SUPERADMIN=true</code> и не задан{" "}
-            <code>SUPERADMIN_API_KEY</code>, бэкенд принимает ключ <code className="break-all">{DEV_SUPERADMIN_KEY}</code>.
-          </Alert>
-        )}
-        {listError && <Alert>{listError}</Alert>}
-      </section>
+          }
+        >
+          {listError}
+        </Alert>
+      )}
 
       {enterError && <Alert>{enterError}</Alert>}
       {fallback && (
@@ -347,10 +303,9 @@ export default function SuperadminPage() {
         </section>
       )}
 
-      {modal?.kind === "create" && <CreateOrgModal apiKey={apiKey} onClose={closeModal} onCreated={onCreated} />}
+      {modal?.kind === "create" && <CreateOrgModal onClose={closeModal} onCreated={onCreated} />}
       {modal?.kind === "links" && (
         <LinksModal
-          apiKey={apiKey}
           slug={modal.org.slug}
           name={modal.org.name}
           phone={modal.org.phone}

@@ -6,6 +6,7 @@ import { clearSlotsCache } from "@/api/public";
 import { addDays, todayInTz } from "@/lib/dates";
 import BookingPage from "@/pages/client/BookingPage";
 import type { BookingCreated, OrganizationPublic } from "@/types";
+import { rangeBody } from "./slotsRange";
 
 const TZ = "Asia/Almaty";
 const TOMORROW = addDays(todayInTz(TZ), 1);
@@ -56,10 +57,9 @@ function mockApi(overrides: { org?: Handler; book?: Handler } = {}) {
       return json(r.status ?? 200, r.body, r.headers);
     };
 
-    if (url.pathname.endsWith("/slots")) {
+    if (url.pathname.endsWith("/slots/range")) {
       // свободное время есть только завтра — проверяем автовыбор ближайшего дня
-      const date = url.searchParams.get("date");
-      return json(200, { date, service_id: url.searchParams.get("service_id"), timezone: TZ, slots: date === TOMORROW ? ["09:00", "09:30", "14:00", "18:00"] : [] });
+      return json(200, rangeBody(url, (date) => (date === TOMORROW ? ["09:00", "09:30", "14:00", "18:00"] : [])));
     }
     if (url.pathname.endsWith("/book")) return respond(overrides.book ?? (() => ({ status: 201, body: BOOKED })));
     return respond(overrides.org ?? (() => ({ body: ORG })));

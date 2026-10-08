@@ -73,17 +73,21 @@ def format_when(start: datetime, end: datetime, tz: ZoneInfo, now: datetime | No
 def render_booking_message(booking: Booking, now: datetime | None = None) -> str:
     org, bay = booking.organization, booking.work_bay
     tz = ZoneInfo(org.timezone)
-    wa_digits = booking.client_phone.lstrip("+")
 
     lines = [
         f"🔔 <b>Новая запись на СТО: {e(org.name)}!</b>",
         f"Услуга: {e(booking.service_name)} ({booking.duration_min} мин)",
         f"Время: {format_when(booking.start_time, booking.end_time, tz, now)}",
-        f"Авто: {e(booking.car_brand_model)}" + (f", {e(booking.car_plate)}" if booking.car_plate else ""),
-        f"Клиент: {e(booking.client_name)} ({e(format_phone(booking.client_phone))}) "
-        f'· <a href="https://wa.me/{wa_digits}">WhatsApp</a>',
-        f"Пост: {e(bay.name)}",
     ]
+    # Телефона и авто может не быть у записи мастера (Quick Booking)
+    car = ", ".join(e(v) for v in (booking.car_brand_model, booking.car_plate) if v)
+    if car:
+        lines.append(f"Авто: {car}")
+    client = f"Клиент: {e(booking.client_name)}"
+    if booking.client_phone:
+        wa_digits = booking.client_phone.lstrip("+")
+        client += f' ({e(format_phone(booking.client_phone))}) · <a href="https://wa.me/{wa_digits}">WhatsApp</a>'
+    lines += [client, f"Пост: {e(bay.name)}"]
     if booking.comment:
         lines.append(f"Комментарий: {e(booking.comment)}")
     status_line = STATUS_LINES[booking.status]
@@ -95,8 +99,11 @@ def render_booking_message(booking: Booking, now: datetime | None = None) -> str
     return "\n".join(lines)
 
 
-def whatsapp_url(booking: Booking) -> str:
-    """wa.me-ссылка на чат с клиентом с готовым текстом: мастеру остаётся нажать «Отправить»."""
+def whatsapp_url(booking: Booking) -> str | None:
+    """wa.me-ссылка на чат с клиентом с готовым текстом: мастеру остаётся нажать «Отправить».
+    None — у записи нет телефона клиента."""
+    if not booking.client_phone:
+        return None
     org = booking.organization
     start = booking.start_time.astimezone(ZoneInfo(org.timezone))
     confirmed = "подтверждена" if booking.status == BookingStatus.CONFIRMED else "предварительно подтверждена"
@@ -121,20 +128,25 @@ def booking_keyboard(booking: Booking) -> InlineKeyboardMarkup | None:
         actions = [btn("🏁 Выполнено", "d"), btn("🚫 Отменить", "x")]
     else:
         return None
-    whatsapp = InlineKeyboardButton(text="💬 Написать в WhatsApp", url=whatsapp_url(booking))
-    return InlineKeyboardMarkup(inline_keyboard=[actions, [whatsapp]])
+    rows = [actions]
+    url = whatsapp_url(booking)
+    if url:
+        rows.append([InlineKeyboardButton(text="💬 Написать в WhatsApp", url=url)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _booking_rows(bookings: list[Booking], tz: ZoneInfo) -> str:
     rows = []
     for b in bookings:
         s, f = b.start_time.astimezone(tz), b.end_time.astimezone(tz)
-        rows.append(
-            f"{STATUS_ICON[b.status]} <b>{s:%H:%M}–{f:%H:%M}</b> · {e(b.service_name)}\n"
-            f"    🚗 {e(b.car_brand_model)}"
-            + (f" ({e(b.car_plate)})" if b.car_plate else "")
-            + f"\n    👤 {e(b.client_name)} {e(format_phone(b.client_phone))} · {e(b.work_bay.name)}"
-        )
+        row = f"{STATUS_ICON[b.status]} <b>{s:%H:%M}–{f:%H:%M}</b> · {e(b.service_name)}"
+        # Телефона и авто может не быть у записи мастера (Quick Booking)
+        if b.car_brand_model:
+            row += f"\n    🚗 {e(b.car_brand_model)}" + (f" ({e(b.car_plate)})" if b.car_plate else "")
+        elif b.car_plate:
+            row += f"\n    🚗 {e(b.car_plate)}"
+        phone = f" {e(format_phone(b.client_phone))}" if b.client_phone else ""
+        rows.append(row + f"\n    👤 {e(b.client_name)}{phone} · {e(b.work_bay.name)}")
     return "\n\n".join(rows)
 
 
@@ -299,7 +311,9 @@ class TelegramService:
                 reply_to = booking.tg_message_id
                 text = (
                     f"🚫 <b>Клиент отменил запись</b>\n"
-                    f"{e(booking.client_name)} ({e(format_phone(booking.client_phone))})\n"
+                    f"{e(booking.client_name)}"
+                    + (f" ({e(format_phone(booking.client_phone))})" if booking.client_phone else "")
+                    + "\n"
                     f"{e(booking.service_name)}, {format_when(booking.start_time, booking.end_time, tz)}\n"
                     f"Пост: {e(booking.work_bay.name)} освобождён"
                 )

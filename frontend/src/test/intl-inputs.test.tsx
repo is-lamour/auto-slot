@@ -6,6 +6,7 @@ import { clearSlotsCache } from "@/api/public";
 import { addDays, todayInTz } from "@/lib/dates";
 import BookingPage from "@/pages/client/BookingPage";
 import type { BookingCreated, OrganizationPublic } from "@/types";
+import { rangeBody } from "./slotsRange";
 
 const TZ = "Asia/Almaty";
 const TOMORROW = addDays(todayInTz(TZ), 1);
@@ -48,10 +49,7 @@ function mockApi(plateInResponse: string | null = null): Call[] {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
       calls.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.pathname.endsWith("/slots")) {
-        const date = url.searchParams.get("date");
-        return json(200, { date, service_id: "s1", timezone: TZ, slots: date === TOMORROW ? ["09:30"] : [] });
-      }
+      if (url.pathname.endsWith("/slots/range")) return json(200, rangeBody(url, (date) => (date === TOMORROW ? ["09:30"] : [])));
       if (url.pathname.endsWith("/book")) return json(201, booked(plateInResponse));
       return json(200, ORG);
     }),

@@ -14,14 +14,18 @@ export function AddressLink({
   city,
   align = "left",
   icon = true,
+  variant = "link",
   className,
 }: {
   address: string;
   city?: string;
   align?: "left" | "right";
   icon?: boolean;
+  /** "button" — заметная кнопка «Маршрут» во всю ширину (талон) вместо текста адреса */
+  variant?: "link" | "button";
   className?: string;
 }) {
+  const asButton = variant === "button";
   const platform = useMemo(() => detectPlatform(), []);
   const mobile = platform !== "desktop";
   const [open, setOpen] = useState(false);
@@ -61,20 +65,37 @@ export function AddressLink({
   };
 
   return (
-    <span ref={root} className={cn("relative inline-flex max-w-full flex-col", align === "right" ? "items-end" : "items-start")}>
+    <span
+      ref={root}
+      className={cn(
+        "relative max-w-full flex-col",
+        asButton ? "flex w-full items-center" : "inline-flex",
+        !asButton && (align === "right" ? "items-end" : "items-start"),
+      )}
+    >
       <button
         type="button"
         aria-haspopup={mobile && favorite ? undefined : mobile ? "dialog" : "menu"}
         aria-expanded={mobile && favorite ? undefined : open}
         onClick={onAddressClick}
         className={cn(
-          "flex items-start gap-1.5 text-left underline decoration-muted-foreground/50 decoration-dotted underline-offset-4",
-          "transition-colors hover:text-foreground hover:decoration-foreground",
+          asButton
+            ? "inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand px-5 text-base font-semibold text-brand-foreground shadow-btn transition-[filter,transform] duration-200 hover:brightness-95 active:scale-[0.98]"
+            : "flex items-start gap-1.5 text-left underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground",
           className,
         )}
       >
-        {icon && <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />}
-        <span>{address}</span>
+        {asButton ? (
+          <>
+            <MapPin className="size-4" aria-hidden />
+            {t.maps.route}
+          </>
+        ) : (
+          <>
+            {icon && <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />}
+            <span>{address}</span>
+          </>
+        )}
       </button>
 
       {mobile && favorite && (
@@ -95,8 +116,8 @@ export function AddressLink({
           role="menu"
           aria-label={t.maps.open}
           className={cn(
-            "absolute top-full z-30 mt-2 w-56 rounded-lg border border-border bg-surface p-1 text-foreground shadow-lg",
-            align === "right" ? "right-0" : "left-0",
+            "absolute top-full z-30 mt-2 rounded-lg border border-border bg-surface p-1 text-foreground shadow-lg",
+            asButton ? "inset-x-0" : cn("w-56", align === "right" ? "right-0" : "left-0"),
           )}
         >
           <p className="px-3 pb-1 pt-2 text-xs text-muted-foreground">{t.maps.open}</p>

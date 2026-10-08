@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { getSlots, peekSlots } from "@/api/public";
+import { getSlotsRange, peekSlots, SLOTS_RANGE_MAX } from "@/api/public";
 import { ApiError } from "@/api/client";
+import { addDays } from "@/lib/dates";
 import type { ISODate } from "@/types";
 
 export type DayState =
@@ -8,9 +9,18 @@ export type DayState =
   | { status: "ready"; slots: string[] }
   | { status: "error"; error: ApiError };
 
-const CONCURRENCY = 3;
+/** Дни подряд склеиваем в пачки (не длиннее недели): одна пачка — один запрос. */
+export function chunkDates(dates: ISODate[], max = SLOTS_RANGE_MAX): ISODate[][] {
+  const chunks: ISODate[][] = [];
+  for (const d of [...dates].sort()) {
+    const last = chunks[chunks.length - 1];
+    if (last && last.length < max && addDays(last[last.length - 1], 1) === d) last.push(d);
+    else chunks.push([d]);
+  }
+  return chunks;
+}
 
-/** Загружает свободное время сразу по нескольким датам (ограниченным числом параллельных запросов). */
+/** Загружает свободное время сразу по нескольким датам: неделя ленты — один запрос. */
 export function useDaySlots(slug: string, serviceId: string, dates: ISODate[]) {
   const [fetched, setFetched] = useState<Record<string, DayState>>({});
   const [reloadKey, setReloadKey] = useState(0);
@@ -27,20 +37,22 @@ export function useDaySlots(slug: string, serviceId: string, dates: ISODate[]) {
       return next;
     });
 
-    const queue = [...todo];
-    const worker = async () => {
-      for (let d = queue.shift(); d !== undefined; d = queue.shift()) {
-        let state: DayState;
-        try {
-          state = { status: "ready", slots: await getSlots(slug, serviceId, d) };
-        } catch (e) {
-          state = { status: "error", error: e instanceof ApiError ? e : new ApiError(0, "unknown", "Не удалось загрузить время") };
-        }
-        if (cancelled) return;
-        setFetched((prev) => ({ ...prev, [`${serviceId}|${d}`]: state }));
-      }
-    };
-    void Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker));
+    for (const chunk of chunkDates(todo)) {
+      getSlotsRange(slug, serviceId, chunk[0], chunk.length)
+        .then((byDate): DayState[] => chunk.map((d) => ({ status: "ready", slots: byDate[d] ?? [] })))
+        .catch((e): DayState[] => {
+          const error = e instanceof ApiError ? e : new ApiError(0, "unknown", "Не удалось загрузить время");
+          return chunk.map(() => ({ status: "error", error }));
+        })
+        .then((states) => {
+          if (cancelled) return;
+          setFetched((prev) => {
+            const next = { ...prev };
+            chunk.forEach((d, i) => (next[`${serviceId}|${d}`] = states[i]));
+            return next;
+          });
+        });
+    }
 
     return () => {
       cancelled = true;

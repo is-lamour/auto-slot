@@ -83,9 +83,10 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
     if (!serviceId) e.service = q.errors.service;
     if (!date) e.date = q.errors.date;
     if (!/^\d{2}:\d{2}$/.test(time)) e.time = q.errors.time;
-    if (name.trim().length < 2) e.name = q.errors.name;
-    if (!isCompletePhoneFor(phoneCountry, phone)) e.phone = phoneCountry === "kz" ? q.errors.phone : phoneErrorFor(phoneCountry);
-    if (car.trim().length < 2) e.car = q.errors.car;
+    // Клиента можно не заполнять вовсе; начатое поле проверяем как обычно
+    if (name.trim() && name.trim().length < 2) e.name = q.errors.name;
+    if (phone && !isCompletePhoneFor(phoneCountry, phone)) e.phone = phoneCountry === "kz" ? q.errors.phone : phoneErrorFor(phoneCountry);
+    if (car.trim() && car.trim().length < 2) e.car = q.errors.car;
     return e;
   };
 
@@ -103,9 +104,10 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
         date,
         time,
         work_bay_id: bayId || null,
-        client_name: name.trim(),
-        client_phone: toE164For(phoneCountry, phone),
-        car_brand_model: car.trim(),
+        // Пустое имя сервер заменит на «Клиент с улицы»
+        client_name: name.trim() || null,
+        client_phone: phone ? toE164For(phoneCountry, phone) : null,
+        car_brand_model: car.trim() || null,
         car_plate: plate || null,
         comment: comment.trim() || null,
       });
@@ -188,19 +190,6 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
             )}
           </Field>
 
-          <Field label={q.bay}>
-            {({ id }) => (
-              <select id={id} className={inputClass()} value={bayId} onChange={(e) => setBayId(e.target.value)}>
-                <option value="">{q.anyBay}</option>
-                {bays.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-
           <div className="grid grid-cols-2 gap-3">
             <Field label={q.date} error={errors.date}>
               {({ id, describedBy, invalid }) => (
@@ -230,11 +219,31 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
             </Field>
           </div>
 
+          <Field label={q.bay}>
+            {({ id }) => (
+              <select id={id} className={inputClass()} value={bayId} onChange={(e) => setBayId(e.target.value)}>
+                <option value="">{q.anyBay}</option>
+                {bays.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+
+          {/* Всё, что ниже, необязательно: клиента «с улицы» записывают одной услугой и временем */}
+          <div className="border-t border-border pt-4">
+            <p className="font-semibold">{q.clientTitle}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{q.clientHint}</p>
+          </div>
+
           <Field label={q.name} error={errors.name}>
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
                 autoComplete="off"
+                placeholder={q.namePlaceholder}
                 aria-describedby={describedBy}
                 invalid={invalid}
                 value={name}
@@ -273,7 +282,7 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
             )}
           </Field>
 
-          <Field label={q.plate} aside={q.optional}>
+          <Field label={q.plate}>
             {({ id }) => (
               <PlateField
                 id={id}
@@ -287,7 +296,7 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
             )}
           </Field>
 
-          <Field label={q.comment} aside={q.optional}>
+          <Field label={q.comment}>
             {({ id }) => (
               <textarea
                 id={id}

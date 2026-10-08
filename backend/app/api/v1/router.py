@@ -1,11 +1,13 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import admin, admin_auth, admin_config, public, superadmin, webhooks
+from app.api.v1.endpoints import admin, admin_auth, admin_config, public, public_config, superadmin, webhooks
 
 api_router = APIRouter()
+api_router.include_router(public_config.router)
 api_router.include_router(public.router)
 api_router.include_router(admin_auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin_config.router)
+api_router.include_router(superadmin.auth_router)
 api_router.include_router(superadmin.router)
 api_router.include_router(webhooks.router)

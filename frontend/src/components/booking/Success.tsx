@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock3, Copy, Phone, XCircle } from "lucide-react";
+import { CheckCircle2, Clock3, Copy, Phone, Share2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
@@ -76,12 +76,36 @@ function CancelButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
   );
 }
 
-function CopyLink({ url }: { url: string }) {
+/** Ссылка на талон живёт только на этом устройстве (и часто — во встроенном браузере Instagram/2ГИС),
+    поэтому главное действие — унести её к себе: системное «Поделиться», а где его нет — WhatsApp. */
+function ShareLink({ url, text }: { url: string; text: string }) {
   const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   return (
     <div className="space-y-2">
+      {canShare ? (
+        <Button
+          variant="outline"
+          className="w-full"
+          // отказ пользователя в системном окне — не ошибка
+          onClick={() => void navigator.share({ title: text, text, url }).catch(() => {})}
+        >
+          <Share2 className="size-4" aria-hidden />
+          {t.ticket.share}
+        </Button>
+      ) : (
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-5 text-base font-medium shadow-card transition-colors hover:bg-muted"
+        >
+          <Share2 className="size-4" aria-hidden />
+          {t.ticket.shareWhatsapp}
+        </a>
+      )}
       <Button
-        variant="outline"
+        variant="ghost"
         className="w-full"
         onClick={async () => setState((await copyText(url)) ? "copied" : "manual")}
       >
@@ -189,6 +213,9 @@ export function Success({
         </dl>
       </article>
 
+      {/* Пока запись в силе, главное действие талона — доехать */}
+      {active && <AddressLink variant="button" address={booking.organization_address} city={city} />}
+
       <div className={cn("grid gap-2", "grid-cols-2")}>
         <a
           href={`tel:${booking.organization_phone}`}
@@ -209,7 +236,12 @@ export function Success({
           }}
         />
       </div>
-      {linkUrl && <CopyLink url={linkUrl} />}
+      {linkUrl && (
+        <ShareLink
+          url={linkUrl}
+          text={t.ticket.shareText(booking.organization_name, booking.service_name, `${formatDateLong(date)}, ${from}`)}
+        />
+      )}
       {onCancel && active && <CancelButton onConfirm={onCancel} />}
       <Button variant={active ? "ghost" : "primary"} className="w-full" onClick={onAgain}>
         {againLabel}

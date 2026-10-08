@@ -3,19 +3,21 @@ import logging
 import uuid
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.errors import InvalidRequest
-from app.core.rate_limit import booking_quota, rate_limit
+from app.core.rate_limit import rate_limit
 from app.models import Booking
 from app.schemas.public import (
     BookingCreate,
     BookingCreated,
     BookingPublic,
+    DaySlots,
     OrganizationPublic,
     ServicePublic,
+    SlotsRangeResponse,
     SlotsResponse,
     ThemePublic,
 )
@@ -24,6 +26,9 @@ from app.services.telegram_service import telegram
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/public/{slug}", tags=["public"])
+
+# Сколько дней подряд отдаёт /slots/range: одна «страница» ленты дат виджета
+MAX_RANGE_DAYS = 7
 
 
 def _booking_public(booking: Booking) -> BookingPublic:
@@ -89,17 +94,42 @@ async def get_slots(
     return SlotsResponse(date=date, service_id=service.id, timezone=org.timezone, slots=slots)
 
 
+@router.get(
+    "/slots/range",
+    response_model=SlotsRangeResponse,
+    summary="Свободное время старта сразу на несколько дней подряд (лента дат виджета)",
+    # Лимитер общий с /slots (одно имя): неделя — один запрос, а не семь
+    dependencies=[Depends(rate_limit("slots", limit=60, window_seconds=60))],
+)
+async def get_slots_range(
+    slug: str,
+    from_date: dt.date = Query(alias="from", description="Первый день, дата в часовом поясе СТО, YYYY-MM-DD"),
+    days: int = Query(default=MAX_RANGE_DAYS, ge=1, le=MAX_RANGE_DAYS),
+    service_id: uuid.UUID = Query(),
+    session: AsyncSession = Depends(get_session),
+) -> SlotsRangeResponse:
+    org = await organization_service.get_by_slug(session, slug)
+    service = await booking_service.get_active_service(session, org, service_id)
+    by_day = await booking_service.list_slots_range(session, org, service, from_date, days)
+    return SlotsRangeResponse(
+        service_id=service.id,
+        timezone=org.timezone,
+        days=[DaySlots(date=day, slots=slots) for day, slots in by_day],
+    )
+
+
 @router.post(
     "/book",
     response_model=BookingCreated,
     status_code=201,
     summary="Создать запись",
-    dependencies=[Depends(rate_limit("book", limit=3, window_seconds=60)), Depends(booking_quota.check)],
+    # 10/мин: за одним IP мобильного оператора — много разных клиентов. От флуда защищают
+    # суточный лимит на СТО, лимиты на номер телефона и поле-ловушка
+    dependencies=[Depends(rate_limit("book", limit=10, window_seconds=60))],
 )
 async def create_booking(
     slug: str,
     payload: BookingCreate,
-    request: Request,
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ) -> BookingCreated:
@@ -122,7 +152,6 @@ async def create_booking(
         comment=payload.comment,
     )
     await session.commit()  # коммитим ДО фоновой задачи: она читает запись своей сессией
-    booking_quota.consume(request)
     background.add_task(telegram.notify_new_booking, booking.id)
     return BookingCreated(**_booking_public(booking).model_dump(), manage_token=token)
 

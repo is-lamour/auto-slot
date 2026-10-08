@@ -233,18 +233,17 @@ async def test_ensure_webhook_retries_until_success(caplog):
 # ───────────────────────── H1: суточные лимиты ─────────────────────────
 
 
-async def test_daily_limit_per_ip_counts_only_created_bookings(client, session, monkeypatch):
-    settings = get_settings()
-    monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    monkeypatch.setattr(settings, "booking_daily_limit_per_ip", 1)
+async def test_no_daily_limit_per_ip(client, session, monkeypatch):
+    # За одним IP мобильного оператора — тысячи абонентов: разные клиенты с одного адреса не блокируются
+    monkeypatch.setattr(get_settings(), "rate_limit_enabled", True)
     w = await make_world(session, bays=1)
 
-    # всего три запроса: четвёртый упёрся бы уже в минутный лимит (3/мин), а не в суточный
-    assert (await client.post(BOOK, json=booking_payload(w, DAY, "07:00"))).status_code == 409  # вне графика
-    assert (await client.post(BOOK, json=booking_payload(w, DAY, "10:00"))).status_code == 201
-    r = await client.post(BOOK, json=booking_payload(w, DAY, "12:00"))
-    assert r.status_code == 429 and int(r.headers["retry-after"]) > 3600
-    assert "слишком много записей" in r.json()["detail"]
+    hours = ("09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00")
+    codes = [
+        (await client.post(BOOK, json=booking_payload(w, DAY, hhmm, client_phone=f"+7 701 555 10 {i:02d}"))).status_code
+        for i, hhmm in enumerate(hours)
+    ]
+    assert codes == [201] * len(hours)  # прежний суточный лимит по IP был 6
 
 
 async def test_daily_limit_per_org(client, session, monkeypatch):

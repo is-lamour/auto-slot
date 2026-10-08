@@ -12,6 +12,8 @@ export const ADMIN_STATE = path.resolve(import.meta.dirname, "tests/e2e/.auth/ad
 const PY = path.join(BACKEND_DIR, ".venv", "Scripts", "python.exe");
 const DATABASE_URL = process.env.E2E_DATABASE_URL ?? "postgresql+asyncpg://autoslot:autoslot@127.0.0.1:15432/autoslot_e2e";
 const JWT_SECRET = "e2e-only-secret-not-for-production-0123456789";
+/** Ключ суперадмина только для E2E-бэкенда (superadmin.spec.ts входит с ним через /superadmin/login). */
+export const E2E_SUPERADMIN_KEY = "e2e-only-superadmin-key-not-for-production-0123";
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -52,6 +54,7 @@ export default defineConfig({
       env: {
         DATABASE_URL,
         JWT_SECRET,
+        SUPERADMIN_API_KEY: E2E_SUPERADMIN_KEY,
         RATE_LIMIT_ENABLED: "false",
         EXPIRY_WORKER_ENABLED: "false",
         TELEGRAM_BOT_TOKEN: "",

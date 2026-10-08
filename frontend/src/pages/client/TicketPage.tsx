@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { t } from "@/lib/strings";
 import { removeTicket, saveTicket, ticketUrl } from "@/lib/tickets";
 import { resolveTheme, themeStyle } from "@/lib/theme";
+import { useTicketPolling } from "@/lib/useTicketPolling";
 import type { BookingPublic } from "@/types";
 import { useOrganization } from "./useOrganization";
 
@@ -58,6 +59,12 @@ export default function TicketPage() {
   }, [slug, token, sync]);
 
   useEffect(load, [load]);
+
+  // Заявка ждёт мастера — статус на странице обновляется сам
+  useTicketPolling(slug, token, ticket.status === "ready" ? ticket.booking.status : undefined, (booking) => {
+    sync(booking);
+    setTicket({ status: "ready", booking });
+  });
 
   const org = orgState.status === "ready" ? orgState.org : null;
   useEffect(() => {

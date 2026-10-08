@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.errors import Conflict, NotFound, Unauthorized
 from app.core.rate_limit import rate_limit
+from app.core.security import create_superadmin_token, is_valid_superadmin_token
 from app.models import Organization
 from app.schemas.superadmin import (
     OrganizationCreate,
@@ -17,25 +18,96 @@ from app.schemas.superadmin import (
     OrganizationLinks,
     OrganizationListItem,
     OrganizationLoginLink,
+    SuperadminLogin,
 )
 from app.services import auth_service, organization_service
 
-_bearer = HTTPBearer(auto_error=False, description="SUPERADMIN_API_KEY из окружения сервера")
+_bearer = HTTPBearer(auto_error=False, description="SUPERADMIN_API_KEY из окружения сервера (для curl и скриптов)")
+
+# Сессия веб-входа. httpOnly: JS страницы её не видит; Path: уходит только на superadmin API
+SESSION_COOKIE = "autoslot_sa"
+COOKIE_PATH = "/api/v1/superadmin"
 
 
 def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode()).digest()
 
 
-async def require_superadmin(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> None:
+def _configured_key() -> str:
     key = get_settings().effective_superadmin_key
     if key is None:
         # Ключ не задан — API выключено, и снаружи оно неотличимо от несуществующего пути
         raise NotFound("Not Found")
-    if credentials is None or not hmac.compare_digest(
-        _digest(credentials.credentials), _digest(key.get_secret_value())
-    ):
+    return key.get_secret_value()
+
+
+def _key_matches(candidate: str, key: str) -> bool:
+    return hmac.compare_digest(_digest(candidate), _digest(key))
+
+
+async def require_superadmin(
+    request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)
+) -> None:
+    """Пускает по Bearer-ключу (curl, скрипты) или по cookie-сессии веб-входа."""
+    key = _configured_key()
+    if credentials is not None:
+        if not _key_matches(credentials.credentials, key):
+            raise Unauthorized("Неверный ключ")
+        return
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token or not is_valid_superadmin_token(token, key):
+        raise Unauthorized("Требуется вход")
+
+
+# ───────────────────────────── веб-вход: ключ → cookie ─────────────────────────────
+
+auth_router = APIRouter(prefix="/superadmin/auth", tags=["superadmin"])
+
+
+@auth_router.post(
+    "/login",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Вход по ключу: ставит httpOnly-cookie с сессией",
+    # Отдельный и более строгий лимит, чем у остального API: это единственное место, где ключ подбирают
+    dependencies=[Depends(rate_limit("superadmin_login", limit=5, window_seconds=60))],
+)
+async def login(payload: SuperadminLogin) -> Response:
+    key = _configured_key()
+    if not _key_matches(payload.key.strip(), key):
         raise Unauthorized("Неверный ключ")
+    token, max_age = create_superadmin_token(key)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=max_age,
+        path=COOKIE_PATH,
+        httponly=True,
+        # Strict: cookie не уходит с запросами, начатыми с чужих сайтов (CSRF). В dev сайт на http://localhost —
+        # там Secure-cookie браузер бы не сохранил
+        samesite="strict",
+        secure=get_settings().app_env == "prod",
+    )
+    return response
+
+
+@auth_router.get(
+    "/session",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Проверка сессии: 204 — вход выполнен, 401 — нужен вход",
+    dependencies=[Depends(rate_limit("superadmin", limit=20, window_seconds=60)), Depends(require_superadmin)],
+)
+async def session_status() -> Response:
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@auth_router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Выход: стирает cookie сессии")
+async def logout() -> Response:
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(
+        SESSION_COOKIE, path=COOKIE_PATH, httponly=True, samesite="strict", secure=get_settings().app_env == "prod"
+    )
+    return response
 
 
 def _links(org: Organization) -> OrganizationLinks:

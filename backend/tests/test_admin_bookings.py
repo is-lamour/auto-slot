@@ -142,7 +142,44 @@ async def test_quick_booking_rejects_past_date_and_bad_input(session, client):
     yesterday = (dt.date.today() - dt.timedelta(days=2)).isoformat()
     assert (await client.post(f"{BASE}/quick", json=quick_payload(w, date=yesterday), headers=h)).status_code == 422
     assert (await client.post(f"{BASE}/quick", json=quick_payload(w, client_phone="123"), headers=h)).status_code == 422
-    assert (await client.post(f"{BASE}/quick", json=quick_payload(w, client_name=" "), headers=h)).status_code == 422
+    assert (await client.post(f"{BASE}/quick", json=quick_payload(w, client_name="Я"), headers=h)).status_code == 422
+    assert (await client.post(f"{BASE}/quick", json=quick_payload(w, car_brand_model="X"), headers=h)).status_code == 422
+
+
+async def test_quick_booking_needs_only_service_and_time(session, client, fake_bot):
+    # клиент «с улицы»: мастер не набирает ни имя, ни телефон, ни авто
+    w = await make_world(session, chat_id=CHAT_A)
+    h = await auth_headers(client, session, w)
+    minimal = {"service_id": str(w.s30.id), "date": DAY.isoformat(), "time": "10:00"}
+
+    r = await client.post(f"{BASE}/quick", json=minimal, headers=h)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["client_name"] == "Клиент с улицы"
+    assert body["client_phone"] is None and body["car_brand_model"] is None and body["car_plate"] is None
+
+    # пустые строки из формы — то же самое, что «не указано»
+    blank = {**minimal, "time": "11:00", "client_name": "  ", "client_phone": " ", "car_brand_model": ""}
+    r = await client.post(f"{BASE}/quick", json=blank, headers=h)
+    assert r.status_code == 201, r.text
+    assert (r.json()["client_name"], r.json()["client_phone"], r.json()["car_brand_model"]) == ("Клиент с улицы", None, None)
+
+    saved = (await session.scalars(select(Booking).order_by(Booking.start_time))).all()
+    assert [(b.client_phone, b.car_brand_model) for b in saved] == [(None, None), (None, None)]
+
+    # запись без телефона и авто видна в списке дня и в расписании бота
+    day = DAY.isoformat()
+    listed = await client.get(BASE, params={"from_date": day, "to_date": day}, headers=h)
+    assert listed.status_code == 200 and len(listed.json()) == 2
+
+
+async def test_public_widget_still_requires_phone_and_car(session, client):
+    w = await make_world(session, chat_id=CHAT_A)
+    base = {"service_id": str(w.s30.id), "date": DAY.isoformat(), "time": "10:00", "client_name": "Болат"}
+    r = await client.post("/api/v1/public/test-sto/book", json={**base, "car_brand_model": "Kia Rio"})
+    assert r.status_code == 422
+    r = await client.post("/api/v1/public/test-sto/book", json={**base, "client_phone": "+7 701 123 45 67"})
+    assert r.status_code == 422
 
 
 async def test_quick_booking_requires_auth(session, client):

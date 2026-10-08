@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidSlug, slugify } from "@/lib/slugify";
 import { ownerMessage, whatsappLink } from "@/lib/superadminMessage";
+import SuperadminLoginPage from "@/pages/SuperadminLoginPage";
 import SuperadminPage from "@/pages/SuperadminPage";
 import type { SuperadminOrgCreated, SuperadminOrgLinks, SuperadminOrgListItem } from "@/types";
 
@@ -83,11 +84,13 @@ const listRoute =
   (c) =>
     c.method === "GET" && c.path === "/organizations" ? json(200, rows) : undefined;
 
-function setup() {
+/** Вход — по httpOnly-cookie, которую JS не видит: в тестах «вошли» значит «список отвечает 200». */
+function setup(path = "/superadmin") {
   const u = userEvent.setup();
   render(
-    <MemoryRouter initialEntries={["/superadmin"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
+        <Route path="/superadmin/login" element={<SuperadminLoginPage />} />
         <Route path="/superadmin" element={<SuperadminPage />} />
       </Routes>
     </MemoryRouter>,
@@ -95,7 +98,27 @@ function setup() {
   return u;
 }
 
-const withKey = (key = KEY) => sessionStorage.setItem("autoslot:superadmin:key", key);
+const noContent = () => new Response(null, { status: 204 });
+const unauthorized = () => json(401, { detail: "Требуется вход", code: "unauthorized" });
+
+/** Сервер с сессией: до входа всё отвечает 401, POST /auth/login с верным ключом «ставит cookie». */
+function sessionApi(opts: { loggedIn?: boolean; key?: string } = {}): Route_ {
+  let loggedIn = opts.loggedIn ?? false;
+  return (c) => {
+    if (c.path === "/auth/login") {
+      if (c.body?.key !== (opts.key ?? KEY)) return json(401, { detail: "Неверный ключ", code: "unauthorized" });
+      loggedIn = true;
+      return noContent();
+    }
+    if (c.path === "/auth/logout") {
+      loggedIn = false;
+      return noContent();
+    }
+    if (!loggedIn) return unauthorized();
+    if (c.path === "/auth/session") return noContent();
+    return undefined; // остальное — следующим маршрутам
+  };
+}
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -146,89 +169,149 @@ describe("шаблон сообщения владельцу", () => {
   });
 });
 
-describe("ключ и подсказка dev-ключа", () => {
-  it("без ключа запросов нет, таблицы нет", () => {
-    const calls = mockApi(listRoute());
+describe("вход суперадмина", () => {
+  it("без сессии /superadmin уводит на страницу входа; поле — пароль для менеджера паролей", async () => {
+    const calls = mockApi(sessionApi(), listRoute());
     setup();
-    expect(calls).toHaveLength(0);
+
+    const field = await screen.findByLabelText("Ключ суперадмина");
+    expect(field).toHaveAttribute("type", "password");
+    expect(field).toHaveAttribute("autocomplete", "current-password");
+    expect(field).toHaveAttribute("name", "password");
+    expect(document.querySelector('input[autocomplete="username"]')).toHaveValue("superadmin");
+    expect(screen.getByRole("button", { name: "Войти" })).toBeDisabled(); // пустой ключ не отправляем
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Новое СТО" })).not.toBeInTheDocument();
+    expect(calls[0]).toMatchObject({ method: "GET", path: "/organizations" });
   });
 
-  it("ключ из sessionStorage сразу загружает список с Bearer, поле скрыто паролем", async () => {
-    withKey();
-    const calls = mockApi(listRoute());
-    setup();
+  it("ключ уходит один раз в POST /auth/login; дальше запросы без Authorization, в хранилищах пусто", async () => {
+    const calls = mockApi(sessionApi(), listRoute());
+    const u = setup();
+
+    await u.type(await screen.findByLabelText("Ключ суперадмина"), ` ${KEY} `);
+    expect(calls.filter((c) => c.path === "/auth/login")).toHaveLength(0); // на каждый символ запросов нет
+    await u.click(screen.getByRole("button", { name: "Войти" }));
 
     await screen.findByRole("table");
-    expect(calls[0]).toMatchObject({ method: "GET", path: "/organizations", auth: `Bearer ${KEY}` });
-    expect(screen.getByLabelText("Ключ суперадмина")).toHaveAttribute("type", "password");
+    const login = calls.filter((c) => c.path === "/auth/login");
+    expect(login).toHaveLength(1);
+    expect(login[0]).toMatchObject({ method: "POST", body: { key: KEY } });
+    expect(calls.every((c) => c.auth === null)).toBe(true);
+    expect(sessionStorage.length).toBe(0);
     expect(localStorage.length).toBe(0);
+    expect(screen.queryByLabelText("Ключ суперадмина")).not.toBeInTheDocument(); // в панели поля ключа больше нет
   });
 
-  it("ввод ключа и «Показать СТО»: запрос один, ключ запоминается в sessionStorage", async () => {
-    const calls = mockApi(listRoute());
+  it("форма отправляется клавишей Enter", async () => {
+    mockApi(sessionApi(), listRoute());
     const u = setup();
-    await u.type(screen.getByLabelText("Ключ суперадмина"), KEY);
-    expect(calls).toHaveLength(0); // на каждый символ запросов нет: лимит 20/мин
-
-    await u.click(screen.getByRole("button", { name: "Показать СТО" }));
-    await screen.findByRole("table");
-    expect(calls).toHaveLength(1);
-    expect(sessionStorage.getItem("autoslot:superadmin:key")).toBe(KEY);
+    await u.type(await screen.findByLabelText("Ключ суперадмина"), `${KEY}{Enter}`);
+    expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
-  it("«Забыть ключ» очищает поле, хранилище и таблицу", async () => {
-    withKey();
-    mockApi(listRoute());
+  it("неверный ключ: понятная ошибка, остаёмся на странице входа", async () => {
+    mockApi(sessionApi(), listRoute());
     const u = setup();
-    await screen.findByRole("table");
+    await u.type(await screen.findByLabelText("Ключ суперадмина"), "wrong-key");
+    await u.click(screen.getByRole("button", { name: "Войти" }));
 
-    await u.click(screen.getByRole("button", { name: "Забыть ключ" }));
-    expect(screen.getByLabelText("Ключ суперадмина")).toHaveValue("");
-    expect(sessionStorage.getItem("autoslot:superadmin:key")).toBeNull();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Неверный ключ");
+    expect(screen.getByLabelText("Ключ суперадмина")).toHaveValue("wrong-key");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("в dev показан блок с dev-ключом; «Подставить dev-ключ» подставляет и загружает список", async () => {
-    const calls = mockApi(listRoute());
-    const u = setup();
-    expect(screen.getByText(DEV_KEY)).toBeInTheDocument();
-
-    await u.click(screen.getByRole("button", { name: "Подставить dev-ключ" }));
-
-    await screen.findByRole("table");
-    expect(calls[0].auth).toBe(`Bearer ${DEV_KEY}`);
-    expect(screen.getByLabelText("Ключ суперадмина")).toHaveValue(DEV_KEY);
-    expect(sessionStorage.getItem("autoslot:superadmin:key")).toBe(DEV_KEY);
-    expect(screen.queryByRole("button", { name: "Подставить dev-ключ" })).not.toBeInTheDocument();
+  it("ключ можно показать и снова скрыть", async () => {
+    mockApi(sessionApi());
+    const u = setup("/superadmin/login");
+    const field = await screen.findByLabelText("Ключ суперадмина");
+    await u.click(screen.getByRole("button", { name: "Показать ключ" }));
+    expect(field).toHaveAttribute("type", "text");
+    await u.click(screen.getByRole("button", { name: "Скрыть ключ" }));
+    expect(field).toHaveAttribute("type", "password");
   });
 
-  it("в production-сборке подсказки с dev-ключом нет", () => {
-    vi.stubEnv("DEV", false);
-    mockApi(listRoute());
+  it("сервер без SUPERADMIN_API_KEY (404): страница входа объясняет, что вход выключен", async () => {
+    mockApi(() => json(404, { detail: "Not Found" }));
     setup();
-    expect(screen.queryByText(DEV_KEY)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Подставить dev-ключ" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Вход суперадмина выключен.*SUPERADMIN_API_KEY/);
+    expect(screen.getByLabelText("Ключ суперадмина")).toBeInTheDocument();
   });
 
-  it("401 — неверный ключ, таблицы нет; 404 «Not Found» — API выключен", async () => {
-    withKey();
-    const replies = [json(401, { detail: "Неверный ключ" }), json(404, { detail: "Not Found" })];
-    mockApi(() => replies.shift());
+  it("429 на входе говорит, сколько подождать", async () => {
+    mockApi(
+      (c) => (c.path === "/auth/login" ? json(429, { detail: "x", code: "rate_limited" }, { "retry-after": "42" }) : undefined),
+      sessionApi(),
+    );
+    const u = setup("/superadmin/login");
+    await u.type(await screen.findByLabelText("Ключ суперадмина"), KEY);
+    await u.click(screen.getByRole("button", { name: "Войти" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Повторите через 42 с");
+  });
+
+  it("с живой сессией страница входа сразу ведёт в панель", async () => {
+    mockApi(sessionApi({ loggedIn: true }), listRoute());
+    setup("/superadmin/login");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  it("«Выйти» стирает сессию на сервере и возвращает на вход", async () => {
+    const calls = mockApi(sessionApi({ loggedIn: true }), listRoute());
     const u = setup();
+    await screen.findByRole("table");
 
-    expect(await screen.findByText("Неверный ключ суперадмина")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Выйти" }));
+
+    expect(await screen.findByLabelText("Ключ суперадмина")).toHaveValue("");
+    expect(calls.some((c) => c.method === "POST" && c.path === "/auth/logout")).toBe(true);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
 
-    await u.click(screen.getByRole("button", { name: "Показать СТО" }));
-    expect(await screen.findByText(/Superadmin API выключен/)).toBeInTheDocument();
+  it("сессия кончилась посреди работы (401 на действии) — уводит на вход", async () => {
+    mockApi(listRoute(), () => unauthorized());
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const u = setup();
+    await screen.findByRole("table");
+
+    await u.click(screen.getByRole("button", { name: "Войти в панель: Астана Сервис" }));
+
+    expect(await screen.findByLabelText("Ключ суперадмина")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("сбой сети при загрузке списка: ошибка и «Повторить», на вход не уводит", async () => {
+    let fail = true;
+    mockApi((c) => (c.path === "/organizations" && fail ? json(500, { detail: "Сервер недоступен" }) : undefined), listRoute());
+    const u = setup();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сервер недоступен");
+    expect(screen.queryByLabelText("Ключ суперадмина")).not.toBeInTheDocument();
+
+    fail = false;
+    await u.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  it("в dev есть вход с dev-ключом, в production-сборке его нет", async () => {
+    const calls = mockApi(sessionApi({ key: DEV_KEY }), listRoute());
+    const u = setup("/superadmin/login");
+    expect(await screen.findByText(DEV_KEY)).toBeInTheDocument();
+
+    await u.click(screen.getByRole("button", { name: "Войти с dev-ключом" }));
+    await screen.findByRole("table");
+    expect(calls.find((c) => c.path === "/auth/login")?.body).toEqual({ key: DEV_KEY });
+  });
+
+  it("в production-сборке подсказки с dev-ключом нет", async () => {
+    vi.stubEnv("DEV", false);
+    mockApi(sessionApi());
+    setup("/superadmin/login");
+    await screen.findByLabelText("Ключ суперадмина");
+    expect(screen.queryByText(DEV_KEY)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Войти с dev-ключом" })).not.toBeInTheDocument();
   });
 });
 
 describe("таблица «Все СТО»", () => {
   it("показывает название, slug, телефон, город и статус Telegram, считает ожидающих", async () => {
-    withKey();
     mockApi(listRoute());
     setup();
 
@@ -251,7 +334,6 @@ describe("таблица «Все СТО»", () => {
   });
 
   it("поиск по названию, slug, городу и телефону; пустой результат объяснён", async () => {
-    withKey();
     mockApi(listRoute());
     const u = setup();
     await screen.findByRole("table");
@@ -277,7 +359,6 @@ describe("таблица «Все СТО»", () => {
   });
 
   it("пустой список — подсказка создать первое СТО", async () => {
-    withKey();
     mockApi(listRoute([]));
     setup();
     expect(await screen.findByText(/Пока нет ни одного СТО/)).toBeInTheDocument();
@@ -299,7 +380,6 @@ describe("«Войти в панель»", () => {
       : undefined;
 
   it("открывает вкладку сразу по клику и направляет её на одноразовую ссылку", async () => {
-    withKey();
     const calls = mockApi(listRoute(), loginRoute);
     const tab = fakeTab();
     const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
@@ -311,12 +391,11 @@ describe("«Войти в панель»", () => {
     await waitFor(() => expect(tab.location.href).toBe("https://autoslot.kz/admin/auth?token=abc"));
     expect(open).toHaveBeenCalledWith("", "_blank");
     expect(tab.opener).toBeNull();
-    expect(calls.at(-1)).toMatchObject({ method: "POST", auth: `Bearer ${KEY}` });
+    expect(calls.at(-1)).toMatchObject({ method: "POST", auth: null }); // ключ в заголовках не ходит: вход по cookie
     expect(tab.close).not.toHaveBeenCalled();
   });
 
   it("для СТО без привязки кнопка недоступна и объясняет почему", async () => {
-    withKey();
     const calls = mockApi(listRoute(), loginRoute);
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const u = setup();
@@ -331,7 +410,6 @@ describe("«Войти в панель»", () => {
   });
 
   it("если браузер заблокировал вкладку — показывает ссылку для ручного открытия", async () => {
-    withKey();
     mockApi(listRoute(), loginRoute);
     vi.spyOn(window, "open").mockReturnValue(null);
     const u = setup();
@@ -345,7 +423,6 @@ describe("«Войти в панель»", () => {
   });
 
   it("ошибка API закрывает пустую вкладку и показывает причину", async () => {
-    withKey();
     mockApi(listRoute(), (c) =>
       c.path.endsWith("/login-link") ? json(409, { detail: "СТО ещё не привязало Telegram", code: "conflict" }) : undefined,
     );
@@ -367,7 +444,6 @@ describe("«Ссылки привязки»", () => {
     c.method === "GET" && c.path === "/organizations/astana-servis/links" ? json(200, LINKS) : undefined;
 
   it("запрашивает ссылки при открытии, показывает их, сообщение и WhatsApp на номер СТО", async () => {
-    withKey();
     const calls = mockApi(listRoute(), linksRoute);
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const u = setup();
@@ -379,7 +455,7 @@ describe("«Ссылки привязки»", () => {
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(LINKS.bind_group_url!);
     for (const url of [LINKS.booking_url, LINKS.bind_url!]) expect(within(dialog).getByText(url)).toBeInTheDocument();
-    expect(calls.at(-1)).toMatchObject({ method: "GET", path: "/organizations/astana-servis/links", auth: `Bearer ${KEY}` });
+    expect(calls.at(-1)).toMatchObject({ method: "GET", path: "/organizations/astana-servis/links", auth: null });
 
     const copies = within(dialog).getAllByRole("button", { name: "Копировать" });
     expect(copies).toHaveLength(3);
@@ -396,7 +472,6 @@ describe("«Ссылки привязки»", () => {
   });
 
   it("у уже привязанного СТО есть предупреждение, у ожидающего — нет", async () => {
-    withKey();
     mockApi(listRoute(), linksRoute, (c) =>
       c.path === "/organizations/bishkek-motors/links"
         ? json(200, { ...LINKS, name: "Бишкек Моторс", slug: "bishkek-motors", telegram_linked: false })
@@ -416,7 +491,6 @@ describe("«Ссылки привязки»", () => {
   });
 
   it("без имени бота на сервере вместо ссылок привязки — пояснение", async () => {
-    withKey();
     mockApi(listRoute(), (c) =>
       c.path.endsWith("/links") ? json(200, { ...LINKS, bind_url: null, bind_group_url: null }) : undefined,
     );
@@ -429,7 +503,6 @@ describe("«Ссылки привязки»", () => {
   });
 
   it("сбой загрузки ссылок: ошибка и «Повторить»", async () => {
-    withKey();
     let attempts = 0;
     mockApi(listRoute(), (c) => {
       if (!c.path.endsWith("/links")) return undefined;
@@ -458,7 +531,6 @@ describe("«Новое СТО»", () => {
   const submit = (u: User) => u.click(screen.getByRole("button", { name: "Создать СТО" }));
 
   it("slug подставляется из названия, пока его не правили руками", async () => {
-    withKey();
     mockApi(listRoute([]));
     const u = setup();
     await u.click(await screen.findByRole("button", { name: "Новое СТО" }));
@@ -472,7 +544,6 @@ describe("«Новое СТО»", () => {
   });
 
   it("валюта и пояс подставляются по стране телефона, пока их не выбрали руками", async () => {
-    withKey();
     const calls = mockApi(listRoute([]), (c) => (c.method === "POST" ? json(201, CREATED) : undefined));
     const u = setup();
     await u.click(await screen.findByRole("button", { name: "Новое СТО" }));
@@ -507,7 +578,6 @@ describe("«Новое СТО»", () => {
   });
 
   it("пустая форма не уходит на сервер и подсвечивает поля", async () => {
-    withKey();
     const calls = mockApi(listRoute([]));
     const u = setup();
     await u.click(await screen.findByRole("button", { name: "Новое СТО" }));
@@ -519,8 +589,7 @@ describe("«Новое СТО»", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("создание: Bearer и E.164 уходят на сервер, открывается окно со ссылками без лишнего запроса, список обновляется", async () => {
-    withKey();
+  it("создание: E.164 уходит на сервер, открывается окно со ссылками без лишнего запроса, список обновляется", async () => {
     let created = false;
     const calls = mockApi(
       (c) => (c.method === "GET" && c.path === "/organizations" ? json(200, created ? [ORG_WAITING] : []) : undefined),
@@ -541,7 +610,7 @@ describe("«Новое СТО»", () => {
     const post = calls.find((c) => c.method === "POST")!;
     expect(post).toMatchObject({
       path: "/organizations",
-      auth: `Bearer ${KEY}`,
+      auth: null,
       body: { name: "Нур Авто", slug: "nur-avto", phone: "+77011234567", address: "Алматы, ул. Абая, 1", city: "Алматы" },
     });
     expect(calls.some((c) => c.path.endsWith("/links"))).toBe(false);
@@ -550,7 +619,6 @@ describe("«Новое СТО»", () => {
   });
 
   it("409 — подсказка у поля slug, форма остаётся заполненной", async () => {
-    withKey();
     mockApi(listRoute([]), (c) =>
       c.method === "POST" ? json(409, { detail: "СТО с таким slug уже существует", code: "conflict" }) : undefined,
     );
@@ -564,7 +632,6 @@ describe("«Новое СТО»", () => {
   });
 
   it("422 с сервера раскладывается по полям", async () => {
-    withKey();
     mockApi(listRoute([]), (c) =>
       c.method === "POST"
         ? json(422, { detail: [{ loc: ["body", "address"], msg: "String should have at least 3 characters" }] })
@@ -578,9 +645,16 @@ describe("«Новое СТО»", () => {
 });
 
 describe("служебное", () => {
-  it("страница закрыта от индексации", () => {
+  it("панель и страница входа закрыты от индексации", async () => {
     mockApi(listRoute());
     setup();
     expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+    await screen.findByRole("table");
+    cleanup();
+
+    mockApi(sessionApi());
+    setup("/superadmin/login");
+    expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+    await screen.findByLabelText("Ключ суперадмина");
   });
 });

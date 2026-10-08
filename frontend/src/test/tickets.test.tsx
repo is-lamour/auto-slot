@@ -8,6 +8,7 @@ import { removeTicket, saveTicket, upcomingTickets } from "@/lib/tickets";
 import BookingPage from "@/pages/client/BookingPage";
 import TicketPage from "@/pages/client/TicketPage";
 import type { BookingCreated, BookingPublic, OrganizationPublic } from "@/types";
+import { rangeBody } from "./slotsRange";
 
 const TZ = "Asia/Almaty";
 const TOMORROW = addDays(todayInTz(TZ), 1);
@@ -50,8 +51,7 @@ function mockApi(opts: { ticket?: () => Response; cancel?: () => Response } = {}
       calls.push({ method: init?.method ?? "GET", path: url.pathname });
       if (url.pathname.endsWith("/cancel")) return (opts.cancel ?? (() => json(200, { ...BOOKING, status: "cancelled" })))();
       if (url.pathname.includes("/bookings/")) return (opts.ticket ?? (() => json(200, BOOKING)))();
-      if (url.pathname.endsWith("/slots"))
-        return json(200, { date: url.searchParams.get("date"), service_id: "s1", timezone: TZ, slots: ["09:30"] });
+      if (url.pathname.endsWith("/slots/range")) return json(200, rangeBody(url, () => ["09:30"]));
       if (url.pathname.endsWith("/book")) return json(201, { ...BOOKING, manage_token: TOKEN } satisfies BookingCreated);
       return json(200, ORG);
     }),
@@ -205,5 +205,128 @@ describe("главная: плашка с записью", () => {
 
     expect(await screen.findByRole("button", { name: /Скопировать ссылку/ })).toBeInTheDocument();
     await waitFor(() => expect(upcomingTickets("test-sto")[0]?.token).toBe(TOKEN));
+  });
+});
+
+describe("талон: автообновление статуса, маршрут, поделиться", () => {
+  const ticketCalls = (calls: { method: string; path: string }[]) =>
+    calls.filter((c) => c.method === "GET" && c.path.includes("/bookings/")).length;
+
+  it("пока заявка ждёт мастера, статус перечитывается раз в 30 секунд и сам меняется на «Вы записаны»", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let status: BookingPublic["status"] = "pending";
+      const calls = mockApi({ ticket: () => json(200, { ...BOOKING, status }) });
+      renderTicket();
+      expect(await screen.findByRole("heading", { name: "Заявка отправлена" })).toBeInTheDocument();
+      expect(screen.getByText(/Мастер подтвердит в рабочее время и напишет вам в WhatsApp/)).toBeInTheDocument();
+      expect(ticketCalls(calls)).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(ticketCalls(calls)).toBe(2);
+      expect(screen.getByRole("heading", { name: "Заявка отправлена" })).toBeInTheDocument(); // без мигания скелетоном
+
+      status = "confirmed";
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await screen.findByRole("heading", { name: "Вы записаны" })).toBeInTheDocument();
+
+      // подтверждённую запись больше не опрашиваем
+      const after = ticketCalls(calls);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(ticketCalls(calls)).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("скрытая вкладка не опрашивается; сбой опроса не ломает талон", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const hidden = vi.spyOn(document, "hidden", "get");
+    try {
+      let fail = false;
+      const calls = mockApi({ ticket: () => (fail ? json(500, { detail: "boom" }) : json(200, BOOKING)) });
+      renderTicket();
+      await screen.findByRole("heading", { name: "Заявка отправлена" });
+
+      hidden.mockReturnValue(true);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(ticketCalls(calls)).toBe(1);
+
+      hidden.mockReturnValue(false);
+      fail = true;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(ticketCalls(calls)).toBe(2);
+      expect(screen.getByRole("heading", { name: "Заявка отправлена" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("экран «Заявка отправлена» сразу после записи тоже сам становится «Вы записаны»", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const calls = mockApi({ ticket: () => json(200, { ...BOOKING, status: "confirmed" }) });
+      renderHome();
+      await user.click(await screen.findByRole("button", { name: /Замена масла/ }));
+      await user.click(await screen.findByRole("button", { name: "09:30" }));
+      await user.click(screen.getByRole("button", { name: "Далее" }));
+      await user.type(await screen.findByLabelText("Как к вам обращаться"), "Болат");
+      await user.type(screen.getByLabelText("Телефон"), "8 701 123 45 67");
+      await user.type(screen.getByLabelText("Автомобиль"), "Toyota Camry 70, 2021");
+      await user.click(screen.getByRole("button", { name: "Записаться" }));
+      await screen.findByRole("heading", { name: "Заявка отправлена" });
+      expect(ticketCalls(calls)).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await screen.findByRole("heading", { name: "Вы записаны" })).toBeInTheDocument();
+      expect(ticketCalls(calls)).toBe(1);
+      expect(upcomingTickets("test-sto")[0]?.token).toBe(TOKEN); // подтверждённая запись остаётся в «Ваших записях»
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("у активной записи есть заметная кнопка «Маршрут» с выбором карт, у отменённой её нет", async () => {
+    const user = userEvent.setup();
+    mockApi();
+    const view = renderTicket();
+    await user.click(await screen.findByRole("button", { name: "Маршрут" }));
+    const menu = screen.getByRole("menu", { name: "Открыть адрес в картах" });
+    expect(menu).toHaveTextContent("2ГИС");
+    expect(menu).toHaveTextContent("Яндекс Карты");
+    view.unmount();
+
+    mockApi({ ticket: () => json(200, { ...BOOKING, status: "cancelled" }) });
+    renderTicket();
+    await screen.findByRole("heading", { name: "Запись отменена" });
+    expect(screen.queryByRole("button", { name: "Маршрут" })).not.toBeInTheDocument();
+  });
+
+  it("без системного «Поделиться» ссылку на талон предлагает отправить себе в WhatsApp", async () => {
+    mockApi();
+    renderTicket();
+    const link = await screen.findByRole("link", { name: "Отправить себе в WhatsApp" });
+    const text = decodeURIComponent(link.getAttribute("href")!.replace("https://wa.me/?text=", ""));
+    expect(text).toContain("Моя запись в Nomad Auto: Замена масла и фильтров");
+    expect(text).toContain(`/b/test-sto/t/${TOKEN}`);
+    expect(screen.getByRole("button", { name: /Скопировать ссылку/ })).toBeInTheDocument();
+  });
+
+  it("где есть системное «Поделиться», кнопка открывает его со ссылкой на талон", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    try {
+      const user = userEvent.setup();
+      mockApi();
+      renderTicket();
+      await user.click(await screen.findByRole("button", { name: "Поделиться ссылкой" }));
+      expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining(`/b/test-sto/t/${TOKEN}`) }));
+      expect(screen.queryByRole("link", { name: "Отправить себе в WhatsApp" })).not.toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(navigator, "share");
+    }
   });
 });
