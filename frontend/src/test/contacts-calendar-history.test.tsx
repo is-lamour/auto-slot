@@ -14,8 +14,8 @@ import BookingsPage from "@/pages/admin/BookingsPage";
 import HistoryPage from "@/pages/admin/HistoryPage";
 import type { AdminBooking, OrganizationPublic } from "@/types";
 
-vi.mock("@/lib/ics", async (orig) => ({ ...(await orig<typeof import("@/lib/ics")>()), downloadIcs: vi.fn() }));
-import { downloadIcs } from "@/lib/ics";
+vi.mock("@/lib/ics", async (orig) => ({ ...(await orig<typeof import("@/lib/ics")>()), addToCalendar: vi.fn() }));
+import { addToCalendar } from "@/lib/ics";
 
 const TZ = "Asia/Almaty";
 const TODAY = todayInTz(TZ);
@@ -70,7 +70,7 @@ describe("ссылка Google Календаря", () => {
 });
 
 describe("меню «В календарь»", () => {
-  beforeEach(() => vi.mocked(downloadIcs).mockClear());
+  beforeEach(() => vi.mocked(addToCalendar).mockClear());
 
   it("по клику открывает два пункта; Google — прямая ссылка без скачивания", async () => {
     const user = userEvent.setup();
@@ -85,7 +85,7 @@ describe("меню «В календарь»", () => {
     expect(google).toHaveAttribute("href", googleCalendarUrl(EVENT));
     expect(google).toHaveAttribute("target", "_blank");
     expect(google).toHaveAttribute("rel", expect.stringContaining("noopener"));
-    expect(downloadIcs).not.toHaveBeenCalled();
+    expect(addToCalendar).not.toHaveBeenCalled();
   });
 
   it(".ics скачивается как раньше и закрывает меню", async () => {
@@ -93,7 +93,7 @@ describe("меню «В календарь»", () => {
     render(<CalendarMenu event={EVENT} />);
     await user.click(screen.getByRole("button", { name: "В календарь" }));
     await user.click(screen.getByRole("menuitem", { name: "Apple / Outlook (.ics)" }));
-    expect(downloadIcs).toHaveBeenCalledWith(EVENT);
+    expect(addToCalendar).toHaveBeenCalledWith(EVENT);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 

@@ -168,4 +168,17 @@ describe("ics", () => {
     expect(ics).toContain("LOCATION:Алматы\\; ул. Тестовая");
     expect(ics.split("\r\n")[0]).toBe("BEGIN:VCALENDAR");
   });
+
+  it("напоминание за 2 часа до записи (VALARM внутри VEVENT)", () => {
+    const lines = buildIcs({
+      id: "abc",
+      title: "Замена масла",
+      startIso: "2030-01-15T10:00:00+05:00",
+      endIso: "2030-01-15T10:30:00+05:00",
+      location: "Алматы",
+    }).split("\r\n");
+    const alarm = lines.slice(lines.indexOf("BEGIN:VALARM"), lines.indexOf("END:VALARM") + 1);
+    expect(alarm).toEqual(["BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", "DESCRIPTION:Замена масла", "END:VALARM"]);
+    expect(lines.indexOf("BEGIN:VALARM")).toBeLessThan(lines.indexOf("END:VEVENT"));
+  });
 });

@@ -59,10 +59,10 @@ test("мастер загружает логотип и баннер файла�
   await expect(page.getByTestId("default-banner")).toHaveCount(0);
   await expect(page.getByTestId("default-logo")).toHaveCount(0);
 
-  // 4. Адрес — кнопка с выбором карт
+  // 4. Адрес — кнопка, на телефоне (Android) открывает шторку выбора карт с «Запомнить мой выбор»
   await page.getByRole("button", { name: /Розыбакиева/ }).click();
-  const menu = page.getByRole("menu", { name: "Открыть адрес в картах" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["2ГИС", "Яндекс Карты", "Google Maps"]);
-  await expect(menu.getByRole("menuitem", { name: "2ГИС" })).toHaveAttribute("href", /^https:\/\/2gis\.kz\/search\//);
+  const sheet = page.getByRole("dialog", { name: "Открыть адрес в картах" });
+  await expect(sheet.getByRole("button", { name: /^(2ГИС|Яндекс Карты|Google Maps)$/ })).toHaveText(["2ГИС", "Яндекс Карты", "Google Maps"]);
+  await expect(sheet.getByRole("checkbox", { name: /Запомнить мой выбор/ })).not.toBeChecked();
   await page.screenshot({ path: SCREENSHOT });
 });

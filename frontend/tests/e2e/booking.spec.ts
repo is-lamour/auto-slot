@@ -44,14 +44,19 @@ test("водитель записывается на замену масла и 
   await expect(ticket).toContainText("123 ABC 02");
   await expect(ticket).toContainText("12 000");
 
-  // 6. «В календарь» открывает меню: Google (прямая ссылка) и .ics (скачивание)
+  // 6. «В календарь» открывает меню: Google (прямая ссылка) и .ics. Эмулируется телефон (Android): без Web Share API
+  //    с файлами .ics скачивается (с ним открылся бы системный лист, который Playwright не видит)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "canShare", { value: undefined, configurable: true });
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+  });
   await page.getByRole("button", { name: "В календарь" }).click();
   const google = page.getByRole("menuitem", { name: "Google Календарь" });
   await expect(google).toHaveAttribute("href", /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&text=/);
-  await expect(page.getByRole("menuitem", { name: "Apple / Outlook (.ics)" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Календарь телефона" })).toBeVisible();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("menuitem", { name: "Apple / Outlook (.ics)" }).click(),
+    page.getByRole("menuitem", { name: "Календарь телефона" }).click(),
   ]);
   expect(download.suggestedFilename()).toBe("zapis-na-sto.ics");
   await expect(page.getByRole("menu")).toHaveCount(0);

@@ -44,8 +44,18 @@ export const t = {
     listTitle: "Ваши записи",
     listHint: "Нажмите на запись, чтобы открыть талон: там можно отменить визит.",
   },
-  maps: { open: "Открыть адрес в картах" },
-  calendar: { button: "В календарь", google: "Google Календарь", ics: "Apple / Outlook (.ics)" },
+  maps: {
+    open: "Открыть адрес в картах",
+    remember: "Запомнить мой выбор",
+    rememberHint: "В следующий раз карты откроются сразу, без вопроса.",
+    changeApp: (label: string) => `Откроется в ${label} · сменить`,
+  },
+  calendar: {
+    button: "В календарь",
+    google: "Google Календарь",
+    ics: "Apple / Outlook (.ics)",
+    phone: "Календарь телефона",
+  },
   consent: "Нажимая «Записаться», вы разрешаете СТО связаться с вами по этому номеру.",
   fields: {
     name: { label: "Как к вам обращаться", placeholder: "Болат" },

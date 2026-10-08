@@ -2,10 +2,11 @@ import { CalendarPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { googleCalendarUrl } from "@/lib/calendar";
-import { type IcsEvent, downloadIcs } from "@/lib/ics";
+import { type IcsEvent, addToCalendar } from "@/lib/ics";
+import { isMobile } from "@/lib/platform";
 import { t } from "@/lib/strings";
 
-/** «В календарь»: меню из двух пунктов — Google Календарь (ссылка, без файла) и .ics для Apple / Outlook. */
+/** «В календарь»: меню из двух пунктов — Google Календарь (ссылка, без файла) и .ics (на телефоне — через системный лист). */
 export function CalendarMenu({ event }: { event: IcsEvent }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -51,11 +52,11 @@ export function CalendarMenu({ event }: { event: IcsEvent }) {
             role="menuitem"
             onClick={() => {
               setOpen(false);
-              downloadIcs(event);
+              void addToCalendar(event);
             }}
             className={item}
           >
-            {t.calendar.ics}
+            {isMobile() ? t.calendar.phone : t.calendar.ics}
           </button>
         </div>
       )}
