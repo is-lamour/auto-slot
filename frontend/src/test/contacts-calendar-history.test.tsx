@@ -8,7 +8,7 @@ import { setToken } from "@/lib/adminSession";
 import { googleCalendarUrl } from "@/lib/calendar";
 import { contactLinks } from "@/lib/contacts";
 import { addDays, todayInTz } from "@/lib/dates";
-import { TIMEZONES } from "@/lib/timezones";
+import { DEFAULT_TIMEZONE, TIMEZONES } from "@/lib/timezones";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import BookingsPage from "@/pages/admin/BookingsPage";
 import HistoryPage from "@/pages/admin/HistoryPage";
@@ -23,15 +23,22 @@ const TODAY = todayInTz(TZ);
 // ───────────────────────────── таймзоны ─────────────────────────────
 
 describe("часовые пояса", () => {
-  it("единый список: Казахстан по умолчанию первым, без городов РК", () => {
+  it("единый список СНГ по возрастанию UTC (зеркало ALLOWED_TIMEZONES на backend), без городов РК", () => {
     expect(TIMEZONES.map((z) => z.value)).toEqual([
+      "Europe/Moscow",
+      "Europe/Minsk",
+      "Asia/Baku",
+      "Asia/Tbilisi",
+      "Asia/Yerevan",
       "Asia/Almaty",
       "Asia/Tashkent",
+      "Asia/Dushanbe",
+      "Asia/Ashgabat",
       "Asia/Bishkek",
-      "Europe/Moscow",
-      "Asia/Baku",
     ]);
-    expect(TIMEZONES[0].label).toBe("Казахстан — UTC+5");
+    expect(TIMEZONES.find((z) => z.value === DEFAULT_TIMEZONE)?.label).toBe("Казахстан — UTC+5");
+    // подпись «UTC+N» совпадает с группой, в которой пояс показан
+    for (const z of TIMEZONES) expect(z.label.endsWith(`UTC+${z.offset}`)).toBe(true);
   });
 });
 

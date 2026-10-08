@@ -26,6 +26,7 @@ interface Props {
   values: FormValues;
   errors: FormErrors;
   service: ServicePublic;
+  currency?: string;
   date: ISODate;
   time: string;
   autoConfirm: boolean;
@@ -34,7 +35,7 @@ interface Props {
   onSubmit: () => void;
 }
 
-export function StepDetails({ id, values, errors, service, date, time, autoConfirm, onChange, onEditTime, onSubmit }: Props) {
+export function StepDetails({ id, values, errors, service, currency, date, time, autoConfirm, onChange, onEditTime, onSubmit }: Props) {
   const [commentOpen, setCommentOpen] = useState(values.comment.length > 0);
 
   return (
@@ -55,7 +56,7 @@ export function StepDetails({ id, values, errors, service, date, time, autoConfi
             {formatDateShort(date)}, {time}
           </p>
           <p className="text-sm text-muted-foreground">
-            {formatDuration(service.duration_minutes)}, {formatPrice(service.price)}
+            {formatDuration(service.duration_minutes)}, {formatPrice(service.price, currency)}
           </p>
         </div>
         <button

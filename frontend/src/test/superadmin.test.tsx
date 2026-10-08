@@ -471,6 +471,41 @@ describe("«Новое СТО»", () => {
     expect(screen.getByLabelText("Slug (url-имя)")).toHaveValue("my-sto");
   });
 
+  it("валюта и пояс подставляются по стране телефона, пока их не выбрали руками", async () => {
+    withKey();
+    const calls = mockApi(listRoute([]), (c) => (c.method === "POST" ? json(201, CREATED) : undefined));
+    const u = setup();
+    await u.click(await screen.findByRole("button", { name: "Новое СТО" }));
+    expect(screen.getByLabelText("Валюта цен")).toHaveValue("KZT");
+    expect(screen.getByLabelText("Часовой пояс")).toHaveValue("Asia/Almaty");
+
+    const country = screen.getByLabelText("Код страны");
+    await u.selectOptions(country, "by");
+    expect(screen.getByLabelText("Валюта цен")).toHaveValue("BYN");
+    expect(screen.getByLabelText("Часовой пояс")).toHaveValue("Europe/Minsk");
+    await u.selectOptions(country, "ge");
+    expect(screen.getByLabelText("Валюта цен")).toHaveValue("GEL");
+    expect(screen.getByLabelText("Часовой пояс")).toHaveValue("Asia/Tbilisi");
+
+    // ручной выбор валюты больше не перезаписывается, пояс продолжает следовать за страной
+    await u.selectOptions(screen.getByLabelText("Валюта цен"), "USD");
+    await u.selectOptions(country, "am");
+    expect(screen.getByLabelText("Валюта цен")).toHaveValue("USD");
+    expect(screen.getByLabelText("Часовой пояс")).toHaveValue("Asia/Yerevan");
+
+    await u.type(screen.getByLabelText("Название СТО"), "Ереван Авто");
+    await u.type(screen.getByLabelText("Телефон"), "77123456");
+    await u.type(screen.getByLabelText("Адрес"), "Ереван, ул. Абовяна, 1");
+    await u.type(screen.getByLabelText("Город"), "Ереван");
+    await submit(u);
+    await screen.findByRole("dialog", { name: /создано/ });
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
+      phone: "+37477123456",
+      currency: "USD",
+      timezone: "Asia/Yerevan",
+    });
+  });
+
   it("пустая форма не уходит на сервер и подсвечивает поля", async () => {
     withKey();
     const calls = mockApi(listRoute([]));

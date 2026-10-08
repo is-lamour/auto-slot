@@ -1,3 +1,5 @@
+import type { CurrencyCode } from "@/lib/currency";
+
 /** Контракты публичного API (см. backend/app/schemas/public.py). */
 
 export type ISODate = string; // YYYY-MM-DD
@@ -29,6 +31,8 @@ export interface OrganizationPublic {
   address: string;
   city: string;
   timezone: string;
+  /** Код валюты цен (ISO 4217); старый ответ без поля — тенге */
+  currency?: CurrencyCode;
   extra_phone?: string | null;
   whatsapp?: string | null;
   instagram?: string | null;
@@ -88,6 +92,7 @@ export interface AdminOrganization {
   name: string;
   slug: string;
   timezone: string;
+  currency: CurrencyCode;
 }
 
 export interface AdminServiceRef {
@@ -223,6 +228,7 @@ export interface OrganizationPatch {
   address?: string;
   city?: string;
   timezone?: string;
+  currency?: CurrencyCode;
   /** null или пустая строка очищает контакт */
   extra_phone?: string | null;
   whatsapp?: string | null;
@@ -243,6 +249,9 @@ export interface SuperadminOrgInput {
   phone: string;
   address: string;
   city: string;
+  /** Не указаны — сервер подставит по коду страны телефона */
+  currency?: CurrencyCode;
+  timezone?: string;
 }
 
 export interface SuperadminOrgCreated {

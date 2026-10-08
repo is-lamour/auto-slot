@@ -2,7 +2,7 @@
    Для казахстанского/российского +7 — 10 цифр (маска «701 123 45 67»), для +996 и +998 — 9 цифр,
    для «Другой страны» вводится полный номер с кодом (8–15 цифр, E.164). */
 
-export type CountryId = "kz" | "kg" | "uz" | "other";
+export type CountryId = "kz" | "kg" | "uz" | "by" | "tj" | "az" | "ge" | "am" | "md" | "tm" | "other";
 
 export interface Country {
   id: CountryId;
@@ -21,6 +21,13 @@ export const COUNTRIES: readonly Country[] = [
   { id: "kz", code: "7", name: "Казахстан / Россия", flag: "🇰🇿", national: 10, groups: [3, 3, 2, 2], placeholder: "701 123 45 67" },
   { id: "kg", code: "996", name: "Кыргызстан", flag: "🇰🇬", national: 9, groups: [3, 3, 3], placeholder: "555 123 456" },
   { id: "uz", code: "998", name: "Узбекистан", flag: "🇺🇿", national: 9, groups: [2, 3, 2, 2], placeholder: "90 123 45 67" },
+  { id: "by", code: "375", name: "Беларусь", flag: "🇧🇾", national: 9, groups: [2, 3, 2, 2], placeholder: "29 123 45 67" },
+  { id: "tj", code: "992", name: "Таджикистан", flag: "🇹🇯", national: 9, groups: [2, 3, 2, 2], placeholder: "93 123 45 67" },
+  { id: "az", code: "994", name: "Азербайджан", flag: "🇦🇿", national: 9, groups: [2, 3, 2, 2], placeholder: "50 123 45 67" },
+  { id: "ge", code: "995", name: "Грузия", flag: "🇬🇪", national: 9, groups: [3, 2, 2, 2], placeholder: "555 12 34 56" },
+  { id: "am", code: "374", name: "Армения", flag: "🇦🇲", national: 8, groups: [2, 3, 3], placeholder: "77 123 456" },
+  { id: "md", code: "373", name: "Молдова", flag: "🇲🇩", national: 8, groups: [2, 3, 3], placeholder: "69 123 456" },
+  { id: "tm", code: "993", name: "Туркменистан", flag: "🇹🇲", national: 8, groups: [2, 6], placeholder: "65 123456" },
   { id: "other", code: "", name: "Другая страна", flag: "🌐", national: null, groups: [], placeholder: "Номер с кодом страны" },
 ];
 
@@ -105,7 +112,9 @@ export function detectInternational(raw: string): { country: CountryId; digits: 
   const all = raw.replace(/\D/g, "");
   if (all.length < 2) return null;
   const known = COUNTRIES.find((c) => c.code && all.startsWith(c.code));
-  if (known) return { country: known.id, digits: sanitizePhone(known.id, raw) };
+  // «+7…»: код всегда срезаем (sanitizeLocalPhone срезает его только у полного номера из 11 цифр,
+  // а неполное «+7701» превратилось бы в «7701»)
+  if (known) return { country: known.id, digits: known.id === "kz" ? all.slice(known.code.length, known.code.length + 10) : sanitizePhone(known.id, raw) };
   return { country: "other", digits: all.slice(0, OTHER_MAX) };
 }
 

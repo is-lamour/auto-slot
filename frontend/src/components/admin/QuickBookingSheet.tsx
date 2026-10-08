@@ -17,6 +17,7 @@ const q = ta.quick;
 
 interface Props {
   timezone: string;
+  currency?: string;
   today: ISODate;
   /** День, открытый на экране, — по умолчанию запись создаётся на него */
   defaultDate: ISODate;
@@ -46,7 +47,7 @@ const SERVER_FIELD: Record<string, keyof Errors> = {
   car_brand_model: "car",
 };
 
-export function QuickBookingSheet({ timezone, today, defaultDate, bays, services, onClose, onCreated }: Props) {
+export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays, services, onClose, onCreated }: Props) {
   const [bayId, setBayId] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [date, setDate] = useState<ISODate>(defaultDate < today ? today : defaultDate);
@@ -180,7 +181,7 @@ export function QuickBookingSheet({ timezone, today, defaultDate, bays, services
                 <option value="">{q.servicePlaceholder}</option>
                 {services.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} · {formatDuration(s.duration_minutes)} · {formatPrice(s.price)}
+                    {s.name} · {formatDuration(s.duration_minutes)} · {formatPrice(s.price, currency)}
                   </option>
                 ))}
               </select>

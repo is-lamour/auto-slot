@@ -14,7 +14,7 @@ import type { AdminBay, AdminBooking, AdminOrganization, AdminService } from "@/
 const TZ = "Asia/Almaty";
 const TODAY = todayInTz(TZ);
 
-const ORG: AdminOrganization = { id: "o1", name: "Nomad Auto", slug: "nomad-auto", timezone: TZ };
+const ORG: AdminOrganization = { id: "o1", name: "Nomad Auto", slug: "nomad-auto", timezone: TZ, currency: "KZT" };
 const BAYS: AdminBay[] = [
   { id: "bay1", name: "Пост 1", is_active: true, sort_order: 1 },
   { id: "bay2", name: "Пост 2", is_active: true, sort_order: 2 },

@@ -18,7 +18,7 @@ const FILTERS: Filter[] = ["all", "completed", "cancelled", "rejected"];
 
 const noop = () => {};
 
-function HistoryList({ bookings, timezone }: { bookings: AdminBooking[]; timezone: string }) {
+function HistoryList({ bookings, timezone, currency }: { bookings: AdminBooking[]; timezone: string; currency?: string }) {
   const [filter, setFilter] = useState<Filter>("all");
 
   const count = (s: BookingStatus) => bookings.filter((b) => b.status === s).length;
@@ -73,7 +73,7 @@ function HistoryList({ bookings, timezone }: { bookings: AdminBooking[]; timezon
               {formatDateLong(day)}
             </h2>
             {items.map((b) => (
-              <BookingCard key={b.id} booking={b} timezone={timezone} busy={false} onStatus={noop} />
+              <BookingCard key={b.id} booking={b} timezone={timezone} currency={currency} busy={false} onStatus={noop} />
             ))}
           </section>
         ))
@@ -96,7 +96,7 @@ export default function HistoryPage() {
       <BookingsTabs />
       <h1 className="text-xl font-semibold">{t.title}</h1>
       <ResourceGate state={state} onRetry={reload}>
-        {(bookings) => <HistoryList bookings={bookings} timezone={org.timezone} />}
+        {(bookings) => <HistoryList bookings={bookings} timezone={org.timezone} currency={org.currency} />}
       </ResourceGate>
     </div>
   );

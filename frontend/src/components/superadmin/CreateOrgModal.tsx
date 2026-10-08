@@ -4,10 +4,13 @@ import { createOrganization } from "@/api/superadmin";
 import { Modal } from "@/components/admin/Modal";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
+import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { CURRENCIES, type CurrencyCode } from "@/lib/currency";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For, type CountryId } from "@/lib/phone";
+import { regionForCountry } from "@/lib/regions";
 import { isValidSlug, slugify, SLUG_MAX, SLUG_MIN } from "@/lib/slugify";
+import { TIMEZONE_GROUPS } from "@/lib/timezones";
 import type { SuperadminOrgCreated } from "@/types";
 import { describeError } from "./shared";
 
@@ -25,6 +28,11 @@ export function CreateOrgModal({ apiKey, onClose, onCreated }: Props) {
   const [slugEdited, setSlugEdited] = useState(false);
   const [country, setCountry] = useState<CountryId>(DEFAULT_COUNTRY);
   const [digits, setDigits] = useState("");
+  // Валюта и пояс следуют за страной телефона, пока их не выбрали вручную (как slug за названием)
+  const [currency, setCurrency] = useState<CurrencyCode>(() => regionForCountry(DEFAULT_COUNTRY).currency);
+  const [timezone, setTimezone] = useState(() => regionForCountry(DEFAULT_COUNTRY).timezone);
+  const [currencyEdited, setCurrencyEdited] = useState(false);
+  const [timezoneEdited, setTimezoneEdited] = useState(false);
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
@@ -62,6 +70,8 @@ export function CreateOrgModal({ apiKey, onClose, onCreated }: Props) {
         phone,
         address: address.trim(),
         city: city.trim(),
+        currency,
+        timezone,
       });
       onCreated(org, phone);
     } catch (err) {
@@ -131,6 +141,11 @@ export function CreateOrgModal({ apiKey, onClose, onCreated }: Props) {
               country={country}
               digits={digits}
               onChange={(v) => {
+                if (v.country !== country && v.country !== "other") {
+                  const region = regionForCountry(v.country);
+                  if (!currencyEdited) setCurrency(region.currency);
+                  if (!timezoneEdited) setTimezone(region.timezone);
+                }
                 setCountry(v.country);
                 setDigits(v.digits);
               }}
@@ -165,6 +180,50 @@ export function CreateOrgModal({ apiKey, onClose, onCreated }: Props) {
             />
           )}
         </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Валюта цен" hint="По стране телефона">
+            {({ id }) => (
+              <select
+                id={id}
+                className={inputClass()}
+                value={currency}
+                onChange={(e) => {
+                  setCurrencyEdited(true);
+                  setCurrency(e.target.value as CurrencyCode);
+                }}
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.symbol} {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Часовой пояс" hint="По стране телефона">
+            {({ id }) => (
+              <select
+                id={id}
+                className={inputClass()}
+                value={timezone}
+                onChange={(e) => {
+                  setTimezoneEdited(true);
+                  setTimezone(e.target.value);
+                }}
+              >
+                {TIMEZONE_GROUPS.map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.zones.map((z) => (
+                      <option key={z.value} value={z.value}>
+                        {z.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            )}
+          </Field>
+        </div>
         {formError && <Alert>{formError}</Alert>}
       </form>
     </Modal>

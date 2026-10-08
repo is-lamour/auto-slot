@@ -5,22 +5,27 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { ta } from "@/lib/adminStrings";
+import { currencySymbol } from "@/lib/currency";
 import type { AdminService } from "@/types";
 import { Modal } from "./Modal";
 
 const t = ta.services;
+const MAX_PRICE = 100_000_000; // как MAX_PRICE на backend
 type Errors = Partial<Record<"name" | "duration" | "price", string>>;
 const SERVER_FIELD: Record<string, keyof Errors> = { name: "name", duration_minutes: "duration", price: "price" };
 
 export function ServiceForm({
   service,
+  currency,
   onClose,
   onSaved,
 }: {
   service: AdminService | null;
+  currency?: string;
   onClose: () => void;
   onSaved: (s: AdminService) => void;
 }) {
+  const symbol = currencySymbol(currency);
   const [name, setName] = useState(service?.name ?? "");
   const [duration, setDuration] = useState(service ? String(service.duration_minutes) : "30");
   const [price, setPrice] = useState(service ? String(service.price) : "");
@@ -35,7 +40,7 @@ export function ServiceForm({
     const p = Number(price);
     if (name.trim().length < 2) e.name = t.errors.name;
     if (!Number.isInteger(d) || d < 5 || d > 720) e.duration = t.errors.duration;
-    if (price.trim() === "" || !Number.isInteger(p) || p < 0 || p > 10_000_000) e.price = t.errors.price;
+    if (price.trim() === "" || !Number.isInteger(p) || p < 0 || p > MAX_PRICE) e.price = t.errors.price(symbol);
     setErrors(e);
     setFormError(null);
     if (Object.keys(e).length) return;
@@ -101,7 +106,7 @@ export function ServiceForm({
               />
             )}
           </Field>
-          <Field label={t.price} error={errors.price}>
+          <Field label={t.price(symbol)} error={errors.price}>
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
@@ -109,7 +114,7 @@ export function ServiceForm({
                 aria-describedby={describedBy}
                 invalid={invalid}
                 value={price}
-                onChange={(e) => setPrice(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                onChange={(e) => setPrice(e.target.value.replace(/\D/g, "").slice(0, 9))}
               />
             )}
           </Field>

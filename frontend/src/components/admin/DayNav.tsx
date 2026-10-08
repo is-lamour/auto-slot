@@ -1,4 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { useRef } from "react";
 import { cn } from "@/lib/cn";
 import { ta } from "@/lib/adminStrings";
 import { addDays, formatDateRelative } from "@/lib/dates";
@@ -18,6 +19,20 @@ const chip = (active: boolean) =>
 
 export function DayNav({ date, today, onChange }: Props) {
   const tomorrow = addDays(today, 1);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const openPicker = () => {
+    const input = inputRef.current;
+    if (!input) return;
+    try {
+      input.showPicker();
+    } catch {
+      // Нет showPicker (старый WebView, Safari < 16) или браузер отказал: открываем штатным способом
+      input.focus();
+      input.click();
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -49,17 +64,27 @@ export function DayNav({ date, today, onChange }: Props) {
         <button type="button" aria-pressed={date === tomorrow} className={chip(date === tomorrow)} onClick={() => onChange(tomorrow)}>
           {ta.bookings.tomorrow}
         </button>
-        <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-sm font-medium focus-within:ring-2 focus-within:ring-foreground/30 hover:bg-muted">
-          <CalendarDays className="size-4" aria-hidden />
-          {ta.bookings.pickDate}
+        {/* Chrome/Edge на десктопе открывают календарь, только если попасть по иконке внутри невидимого input:
+            клик по остальной его площади ничего не делает. Поэтому кнопка сама зовёт showPicker() */}
+        <span className="relative inline-flex">
+          <button
+            type="button"
+            className={chip(false) + " inline-flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-foreground/30"}
+            onClick={openPicker}
+          >
+            <CalendarDays className="size-4" aria-hidden />
+            {ta.bookings.pickDate}
+          </button>
           <input
+            ref={inputRef}
             type="date"
+            tabIndex={-1}
             aria-label={ta.bookings.pickDate}
             value={date}
             onChange={(e) => e.target.value && onChange(e.target.value)}
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
+            className="pointer-events-none absolute inset-0 size-full opacity-0"
           />
-        </label>
+        </span>
       </div>
     </div>
   );

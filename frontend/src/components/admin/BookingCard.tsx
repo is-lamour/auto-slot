@@ -11,6 +11,7 @@ import { StatusBadge } from "./StatusBadge";
 interface Props {
   booking: AdminBooking;
   timezone: string;
+  currency?: string;
   busy: boolean;
   error?: string;
   onStatus: (status: BookingStatus) => void;
@@ -18,7 +19,7 @@ interface Props {
 
 type Destructive = "cancelled" | "rejected";
 
-export function BookingCard({ booking: b, timezone, busy, error, onStatus }: Props) {
+export function BookingCard({ booking: b, timezone, currency, busy, error, onStatus }: Props) {
   // Необратимые действия — с подтверждением в карточке (случайный тап по телефону не должен отменять запись)
   const [asking, setAsking] = useState<Destructive | null>(null);
 
@@ -47,7 +48,7 @@ export function BookingCard({ booking: b, timezone, busy, error, onStatus }: Pro
             {formatClock(b.start_time, timezone)}–{formatClock(b.end_time, timezone)}
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {b.service.name}, {formatPrice(b.service.price)}
+            {b.service.name}, {formatPrice(b.service.price, currency)}
           </p>
         </div>
         <StatusBadge status={b.status} />

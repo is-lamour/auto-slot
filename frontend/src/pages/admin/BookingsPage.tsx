@@ -181,6 +181,7 @@ export default function BookingsPage() {
                       key={b.id}
                       booking={b}
                       timezone={org.timezone}
+                      currency={org.currency}
                       busy={busyId === b.id}
                       error={cardErrors[b.id] || undefined}
                       onStatus={(s) => void onStatus(b, s)}
@@ -217,6 +218,7 @@ export default function BookingsPage() {
       {sheetOpen && (
         <QuickBookingSheet
           timezone={org.timezone}
+          currency={org.currency}
           today={today}
           defaultDate={date}
           bays={bays}

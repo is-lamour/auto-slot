@@ -48,7 +48,7 @@ function mockApi(routes: Record<string, Handler>) {
   return calls;
 }
 
-const ORG = { id: "o1", name: "Nomad Auto", slug: "nomad-auto", timezone: "Asia/Almaty" };
+const ORG = { id: "o1", name: "Nomad Auto", slug: "nomad-auto", timezone: "Asia/Almaty", currency: "KZT" as const };
 const FULL: AdminOrganizationFull = {
   ...ORG,
   phone: "+77011234567",
@@ -130,7 +130,7 @@ describe("услуги", () => {
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(within(dialog).getByText("Название — минимум 2 символа")).toBeInTheDocument();
     expect(within(dialog).getByText("Длительность от 5 до 720 минут")).toBeInTheDocument();
-    expect(within(dialog).getByText("Цена от 0 до 10 000 000 ₸")).toBeInTheDocument();
+    expect(within(dialog).getByText("Цена от 0 до 100 000 000 ₸")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
 
     await user.type(within(dialog).getByLabelText("Название"), "Диагностика");
@@ -401,19 +401,10 @@ describe("настройки СТО", () => {
 
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
     expect(vi.mocked(fileToDataUrl)).toHaveBeenCalledWith(expect.any(File), "logo");
+    // уходит только изменённое: нетронутые телефон, адрес, контакты и баннер в запросе не участвуют
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
       name: "Кочевник Авто",
-      phone: "+77011234567",
-      address: "Абая 1",
-      city: "Алматы",
-      extra_phone: null,
-      whatsapp: null,
-      instagram: null,
-      website: null,
-      auto_confirm: false,
-      pending_timeout_minutes: 30,
-      pending_timeout_action: "reject",
-      theme: { brand: "#2563eb", radius: "round", logo_url: PNG_URL, banner_url: null },
+      theme: { brand: "#2563eb", radius: "round", logo_url: PNG_URL },
     });
   });
 
@@ -452,7 +443,7 @@ describe("настройки СТО", () => {
     await user.type(await screen.findByLabelText("Дополнительный телефон"), "702");
     await user.type(screen.getByLabelText("WhatsApp"), "123");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Введите 10 цифр номера или оставьте поле пустым")).toBeInTheDocument();
+    expect(await screen.findByText("Введите 10 цифр номера, например 701 123 45 67")).toBeInTheDocument();
     expect(screen.getByText("Укажите номер WhatsApp: от 8 до 15 цифр")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
@@ -501,7 +492,7 @@ describe("настройки СТО", () => {
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
     expect(screen.getByText("Цвет в формате #RRGGBB")).toBeInTheDocument();
-    expect(screen.getByText("Введите 10 цифр номера")).toBeInTheDocument();
+    expect(screen.getByText("Введите 10 цифр номера, например 701 123 45 67")).toBeInTheDocument();
     expect(screen.getByText("От 1 до 1440 минут")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
@@ -578,8 +569,7 @@ describe("настройки СТО", () => {
     await user.selectOptions(screen.getByLabelText("Если не ответили вовремя"), "confirm");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
-    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
-      auto_confirm: false,
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
       pending_timeout_minutes: 45,
       pending_timeout_action: "confirm",
     });
@@ -596,21 +586,27 @@ describe("настройки СТО", () => {
     const select = await screen.findByLabelText("Часовой пояс");
     expect(select).toHaveValue("Asia/Almaty");
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Москва — UTC+3",
+      "Минск — UTC+3",
+      "Баку — UTC+4",
+      "Тбилиси — UTC+4",
+      "Ереван — UTC+4",
       "Казахстан — UTC+5",
-      "Ташкент (Узбекистан) — UTC+5",
-      "Бишкек (Кыргызстан) — UTC+6",
-      "Москва, Минск — UTC+3",
-      "Баку, Тбилиси, Ереван — UTC+4",
+      "Ташкент — UTC+5",
+      "Душанбе — UTC+5",
+      "Ашхабад — UTC+5",
+      "Бишкек — UTC+6",
     ]);
+    expect(within(select).getAllByRole("group").map((g) => g.getAttribute("label"))).toEqual(["UTC+3", "UTC+4", "UTC+5", "UTC+6"]);
 
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
-    expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("timezone");
+    expect(await screen.findByText("Изменений нет")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false); // без изменений запроса нет
 
     await user.selectOptions(select, "Asia/Bishkek");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText(/Часовой пояс изменён/)).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === "PATCH")[1].body.timezone).toBe("Asia/Bishkek");
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ timezone: "Asia/Bishkek" });
   });
 
   it("смена часового пояса при активных записях: 409 показывается у поля", async () => {
@@ -632,14 +628,15 @@ describe("настройки СТО", () => {
     const user = userEvent.setup();
     const calls = mockApi({
       "GET /admin/auth/me": () => json(200, ORG),
-      "GET /admin/organization": () => json(200, { ...FULL, timezone: "Europe/Moscow" }),
-      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+      "GET /admin/organization": () => json(200, { ...FULL, timezone: "Europe/Kyiv" }),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, timezone: "Europe/Kyiv", ...b }),
     });
     renderAt("/admin/settings");
-    expect(await screen.findByLabelText("Часовой пояс")).toHaveValue("Europe/Moscow");
+    expect(await screen.findByLabelText("Часовой пояс")).toHaveValue("Europe/Kyiv");
+    await user.type(screen.getByLabelText("Название"), "!");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
-    expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("timezone");
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Nomad Auto!" });
   });
 
   it("422 с сервера привязывается к полю", async () => {
@@ -650,8 +647,235 @@ describe("настройки СТО", () => {
       "PATCH /admin/organization": () => json(422, { detail: [{ loc: ["body", "address"], msg: "Value error, слишком коротко" }] }),
     });
     renderAt("/admin/settings");
-    await screen.findByLabelText("Название");
+    await user.type(await screen.findByLabelText("Адрес"), "2");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByText("слишком коротко")).toBeInTheDocument();
+    expect(screen.getByLabelText("Адрес")).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("валюта и телефон СТО", () => {
+  it("валюта по умолчанию тенге; смена уходит в PATCH, без смены поле не отправляется", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, FULL),
+      "PATCH /admin/organization": (b) => json(200, { ...FULL, ...b }),
+    });
+    renderAt("/admin/settings");
+    const select = await screen.findByLabelText("Валюта цен");
+    expect(select).toHaveValue("KZT");
+    expect(within(select).getAllByRole("option")).toHaveLength(13);
+    expect(within(select).getByRole("option", { name: /₾ Грузинский лари \(GEL\)/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Изменений нет")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+
+    await user.selectOptions(select, "RUB");
+    expect(within(screen.getByLabelText("Так увидит клиент")).getByText("30 мин · 12 000 ₽")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    // смена одной валюты: в запросе только она, остальные поля формы не участвуют
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ currency: "RUB" });
+  });
+
+  it("телефон не-казахстанской страны не портится при сохранении настроек", async () => {
+    const user = userEvent.setup();
+    const BY = { ...FULL, phone: "+375291234567", extra_phone: "+995555123456", currency: "BYN" as const };
+    const calls = mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, BY),
+      "PATCH /admin/organization": (b) => json(200, { ...BY, ...b }),
+    });
+    renderAt("/admin/settings");
+    expect(await screen.findByLabelText("Телефон")).toHaveValue("29 123 45 67");
+    expect(screen.getByLabelText("Дополнительный телефон")).toHaveValue("555 12 34 56");
+    expect(screen.getAllByLabelText("Код страны").map((s) => (s as HTMLSelectElement).value)).toEqual(["by", "ge"]);
+
+    // нетронутые телефоны не отправляются: меняем только валюту
+    await user.selectOptions(screen.getByLabelText("Валюта цен"), "USD");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ currency: "USD" });
+
+    // а изменённый уходит в E.164 своей страны
+    const phone = screen.getByLabelText("Телефон");
+    await user.clear(phone);
+    await user.type(phone, "441234567");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "PATCH")[1].body).toEqual({ phone: "+375441234567" });
+  });
+
+  it("услуги: цена и форма показывают символ валюты СТО, лимит 100 000 000", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /admin/auth/me": () => json(200, { ...ORG, currency: "UZS" }),
+      "GET /admin/services": () =>
+        json(200, [{ id: "s1", name: "Капремонт", description: null, price: 2500000, duration_minutes: 120, is_active: true }]),
+    });
+    renderAt("/admin/services");
+    expect(await screen.findByText("2 ч · 2 500 000 сум")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Услуга/ }));
+    const dialog = screen.getByRole("dialog");
+    const price = within(dialog).getByLabelText("Цена, сум") as HTMLInputElement;
+    await user.type(price, "1000000000");
+    expect(price.value).toBe("100000000"); // не больше 9 цифр
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    expect(within(dialog).queryByText(/Цена от 0 до/)).not.toBeInTheDocument(); // 100 000 000 допустимо
+    await user.clear(price);
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    expect(within(dialog).getByText("Цена от 0 до 100 000 000 сум")).toBeInTheDocument();
+  });
+});
+
+describe("настройки: смена одной валюты и подсветка ошибок", () => {
+  const BANNER = "Не сохранено. Проверьте:";
+  const settings = (org: object, patch?: (b: any) => Response) =>
+    mockApi({
+      "GET /admin/auth/me": () => json(200, ORG),
+      "GET /admin/organization": () => json(200, { ...FULL, ...org }),
+      "PATCH /admin/organization": patch ?? ((b) => json(200, { ...FULL, ...org, ...b })),
+    });
+  const save = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+  it("одна лишь смена валюты: PATCH {currency}, 200, «Сохранено», без ошибок", async () => {
+    const user = userEvent.setup();
+    const calls = settings({});
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Валюта цен"), "RUB");
+    await save(user);
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ currency: "RUB" });
+    expect(screen.queryByText(new RegExp(BANNER))).not.toBeInTheDocument();
+    expect(screen.queryByText("Проверьте заполненные поля")).not.toBeInTheDocument();
+  });
+
+  it("пустые необязательные поля не мешают сохранению, а очистка заполненных уходит как null", async () => {
+    const user = userEvent.setup();
+    const calls = settings({ instagram: "old_name", website: "https://old.kz", whatsapp: "77011234567" });
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Валюта цен"), "EUR");
+    await save(user);
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ currency: "EUR" }); // контакты не тронуты
+
+    await user.clear(screen.getByLabelText("Instagram"));
+    await user.clear(screen.getByLabelText("WhatsApp"));
+    await save(user);
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "PATCH")[1].body).toEqual({ instagram: null, whatsapp: null });
+  });
+
+  it("старое некорректное значение в БД не блокирует смену валюты", async () => {
+    const user = userEvent.setup();
+    const calls = settings({ phone: "+7701", extra_phone: "+7702", whatsapp: "123" });
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Валюта цен"), "GEL");
+    await save(user);
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ currency: "GEL" });
+  });
+
+  it("локальная ошибка: поле подсвечено, текст под ним, в сообщении назван блок, фокус на поле, запроса нет", async () => {
+    const user = userEvent.setup();
+    const calls = settings({});
+    renderAt("/admin/settings");
+    const phone = await screen.findByLabelText("Телефон");
+    await user.clear(phone);
+    await user.type(phone, "701");
+    await save(user);
+
+    expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Введите 10 цифр номера, например 701 123 45 67")).toBeInTheDocument();
+    expect(screen.getByText(`${BANNER} Профиль (Телефон)`)).toBeInTheDocument();
+    expect(phone).toHaveFocus();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("422 по телефону: красное поле, текст сервера под ним, блок «Профиль» в сообщении", async () => {
+    const user = userEvent.setup();
+    settings({}, () =>
+      json(422, { detail: [{ loc: ["body", "phone"], msg: "Value error, Укажите номер в международном формате" }] }),
+    );
+    renderAt("/admin/settings");
+    const phone = await screen.findByLabelText("Телефон");
+    await user.clear(phone);
+    await user.type(phone, "7011234568");
+    await save(user);
+
+    expect(await screen.findByText("Укажите номер в международном формате")).toBeInTheDocument();
+    expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(`${BANNER} Профиль (Телефон)`)).toBeInTheDocument();
+    expect(screen.queryByText(/Проверьте заполненные поля/)).not.toBeInTheDocument();
+  });
+
+  it("422 по валюте (старый сервер без поля currency): ошибка у «Валюта цен» и в блоке «Профиль»", async () => {
+    const user = userEvent.setup();
+    settings({}, () => json(422, { detail: [{ loc: ["body", "currency"], msg: "Extra inputs are not permitted" }] }));
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Валюта цен"), "RUB");
+    await save(user);
+
+    expect(await screen.findByText("Extra inputs are not permitted")).toBeInTheDocument();
+    expect(screen.getByLabelText("Валюта цен")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(`${BANNER} Профиль (Валюта цен)`)).toBeInTheDocument();
+    expect(screen.getByLabelText("Валюта цен")).toHaveFocus();
+  });
+
+  it("несколько блоков: перечислены в порядке страницы, фокус на первом проблемном поле", async () => {
+    const user = userEvent.setup();
+    settings({}, () =>
+      json(422, {
+        detail: [
+          { loc: ["body", "whatsapp"], msg: "Value error, Укажите номер WhatsApp" },
+          { loc: ["body", "address"], msg: "Value error, слишком коротко" },
+          { loc: ["body", "theme", "brand"], msg: "Value error, Цвет в формате #RRGGBB" },
+        ],
+      }),
+    );
+    renderAt("/admin/settings");
+    await user.type(await screen.findByLabelText("Адрес"), "!");
+    await user.type(screen.getByLabelText("WhatsApp"), "+7 701 123 45 67");
+    await user.type(screen.getByLabelText("Фирменный цвет"), "#2563EB");
+    await save(user);
+
+    expect(
+      await screen.findByText(`${BANNER} Профиль (Адрес); Контакты и соцсети (WhatsApp); Оформление (Фирменный цвет)`),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Адрес")).toHaveFocus(); // первое поле на странице, а не первое в ответе сервера
+    for (const label of ["WhatsApp", "Фирменный цвет"]) expect(screen.getByLabelText(label)).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("422 по полю без собственного ввода: имя поля и текст попадают в сообщение, а не в общую фразу", async () => {
+    const user = userEvent.setup();
+    settings({}, () =>
+      json(422, {
+        detail: [
+          { loc: ["body", "slot_step_minutes"], msg: "Input should be greater than or equal to 5" },
+          { loc: ["body", "mystery"], msg: "boom" },
+        ],
+      }),
+    );
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Валюта цен"), "USD");
+    await save(user);
+    expect(
+      await screen.findByText(
+        `${BANNER} Подтверждение записей (Шаг слотов: Input should be greater than or equal to 5); Настройки (mystery: boom)`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("не 422: сообщение об ошибке без разметки по полям", async () => {
+    const user = userEvent.setup();
+    settings({}, () => json(500, { detail: "Сервер недоступен" }));
+    renderAt("/admin/settings");
+    await user.selectOptions(await screen.findByLabelText("Валюта цен"), "USD");
+    await save(user);
+    expect(await screen.findByText("Не удалось сохранить: Сервер недоступен")).toBeInTheDocument();
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
   });
 });

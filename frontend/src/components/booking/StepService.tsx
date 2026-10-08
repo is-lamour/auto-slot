@@ -6,10 +6,12 @@ import type { ServicePublic } from "@/types";
 
 export function StepService({
   services,
+  currency,
   selectedId,
   onSelect,
 }: {
   services: ServicePublic[];
+  currency?: string;
   selectedId?: string;
   onSelect: (s: ServicePublic) => void;
 }) {
@@ -41,7 +43,7 @@ export function StepService({
                 </span>
               </span>
               <span className="flex shrink-0 flex-col items-end gap-2.5">
-                <span className="text-[1.0625rem] font-semibold tracking-tight">{formatPrice(s.price)}</span>
+                <span className="text-[1.0625rem] font-semibold tracking-tight">{formatPrice(s.price, currency)}</span>
                 <span
                   aria-hidden
                   className={cn(

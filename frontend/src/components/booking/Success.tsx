@@ -107,6 +107,7 @@ function CopyLink({ url }: { url: string }) {
 export function Success({
   booking,
   timezone,
+  currency,
   city,
   onAgain,
   againLabel = t.bookAgain,
@@ -115,6 +116,8 @@ export function Success({
 }: {
   booking: BookingPublic;
   timezone: string;
+  /** Валюта СТО для строки «Стоимость» */
+  currency?: string;
   /** Нужен для поиска адреса в картах (если города нет в самом адресе). */
   city?: string;
   onAgain: () => void;
@@ -182,7 +185,7 @@ export function Success({
               </>
             )}
           </Row>
-          <Row label="Стоимость">{formatPrice(booking.service_price)}</Row>
+          <Row label="Стоимость">{formatPrice(booking.service_price, currency)}</Row>
         </dl>
       </article>
 

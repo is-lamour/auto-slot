@@ -305,7 +305,7 @@ export default function BookingPage() {
                 <>
                   <TicketBanner slug={slug} timezone={org.timezone} />
                   <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t.titles.service}</h2>
-                  <StepService services={org.services} selectedId={service?.id} onSelect={pickService} />
+                  <StepService services={org.services} currency={org.currency} selectedId={service?.id} onSelect={pickService} />
                 </>
               )}
 
@@ -338,6 +338,7 @@ export default function BookingPage() {
                       values={form}
                       errors={errors}
                       service={service}
+                      currency={org.currency}
                       date={date}
                       time={time}
                       autoConfirm={org.auto_confirm}
@@ -357,6 +358,7 @@ export default function BookingPage() {
                 <Success
                   booking={result}
                   timezone={org.timezone}
+                  currency={org.currency}
                   city={org.city}
                   linkUrl={ticketUrl(slug, result.manage_token)}
                   onAgain={reset}
@@ -370,7 +372,7 @@ export default function BookingPage() {
                   <>
                     <p className="truncate text-sm font-medium">{service.name}</p>
                     <p className="text-sm text-muted-foreground">
-                      {formatDuration(service.duration_minutes)}, {formatPrice(service.price)}
+                      {formatDuration(service.duration_minutes)}, {formatPrice(service.price, org.currency)}
                     </p>
                   </>
                 }
@@ -405,7 +407,7 @@ export default function BookingPage() {
                 summary={
                   <>
                     <p className="text-xs text-muted-foreground">К оплате на месте</p>
-                    <p className="text-lg font-semibold leading-tight">{formatPrice(service.price)}</p>
+                    <p className="text-lg font-semibold leading-tight">{formatPrice(service.price, org.currency)}</p>
                   </>
                 }
               >

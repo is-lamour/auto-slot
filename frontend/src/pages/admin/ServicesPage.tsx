@@ -10,16 +10,19 @@ import { ta } from "@/lib/adminStrings";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import type { AdminService } from "@/types";
+import { useAdminOrg } from "./AdminLayout";
 
 const t = ta.services;
 
 function ServiceRow({
   service,
+  currency,
   busy,
   onEdit,
   onToggle,
 }: {
   service: AdminService;
+  currency: string;
   busy: boolean;
   onEdit: () => void;
   onToggle: (active: boolean) => void;
@@ -31,7 +34,7 @@ function ServiceRow({
         <div className="min-w-0">
           <p className="font-medium">{service.name}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {formatDuration(service.duration_minutes)} · {formatPrice(service.price)}
+            {formatDuration(service.duration_minutes)} · {formatPrice(service.price, currency)}
           </p>
           {service.description && <p className="mt-1 text-sm text-muted-foreground">{service.description}</p>}
         </div>
@@ -76,6 +79,7 @@ function ServiceRow({
 }
 
 export default function ServicesPage() {
+  const org = useAdminOrg();
   const { state, reload, setData } = useResource(listServices);
   const [editing, setEditing] = useState<AdminService | "new" | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -117,7 +121,7 @@ export default function ServicesPage() {
           const active = services.filter((s) => s.is_active);
           const archived = services.filter((s) => !s.is_active);
           const row = (s: AdminService) => (
-            <ServiceRow key={s.id} service={s} busy={busyId === s.id} onEdit={() => setEditing(s)} onToggle={(a) => void toggle(s, a)} />
+            <ServiceRow key={s.id} service={s} currency={org.currency} busy={busyId === s.id} onEdit={() => setEditing(s)} onToggle={(a) => void toggle(s, a)} />
           );
           return services.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border p-6 text-center">
@@ -144,6 +148,7 @@ export default function ServicesPage() {
       {editing && (
         <ServiceForm
           service={editing === "new" ? null : editing}
+          currency={org.currency}
           onClose={() => setEditing(null)}
           onSaved={(s) => {
             upsert(s);
