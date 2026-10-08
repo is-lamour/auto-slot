@@ -30,12 +30,15 @@ interface Props {
   date: ISODate;
   time: string;
   autoConfirm: boolean;
+  /** Значение скрытого поля-ловушки (у человека всегда пустое) */
+  trap: string;
+  onTrap: (value: string) => void;
   onChange: (patch: Partial<FormValues>) => void;
   onEditTime: () => void;
   onSubmit: () => void;
 }
 
-export function StepDetails({ id, values, errors, service, currency, date, time, autoConfirm, onChange, onEditTime, onSubmit }: Props) {
+export function StepDetails({ id, values, errors, service, currency, date, time, autoConfirm, trap, onTrap, onChange, onEditTime, onSubmit }: Props) {
   const [commentOpen, setCommentOpen] = useState(values.comment.length > 0);
 
   return (
@@ -153,6 +156,22 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
           {t.fields.comment.add}
         </button>
       )}
+
+      {/* Поле-ловушка от ботов: человек его не видит и не достанет с клавиатуры; заполненное — backend отклонит запись.
+          Не display:none — простые боты такие поля пропускают */}
+      <div aria-hidden="true" className="pointer-events-none absolute -left-[9999px] h-px w-px overflow-hidden opacity-0">
+        <label>
+          Не заполняйте это поле
+          <input
+            type="text"
+            name="user_note"
+            tabIndex={-1}
+            autoComplete="off"
+            value={trap}
+            onChange={(e) => onTrap(e.target.value)}
+          />
+        </label>
+      </div>
 
       <p className="text-sm text-muted-foreground">
         {autoConfirm ? "Запись подтвердится сразу после отправки." : "Мастер подтвердит запись после отправки."} {t.consent}

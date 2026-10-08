@@ -234,12 +234,12 @@ async def test_ensure_webhook_retries_until_success(caplog):
 async def test_daily_limit_per_ip_counts_only_created_bookings(client, session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    monkeypatch.setattr(settings, "booking_daily_limit_per_ip", 2)
+    monkeypatch.setattr(settings, "booking_daily_limit_per_ip", 1)
     w = await make_world(session, bays=1)
 
+    # всего три запроса: четвёртый упёрся бы уже в минутный лимит (3/мин), а не в суточный
     assert (await client.post(BOOK, json=booking_payload(w, DAY, "07:00"))).status_code == 409  # вне графика
     assert (await client.post(BOOK, json=booking_payload(w, DAY, "10:00"))).status_code == 201
-    assert (await client.post(BOOK, json=booking_payload(w, DAY, "11:00"))).status_code == 201
     r = await client.post(BOOK, json=booking_payload(w, DAY, "12:00"))
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 3600
     assert "слишком много записей" in r.json()["detail"]

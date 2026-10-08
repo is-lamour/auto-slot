@@ -114,6 +114,7 @@ export default function BookingPage() {
   const [date, setDate] = useState<ISODate | null>(null);
   const [time, setTime] = useState<string | null>(null);
   const [form, setForm] = useState<FormValues>(loadSaved);
+  const [trap, setTrap] = useState(""); // скрытое поле-ловушка от ботов, см. StepDetails
   const [errors, setErrors] = useState<FormErrors>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -202,6 +203,7 @@ export default function BookingPage() {
         car_brand_model: form.car.trim(),
         car_plate: form.plate || null,
         comment: form.comment.trim() || null,
+        ...(trap ? { user_note: trap } : {}),
       });
       saveClient(form);
       saveTicket(slug, {
@@ -365,6 +367,8 @@ export default function BookingPage() {
                       date={date}
                       time={time}
                       autoConfirm={org.auto_confirm}
+                      trap={trap}
+                      onTrap={setTrap}
                       onChange={(patch) => {
                         setForm((f) => ({ ...f, ...patch }));
                         const cleared = Object.keys(patch).map((k) => (k === "phone" ? "phone" : k)) as (keyof FormErrors)[];

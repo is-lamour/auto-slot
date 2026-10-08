@@ -1,4 +1,5 @@
 import datetime as dt
+import logging
 import uuid
 from zoneinfo import ZoneInfo
 
@@ -6,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.errors import InvalidRequest
 from app.core.rate_limit import booking_quota, rate_limit
 from app.models import Booking
 from app.schemas.public import (
@@ -20,6 +22,7 @@ from app.schemas.public import (
 from app.services import booking_service, organization_service
 from app.services.telegram_service import telegram
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/public/{slug}", tags=["public"])
 
 
@@ -91,7 +94,7 @@ async def get_slots(
     response_model=BookingCreated,
     status_code=201,
     summary="Создать запись",
-    dependencies=[Depends(rate_limit("book", limit=5, window_seconds=60)), Depends(booking_quota.check)],
+    dependencies=[Depends(rate_limit("book", limit=3, window_seconds=60)), Depends(booking_quota.check)],
 )
 async def create_booking(
     slug: str,
@@ -100,6 +103,10 @@ async def create_booking(
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ) -> BookingCreated:
+    if payload.user_note and payload.user_note.strip():
+        # Скрытое поле заполняют только боты. Отказ общий, без подсказки, что именно не так
+        log.warning("Honeypot filled: booking for %s rejected", slug)
+        raise InvalidRequest("Не удалось отправить запись. Позвоните в СТО")
     org = await organization_service.get_by_slug(session, slug)
     service = await booking_service.get_active_service(session, org, payload.service_id)
     booking, token = await booking_service.create_booking(

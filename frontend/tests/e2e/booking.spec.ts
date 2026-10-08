@@ -20,8 +20,9 @@ test("водитель записывается на замену масла и 
   await page.getByLabel("Как к вам обращаться").fill("Ислам");
   // «+7» нарисован отдельно от поля — вводим 10 цифр как живой пользователь
   const phone = page.getByLabel("Телефон");
-  await phone.pressSequentially("7011234567");
-  await expect(phone).toHaveValue("701 123 45 67");
+  // свой номер: admin.spec уже создаёт две записи на 701 123 45 67, а лимит — 2 активные записи на номер
+  await phone.pressSequentially("7055550101");
+  await expect(phone).toHaveValue("705 555 01 01");
   await page.getByLabel("Автомобиль").fill("Toyota Camry");
   await page.getByLabel("Госномер").fill("123ABC02");
 

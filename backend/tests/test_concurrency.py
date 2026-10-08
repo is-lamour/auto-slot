@@ -69,5 +69,5 @@ async def test_parallel_same_phone_cannot_exceed_limit_or_duplicate(client, sess
         *[client.post(f"{BASE}/book", json=booking_payload(w, DAY, t, client_phone=phone)) for t in times]
     )
     codes = [r.status_code for r in results]
-    assert codes.count(201) == 2 and set(codes) <= {201, 409}  # 1 уже есть + 2 = лимит 3
-    assert await session.scalar(select(func.count()).select_from(Booking)) == 3
+    assert codes.count(201) == 1 and set(codes) <= {201, 409}  # 1 уже есть + 1 = лимит 2
+    assert await session.scalar(select(func.count()).select_from(Booking)) == 2

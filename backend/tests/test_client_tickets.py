@@ -32,10 +32,15 @@ async def test_same_phone_cannot_book_overlapping_time(client, session):
     assert len((await session.scalars(select(Booking))).all()) == 1
 
 
-async def test_same_phone_can_book_adjacent_and_other_day(client, session):
+async def test_same_phone_can_book_adjacent(client, session):
     w = await make_world(session)
     assert (await book(client, w, TUESDAY, "10:00", client_phone=PHONE)).status_code == 201
     assert (await book(client, w, TUESDAY, "10:30", client_phone=PHONE)).status_code == 201  # встык: [10:00,10:30) и [10:30,…)
+
+
+async def test_same_phone_can_book_other_day(client, session):
+    w = await make_world(session)
+    assert (await book(client, w, TUESDAY, "10:00", client_phone=PHONE)).status_code == 201
     assert (await book(client, w, WEDNESDAY, "10:00", client_phone=PHONE)).status_code == 201
 
 
@@ -52,9 +57,9 @@ async def test_cancelled_booking_does_not_block_same_phone(client, session):
     assert (await book(client, w, TUESDAY, "10:00", client_phone=PHONE)).status_code == 201
 
 
-async def test_phone_limit_of_three_active_future_bookings(client, session):
+async def test_phone_limit_of_two_active_future_bookings(client, session):
     w = await make_world(session)
-    for hhmm in ("09:00", "10:00", "11:00"):
+    for hhmm in ("09:00", "10:00"):
         assert (await book(client, w, TUESDAY, hhmm, client_phone=PHONE)).status_code == 201
     r = await book(client, w, TUESDAY, "12:00", client_phone=PHONE)
     assert r.status_code == 409 and r.json()["code"] == "too_many_bookings"

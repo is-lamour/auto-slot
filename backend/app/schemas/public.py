@@ -64,6 +64,8 @@ class BookingCreate(BaseModel):
     car_brand_model: str = Field(min_length=2, max_length=120)
     car_plate: str | None = Field(default=None, max_length=20)
     comment: str | None = Field(default=None, max_length=500)
+    # Поле-ловушка: в форме оно скрыто, человек его не заполняет. Непустое значение = бот (см. public.create_booking)
+    user_note: str | None = Field(default=None, max_length=500)
 
     @field_validator("client_name", "car_brand_model", mode="before")
     @classmethod

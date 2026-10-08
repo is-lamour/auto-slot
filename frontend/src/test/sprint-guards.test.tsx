@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -174,6 +174,73 @@ describe("суточный лимит записей с IP", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("сегодня создано слишком много записей");
     expect(alert).not.toHaveTextContent("Подождите минуту");
+  });
+});
+
+describe("поле-ловушка от ботов", () => {
+  const mockWithBodies = (book?: () => Reply) => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname.endsWith("/slots")) return json(slotsOk(url));
+        if (url.pathname.endsWith("/book")) {
+          bodies.push(JSON.parse(String(init?.body)));
+          return json(book?.() ?? { status: 201, body: BOOKED });
+        }
+        return json({ body: ORG });
+      }),
+    );
+    return bodies;
+  };
+
+  it("скрыто от человека и от клавиатуры, в запрос обычного клиента не попадает", async () => {
+    const user = userEvent.setup();
+    const bodies = mockWithBodies();
+    renderPage();
+    await submitBooking(user);
+    expect(await screen.findByText("Вы записаны")).toBeInTheDocument();
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("user_note");
+  });
+
+  it("разметка: aria-hidden, вне экрана, без таб-стопа и автозаполнения", async () => {
+    const user = userEvent.setup();
+    mockWithBodies();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Замена масла/ }));
+    await user.click(await screen.findByRole("button", { name: "09:30" }));
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    await screen.findByLabelText("Как к вам обращаться");
+
+    const trap = document.querySelector<HTMLInputElement>('input[name="user_note"]')!;
+    expect(trap).not.toBeNull();
+    expect(trap).toHaveAttribute("tabindex", "-1");
+    expect(trap).toHaveAttribute("autocomplete", "off");
+    expect(trap.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByRole("textbox", { name: /Не заполняйте/ })).not.toBeInTheDocument(); // для скринридера поля нет
+  });
+
+  it("бот заполнил поле: значение уходит на backend, отказ показывается как обычная ошибка", async () => {
+    const user = userEvent.setup();
+    const bodies = mockWithBodies(() => ({
+      status: 422,
+      body: { detail: "Не удалось отправить запись. Позвоните в СТО", code: "invalid_request" },
+    }));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Замена масла/ }));
+    await user.click(await screen.findByRole("button", { name: "09:30" }));
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    await user.type(await screen.findByLabelText("Как к вам обращаться"), "Болат");
+    await user.type(screen.getByLabelText("Телефон"), "7011234567");
+    await user.type(screen.getByLabelText("Автомобиль"), "Toyota Camry");
+    fireEvent.change(document.querySelector('input[name="user_note"]')!, { target: { value: "http://spam.example" } });
+    await user.click(screen.getByRole("button", { name: "Записаться" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось отправить запись. Позвоните в СТО");
+    expect(bodies[0]).toMatchObject({ user_note: "http://spam.example" });
   });
 });
 

@@ -70,8 +70,8 @@ class Organization(Base):
     telegram_bind_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_bind_token)
 
     # --- настройки записи ---
-    # Новые СТО подтверждают записи сразу; ручное подтверждение — тумблер в настройках
-    auto_confirm: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    # Новые СТО подтверждают записи вручную (защита от фальшивых заявок); автоподтверждение — тумблер в настройках
+    auto_confirm: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     slot_step_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
     min_lead_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))
     pending_timeout_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"))

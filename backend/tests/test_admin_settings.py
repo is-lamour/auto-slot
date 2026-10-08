@@ -308,14 +308,14 @@ async def test_organization_image_upload_roundtrip(session, client):
     assert r.json()["theme"]["logo_url"] is None and r.json()["theme"]["banner_url"] is None
 
 
-async def test_new_organization_confirms_automatically_by_default(session, client):
+async def test_new_organization_confirms_manually_by_default(session, client):
     from app.models import Organization
 
     org = Organization(name="Новое СТО", slug="new-sto", phone="+77010000001", address="Алматы, 1", city="Алматы")
     session.add(org)
     await session.commit()
     await session.refresh(org)
-    assert org.auto_confirm is True
+    assert org.auto_confirm is False  # защита от фальшивых заявок: владелец включает автоподтверждение сам
 
 
 @pytest.mark.parametrize(
