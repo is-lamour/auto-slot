@@ -11,7 +11,8 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "mobile:tunnel": "node scripts/mobile-tunnel.mjs",
-    "mobile:tunnel:build": "node scripts/mobile-tunnel.mjs --build"
+    "mobile:tunnel:build": "node scripts/mobile-tunnel.mjs --build",
+    "mobile:tunnel:docker": "node scripts/mobile-tunnel.mjs --build --docker-backend"
   },
   "dependencies": {
     "@fontsource-variable/onest": "^5.3.1",

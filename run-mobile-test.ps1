@@ -70,6 +70,6 @@ if (-not (Test-Path "node_modules")) {
     if ($LASTEXITCODE -ne 0) { Fail "npm install завершился с ошибкой." }
 }
 
-Step "Запускаю мобильный туннель (npm run mobile:tunnel:build)…"
-npm.cmd run mobile:tunnel:build
+Step "Запускаю мобильный туннель (npm run mobile:tunnel:docker)…"
+npm.cmd run mobile:tunnel:docker
 exit $LASTEXITCODE

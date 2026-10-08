@@ -25,6 +25,8 @@ services:
     environment:
       # В контейнере БД доступна по имени сервиса, а не localhost
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-autoslot}:${POSTGRES_PASSWORD:-autoslot}@db:5432/${POSTGRES_DB:-autoslot}
+      # Обычно берётся из .env; run-mobile-test.cmd подставляет сюда адрес туннеля Cloudflare
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://localhost:5173}
     depends_on:
       db:
         condition: service_healthy
