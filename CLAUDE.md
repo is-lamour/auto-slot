@@ -35,3 +35,17 @@ Once the user says "Approve", "OK", "Proceed", or answers the clarifying questio
 1. Execute the checklist step-by-step.
 2. Run linters, type checks, and relevant test suites.
 3. Show the user a brief summary of executed changes and test results.
+
+---
+
+## 🔒 Git Rules: Pre-commit Context Gate
+
+**Обязательный шаг перед КАЖДЫМ коммитом.** Никаких коммитов без предварительной фиксации изменений в документации контекста (`SYSTEM_CONTEXT.md`).
+
+1. Перед выполнением `git commit` ОБЯЗАТЕЛЬНО обновить `SYSTEM_CONTEXT.md`.
+2. В `SYSTEM_CONTEXT.md` зафиксировать:
+   - Суть архитектурных и бизнес-изменений.
+   - Новые/измененные эндпоинты, миграции БД (если были), флаги и переменные окружения.
+   - Актуальные счетчики тестов (Pytest, Vitest, Playwright).
+3. Только после этого включить `SYSTEM_CONTEXT.md` в `git add` и сделать коммит.
+4. Ни при каких обстоятельствах не делать коммит вслепую без обновления контекста.

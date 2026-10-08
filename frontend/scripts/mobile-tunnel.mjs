@@ -120,6 +120,9 @@ async function main() {
   console.log("\nНаведите камеру телефона на QR-код:\n");
   qrcode.generate(url, { small: false });
   console.log(`\n  ${url}\n`);
+  console.log(`  Виджет СТО:   ${url}/b/nomad-auto`);
+  console.log(`  Вход мастера: ${url}/admin/login`);
+  console.log(`  Суперадмин:   ${url}/superadmin/login\n`);
   console.log("  Ctrl+C — остановить сервер и туннель.\n");
 }
 
