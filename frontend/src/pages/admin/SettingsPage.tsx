@@ -370,7 +370,7 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
           </label>
           {!autoConfirm && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t.pendingMinutes} error={errors.timeout}>
+              <Field label={t.pendingMinutes} hint={t.pendingMinutesHint} error={errors.timeout}>
                 {({ id, describedBy, invalid }) => (
                   <Input
                     id={id}

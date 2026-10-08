@@ -24,6 +24,16 @@ def local_window(day: date, start: time, end: time, tz: ZoneInfo) -> Interval:
     )
 
 
+def working_time_between(windows: Sequence[Interval], start: datetime, end: datetime) -> timedelta:
+    """Сколько рабочего времени (сумма пересечений с окнами) попало в [start, end)."""
+    total = timedelta(0)
+    for w_start, w_end in windows:
+        overlap = min(w_end, end) - max(w_start, start)
+        if overlap > timedelta(0):
+            total += overlap
+    return total
+
+
 def free_bays_at(
     start: datetime,
     end: datetime,

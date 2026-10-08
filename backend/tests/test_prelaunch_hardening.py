@@ -16,11 +16,13 @@ from app.models import Booking, BookingStatus
 from app.services import booking_service
 from app.services.telegram_service import telegram
 from tests.conftest import FakeBot
-from tests.factories import booking_payload, local_dt, make_booking, make_world, next_weekday
+from tests.factories import ALMATY, booking_payload, local_dt, make_booking, make_world, next_weekday
 
 CHAT = 777_001
 DAY = next_weekday(4)
 UTC = dt.timezone.utc
+# Среда, 12:00 в Алматы: таймер pending идёт только в рабочие часы, поэтому «сейчас» в тестах закреплено
+WORK_NOW = dt.datetime(2030, 1, 16, 12, 0, tzinfo=ALMATY)
 BOOK = "/api/v1/public/test-sto/book"
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
@@ -173,7 +175,7 @@ async def test_client_cancel_notice_is_retried(session, monkeypatch):
 
 async def test_pending_timer_starts_at_delivery(session):
     w = await make_world(session, chat_id=CHAT, pending_timeout_minutes=30, pending_timeout_action="reject")
-    now = dt.datetime.now(UTC)
+    now = WORK_NOW
     old = now - dt.timedelta(minutes=45)
 
     undelivered = await make_booking(session, w, bay=0, start=local_dt(DAY, "10:00"), created_at=old)
@@ -187,7 +189,7 @@ async def test_pending_timer_starts_at_delivery(session):
         session, w, bay=1, start=local_dt(DAY, "12:00"), created_at=now - dt.timedelta(hours=30)
     )
 
-    expired = await booking_service.expire_pending(session, require_delivery=True)
+    expired = await booking_service.expire_pending(session, now=now, require_delivery=True)
     await session.commit()
     # недоставленную не трогаем, пока идут повторы; доставленную — через таймаут от доставки
     assert {b.id for b in expired} == {delivered_long_ago.id, gave_up.id}
@@ -196,16 +198,16 @@ async def test_pending_timer_starts_at_delivery(session):
         assert b.status == BookingStatus.PENDING
 
     # бот выключен (require_delivery=False): таймер идёт от создания, как раньше
-    expired = await booking_service.expire_pending(session)
+    expired = await booking_service.expire_pending(session, now=now)
     await session.commit()
     assert {b.id for b in expired} == {undelivered.id}
 
 
 async def test_pending_without_linked_chat_expires_from_creation(session):
     w = await make_world(session, chat_id=None, pending_timeout_minutes=30)
-    old = dt.datetime.now(UTC) - dt.timedelta(minutes=45)
+    old = WORK_NOW - dt.timedelta(minutes=45)
     booking = await make_booking(session, w, start=local_dt(DAY, "10:00"), created_at=old)
-    expired = await booking_service.expire_pending(session, require_delivery=True)
+    expired = await booking_service.expire_pending(session, now=WORK_NOW, require_delivery=True)
     assert [b.id for b in expired] == [booking.id]
 
 

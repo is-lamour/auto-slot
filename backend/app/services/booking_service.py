@@ -119,19 +119,28 @@ def validate_day(org: Organization, day: date, now: datetime) -> None:
         )
 
 
-async def _working_windows(session: AsyncSession, org: Organization, day: date) -> list[slotmath.Interval]:
-    tz = ZoneInfo(org.timezone)
-    exception = await session.scalar(
-        select(ScheduleException).where(
-            ScheduleException.organization_id == org.id, ScheduleException.date == day
-        )
-    )
+def _windows_for(
+    day: date, rules: list[ScheduleRule], exception: ScheduleException | None, tz: ZoneInfo
+) -> list[slotmath.Interval]:
+    """Рабочие окна дня по правилам ЕГО дня недели и исключению на эту дату (если есть)."""
     if exception is not None:
         if exception.is_day_off:
             return []
         # Разовая смена целиком заменяет правила дня недели
         return [slotmath.local_window(day, exception.start_time, exception.end_time, tz)]
 
+    if not rules or any(r.is_day_off for r in rules):
+        return []
+
+    return [slotmath.local_window(day, r.start_time, r.end_time, tz) for r in rules]
+
+
+async def _working_windows(session: AsyncSession, org: Organization, day: date) -> list[slotmath.Interval]:
+    exception = await session.scalar(
+        select(ScheduleException).where(
+            ScheduleException.organization_id == org.id, ScheduleException.date == day
+        )
+    )
     rules = list(
         await session.scalars(
             select(ScheduleRule).where(
@@ -139,10 +148,31 @@ async def _working_windows(session: AsyncSession, org: Organization, day: date) 
             )
         )
     )
-    if not rules or any(r.is_day_off for r in rules):
-        return []
+    return _windows_for(day, rules, exception, ZoneInfo(org.timezone))
 
-    return [slotmath.local_window(day, r.start_time, r.end_time, tz) for r in rules]
+
+async def _working_time_between(
+    session: AsyncSession, org: Organization, start: datetime, end: datetime
+) -> timedelta:
+    """Сколько рабочего времени СТО (по графику и исключениям) прошло между start и end."""
+    tz = ZoneInfo(org.timezone)
+    first, last = start.astimezone(tz).date(), end.astimezone(tz).date()
+    rules = list(await session.scalars(select(ScheduleRule).where(ScheduleRule.organization_id == org.id)))
+    exceptions = {
+        ex.date: ex
+        for ex in await session.scalars(
+            select(ScheduleException).where(
+                ScheduleException.organization_id == org.id, ScheduleException.date.between(first, last)
+            )
+        )
+    }
+    total = timedelta(0)
+    day = first
+    while day <= last:
+        day_rules = [r for r in rules if r.day_of_week == day.weekday()]
+        total += slotmath.working_time_between(_windows_for(day, day_rules, exceptions.get(day), tz), start, end)
+        day += timedelta(days=1)
+    return total
 
 
 async def _day_context(
@@ -563,7 +593,9 @@ async def expire_pending(
 ) -> list[Booking]:
     """Pending-записи, на которые владелец не ответил за pending_timeout_minutes.
 
-    Таймер идёт с момента доставки уведомления (notified_at), а если его нет — с создания записи.
+    Таймер идёт с момента доставки уведомления (notified_at), а если его нет — с создания записи,
+    и только в рабочие часы СТО (график + исключения): ночью, в обед и в выходной он стоит. Заявка,
+    пришедшая в 23:00, истечёт не раньше чем через pending_timeout_minutes после открытия.
     require_delivery=True (бот работает): запись, о которой владелец ещё не узнал, не истекает, пока
     идут повторы отправки (NOTIFY_RETRY_WINDOW) — клиент не получает отказ из-за сбоя Telegram.
     Действие задаёт СТО: 'confirm' или 'reject'. SKIP LOCKED — безопасно при нескольких воркерах.
@@ -583,8 +615,14 @@ async def expire_pending(
         .where(*conditions)
         .with_for_update(of=Booking, skip_locked=True)
     )
-    expired = list(await session.scalars(stmt))
-    for booking in expired:
+    # SQL отбирает по обычным часам (необходимое условие), рабочее время досчитываем здесь
+    expired = []
+    for booking in list(await session.scalars(stmt)):
+        org = booking.organization
+        waited = await _working_time_between(session, org, booking.notified_at or booking.created_at, now)
+        if waited < timedelta(minutes=org.pending_timeout_minutes):
+            continue
+        expired.append(booking)
         booking.status = (
             BookingStatus.CONFIRMED
             if booking.organization.pending_timeout_action == "confirm"

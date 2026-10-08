@@ -1,5 +1,6 @@
 import datetime as dt
 import uuid
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from aiogram.filters import CommandObject
@@ -18,6 +19,7 @@ from app.services.telegram_service import (
     render_booking_message,
     render_today,
     telegram,
+    whatsapp_url,
 )
 from tests.conftest import FakeBot
 from tests.factories import ALMATY, booking_payload, local_dt, make_booking, make_world, next_weekday
@@ -25,6 +27,8 @@ from tests.factories import ALMATY, booking_payload, local_dt, make_booking, mak
 CHAT = 555_001
 DAY = next_weekday(3)
 UTC = dt.timezone.utc
+# Среда, 12:00 в Алматы: таймер pending идёт только в рабочие часы, поэтому «сейчас» в тестах закреплено
+WORK_NOW = dt.datetime(2030, 1, 16, 12, 0, tzinfo=ALMATY)
 
 
 # ───────────────────────────── рендер ─────────────────────────────
@@ -74,6 +78,40 @@ async def test_keyboards_per_status_and_callback_roundtrip(session):
     assert [btn.text for btn in booking_keyboard(b).inline_keyboard[0]] == ["🏁 Выполнено", "🚫 Отменить"]
     b.status = BookingStatus.REJECTED
     assert booking_keyboard(b) is None
+
+
+async def test_whatsapp_button_opens_chat_with_ready_text(session):
+    w = await make_world(session)
+    b = await make_booking(
+        session, w, start=dt.datetime(2030, 1, 16, 10, 0, tzinfo=ALMATY), client_name="Болат & Ко"
+    )
+    b.client_phone = "+7 (777) 123-45-67"  # в БД лежит E.164, но ссылка обязана пережить любой формат
+
+    rows = booking_keyboard(b).inline_keyboard
+    assert len(rows) == 2 and [btn.text for btn in rows[1]] == ["💬 Написать в WhatsApp"]
+    parts = urlsplit(rows[1][0].url)
+    assert parts.scheme + "://" + parts.netloc + parts.path == "https://wa.me/77771234567"
+    # текст закодирован целиком: ни пробелов, ни сырых & и кавычек в ссылке
+    assert not set(' &"') & set(parts.query.removeprefix("text="))
+    assert parse_qs(parts.query)["text"] == [
+        'Здравствуйте, Болат & Ко! Ваша запись в Nomad Auto на услугу "Замена масла" '
+        "(16.01.2030 в 10:00) предварительно подтверждена. Ждем вас! Адрес: Алматы, ул. Тестовая, 1"
+    ]
+
+    b.status = BookingStatus.CONFIRMED
+    text = parse_qs(urlsplit(whatsapp_url(b)).query)["text"][0]
+    assert "(16.01.2030 в 10:00) подтверждена." in text and "предварительно" not in text
+
+    for closed in (BookingStatus.REJECTED, BookingStatus.CANCELLED, BookingStatus.COMPLETED):
+        b.status = closed
+        assert booking_keyboard(b) is None
+
+
+async def test_whatsapp_button_drops_text_when_url_is_too_long(session):
+    w = await make_world(session)
+    w.org.address = "ул. Очень Длинная, 1 " * 14  # 294 символа: в кодировке ссылка длиннее лимита
+    b = await make_booking(session, w, start=local_dt(DAY, "10:00"))
+    assert whatsapp_url(b) == "https://wa.me/77011234567"
 
 
 async def test_render_today(session):
@@ -419,16 +457,18 @@ async def test_schedule_callback_rejects_unlinked_chat_and_bad_offset(session):
 async def test_expire_pending_rejects_or_confirms_per_org_setting(session):
     reject_w = await make_world(session, slug="a", pending_timeout_minutes=30, pending_timeout_action="reject")
     confirm_w = await make_world(session, slug="b", pending_timeout_minutes=30, pending_timeout_action="confirm")
-    old = dt.datetime.now(UTC) - dt.timedelta(minutes=45)
+    old = WORK_NOW - dt.timedelta(minutes=45)
 
     stale_reject = await make_booking(session, reject_w, start=local_dt(DAY, "10:00"), created_at=old)
     stale_confirm = await make_booking(session, confirm_w, start=local_dt(DAY, "10:00"), created_at=old)
-    fresh = await make_booking(session, reject_w, bay=1, start=local_dt(DAY, "10:00"))
+    fresh = await make_booking(
+        session, reject_w, bay=1, start=local_dt(DAY, "10:00"), created_at=WORK_NOW - dt.timedelta(minutes=5)
+    )
     confirmed = await make_booking(
         session, reject_w, start=local_dt(DAY, "12:00"), created_at=old, status=BookingStatus.CONFIRMED
     )
 
-    expired = await booking_service.expire_pending(session)
+    expired = await booking_service.expire_pending(session, now=WORK_NOW)
     await session.commit()
     assert {b.id for b in expired} == {stale_reject.id, stale_confirm.id}
 
@@ -442,10 +482,10 @@ async def test_expire_pending_rejects_or_confirms_per_org_setting(session):
 
 async def test_expiry_refreshes_telegram_message(session, fake_bot):
     w = await make_world(session, chat_id=CHAT, pending_timeout_minutes=10)
-    old = dt.datetime.now(UTC) - dt.timedelta(minutes=20)
+    old = WORK_NOW - dt.timedelta(minutes=20)
     b = await make_booking(session, w, start=local_dt(DAY, "10:00"), created_at=old, tg_message_id=4242)
 
-    await booking_service.expire_pending(session)
+    await booking_service.expire_pending(session, now=WORK_NOW)
     await session.commit()
     await telegram.refresh_booking_message(b.id)
 

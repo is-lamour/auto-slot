@@ -3,9 +3,11 @@
 import asyncio
 import html
 import logging
+import re
 import time
 import uuid
 from datetime import date, datetime, timezone
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot
@@ -22,6 +24,7 @@ from app.services import booking_service
 log = logging.getLogger(__name__)
 
 _WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+WHATSAPP_URL_MAX = 2048
 
 STATUS_LINES: dict[BookingStatus, str] = {
     BookingStatus.PENDING: "",
@@ -92,15 +95,34 @@ def render_booking_message(booking: Booking, now: datetime | None = None) -> str
     return "\n".join(lines)
 
 
+def whatsapp_url(booking: Booking) -> str:
+    """wa.me-ссылка на чат с клиентом с готовым текстом: мастеру остаётся нажать «Отправить»."""
+    org = booking.organization
+    start = booking.start_time.astimezone(ZoneInfo(org.timezone))
+    confirmed = "подтверждена" if booking.status == BookingStatus.CONFIRMED else "предварительно подтверждена"
+    text = (
+        f"Здравствуйте, {booking.client_name}! Ваша запись в {org.name} на услугу "
+        f'"{booking.service_name}" ({start:%d.%m.%Y} в {start:%H:%M}) {confirmed}. '
+        f"Ждем вас! Адрес: {org.address}"
+    )
+    base = "https://wa.me/" + re.sub(r"\D", "", booking.client_phone)
+    url = f"{base}?text={quote(text, safe='')}"
+    # Слишком длинную ссылку Telegram может отклонить вместе со всей карточкой — тогда открываем чат без текста
+    return url if len(url) <= WHATSAPP_URL_MAX else base
+
+
 def booking_keyboard(booking: Booking) -> InlineKeyboardMarkup | None:
     def btn(text: str, action: str) -> InlineKeyboardButton:
         return InlineKeyboardButton(text=text, callback_data=BookingCb(action=action, id=booking.id).pack())
 
     if booking.status == BookingStatus.PENDING:
-        return InlineKeyboardMarkup(inline_keyboard=[[btn("✅ Подтвердить", "c"), btn("❌ Отклонить", "r")]])
-    if booking.status == BookingStatus.CONFIRMED:
-        return InlineKeyboardMarkup(inline_keyboard=[[btn("🏁 Выполнено", "d"), btn("🚫 Отменить", "x")]])
-    return None
+        actions = [btn("✅ Подтвердить", "c"), btn("❌ Отклонить", "r")]
+    elif booking.status == BookingStatus.CONFIRMED:
+        actions = [btn("🏁 Выполнено", "d"), btn("🚫 Отменить", "x")]
+    else:
+        return None
+    whatsapp = InlineKeyboardButton(text="💬 Написать в WhatsApp", url=whatsapp_url(booking))
+    return InlineKeyboardMarkup(inline_keyboard=[actions, [whatsapp]])
 
 
 def _booking_rows(bookings: list[Booking], tz: ZoneInfo) -> str:

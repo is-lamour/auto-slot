@@ -217,6 +217,7 @@ export const ta = {
     autoConfirmOff: "Заявки ждут вашего подтверждения: кнопки в разделе «Записи» и в Telegram.",
     pendingMinutes: "Сколько ждать ответа, минут",
     pendingMinutesInvalid: "От 1 до 1440 минут",
+    pendingMinutesHint: "Таймер идёт только в рабочие часы",
     pendingAction: "Если не ответили вовремя",
     pendingActions: { reject: "Отклонить заявку", confirm: "Подтвердить автоматически" },
     notSaved: "Не сохранено. Проверьте:",
