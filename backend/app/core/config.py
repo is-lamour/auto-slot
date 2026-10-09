@@ -37,6 +37,8 @@ class Settings(BaseSettings):
 
     # --- Вход по паролю и приглашения -----------------------------------------
     invite_ttl_hours: int = 48
+    # Сессия «вход как владелец/СТО» из суперадминки: короткая, живёт только во вкладке браузера
+    impersonation_session_hours: int = 4
     # Стоимость bcrypt. В тестах понижается (BCRYPT_ROUNDS=4), в проде оставить 12
     bcrypt_rounds: int = 12
 

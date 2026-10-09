@@ -1,5 +1,6 @@
 import type {
   InviteCreated,
+  SuperadminInviteLink,
   SuperadminCompany,
   SuperadminCompanyDetail,
   SuperadminCompanyInput,
@@ -74,3 +75,20 @@ export const revokeInvite = (id: string) => authed<void>(`/invites/${encodeURICo
 
 export const setUserActive = (id: string, is_active: boolean) =>
   authed<TeamUser>(`/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ is_active }) });
+
+/** Одноразовая ссылка входа в кабинет владельца сети (режим поддержки: сессия живёт только во вкладке). */
+export const loginAsOwner = (companyId: string, userId?: string) =>
+  authed<SuperadminLoginLink>(`/companies/${encodeURIComponent(companyId)}/login-as-owner`, {
+    method: "POST",
+    ...(userId ? { body: JSON.stringify({ user_id: userId }) } : {}),
+  });
+
+/** Повторно показать ссылку живого приглашения суперадмина (409 — сменился секрет, перевыпустите). */
+export const getInviteLink = (id: string) => authed<SuperadminInviteLink>(`/invites/${encodeURIComponent(id)}/link`);
+
+export const reissueInvite = (id: string) =>
+  authed<InviteCreated>(`/invites/${encodeURIComponent(id)}/reissue`, { method: "POST" });
+
+/** «Вернуть доступ»: ссылка, по которой существующий владелец/сотрудник задаст новый пароль. */
+export const createResetInvite = (userId: string) =>
+  authed<InviteCreated>(`/users/${encodeURIComponent(userId)}/reset-invite`, { method: "POST" });

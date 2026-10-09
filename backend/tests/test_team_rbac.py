@@ -78,7 +78,10 @@ async def test_role_matrix(client, session, role, method, path, body, allowed):
     if role in allowed:
         assert r.status_code in (200, 201), (role, r.status_code, r.text)
     else:
-        assert r.status_code == 403 and r.json()["code"] == "role_forbidden", (role, r.status_code, r.text)
+        # настройки СТО — только владелец (role_forbidden), остальное зависит от выданных прав (permission_denied)
+        assert r.status_code == 403 and r.json()["code"] in ("role_forbidden", "permission_denied"), (
+            role, r.status_code, r.text,
+        )
 
 
 async def test_master_can_work_with_bookings(client, session):

@@ -1,10 +1,15 @@
-import { Network, Pencil, Plus, UserPlus } from "lucide-react";
+import { Link2, LogIn, Network, Pencil, Plus, RefreshCw, UserPlus } from "lucide-react";
 import { useState } from "react";
+import { createResetInvite, getInviteLink, loginAsOwner, reissueInvite } from "@/api/superadmin";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { formatPhoneDisplay } from "@/lib/format";
 import type { SuperadminCompany, SuperadminOrgListItem } from "@/types";
 import { CompanyDetailModal } from "./CompanyDetailModal";
 import { CompanyFormModal } from "./CompanyFormModal";
+import { InviteLinkModal } from "./InviteLinkModal";
 import { OwnerInviteModal } from "./OwnerInviteModal";
+import { describeError } from "./shared";
 
 type Modal =
   | { kind: "create" }
@@ -24,7 +29,79 @@ interface Props {
 /** Вкладка «Сети»: список сетей и всё, что с ними делает суперадмин. */
 export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }: Props) {
   const [modal, setModal] = useState<Modal | null>(null);
+  const [link, setLink] = useState<{ title: string; url: string; expiresAt: string; note?: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const close = () => setModal(null);
+
+  async function act(key: string, action: () => Promise<void>) {
+    setBusy(key);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Вход в кабинет владельца сети (режим поддержки). Вкладку открываем сразу по клику: после await браузер
+      счёл бы её всплывающей рекламой. Сессия живёт только в этой вкладке и обычный вход браузера не трогает. */
+  function enterAsOwner(c: SuperadminCompany) {
+    const tab = window.open("", "_blank");
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = c.name;
+      tab.document.body.textContent = "Готовим вход…";
+    }
+    void act(`enter:${c.id}`, async () => {
+      try {
+        const res = await loginAsOwner(c.id);
+        if (tab) tab.location.href = res.login_url;
+        else
+          setLink({
+            title: `Вход в кабинет: ${c.name}`,
+            url: res.login_url,
+            expiresAt: new Date(Date.now() + res.expires_in_minutes * 60_000).toISOString(),
+            note: "Браузер не разрешил открыть вкладку. Откройте ссылку вручную.",
+          });
+      } catch (err) {
+        tab?.close();
+        throw err;
+      }
+    });
+  }
+
+  const showInviteLink = (c: SuperadminCompany, inviteId: string) =>
+    act(`link:${c.id}`, async () => {
+      const res = await getInviteLink(inviteId);
+      setLink({ title: `Приглашение владельца: ${c.name}`, url: res.invite_url, expiresAt: res.expires_at });
+    });
+
+  const reissue = (c: SuperadminCompany, inviteId: string) =>
+    act(`reissue:${c.id}`, async () => {
+      const res = await reissueInvite(inviteId);
+      setLink({
+        title: `Новое приглашение: ${c.name}`,
+        url: res.invite_url,
+        expiresAt: res.expires_at,
+        note: "Прежняя ссылка отозвана.",
+      });
+      onChanged();
+    });
+
+  const resetAccess = (c: SuperadminCompany, userId: string) =>
+    act(`reset:${c.id}`, async () => {
+      const res = await createResetInvite(userId);
+      setLink({
+        title: `Вернуть доступ: ${c.name}`,
+        url: res.invite_url,
+        expiresAt: res.expires_at,
+        note: "По ссылке владелец задаст новый пароль; имя, номер и права останутся прежними.",
+      });
+      onChanged();
+    });
 
   return (
     <section className="space-y-3" aria-label="Сети СТО">
@@ -37,6 +114,8 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
           Новая сеть
         </Button>
       </div>
+
+      {error && <Alert>{error}</Alert>}
 
       {companies.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-muted-foreground">
@@ -51,8 +130,56 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
                 <p className="text-sm text-muted-foreground">
                   {c.slug ? <code>/b/{c.slug}</code> : "без витрины"} · филиалов: {c.branches_count}
                 </p>
+                <OwnerLine company={c} />
               </div>
               <div className="flex flex-wrap gap-2">
+                {c.owner?.state === "active" && c.owner.user_id && (
+                  <>
+                    <Button
+                      size="md"
+                      aria-label={`Войти в панель: ${c.name}`}
+                      disabled={busy === `enter:${c.id}` || c.branches_count === 0}
+                      title={c.branches_count === 0 ? "В сети нет филиалов" : undefined}
+                      onClick={() => enterAsOwner(c)}
+                    >
+                      <LogIn className="size-4" aria-hidden />
+                      {busy === `enter:${c.id}` ? "Открываем…" : "Войти в панель"}
+                    </Button>
+                    <Button
+                      size="md"
+                      variant="outline"
+                      aria-label={`Перевыпустить доступ: ${c.name}`}
+                      disabled={busy === `reset:${c.id}`}
+                      onClick={() => void resetAccess(c, c.owner!.user_id!)}
+                    >
+                      <RefreshCw className="size-4" aria-hidden />
+                      Перевыпустить доступ
+                    </Button>
+                  </>
+                )}
+                {c.owner?.state === "pending" && c.owner.invite_id && (
+                  <>
+                    <Button
+                      size="md"
+                      aria-label={`Скопировать ссылку приглашения: ${c.name}`}
+                      disabled={busy === `link:${c.id}`}
+                      onClick={() => void showInviteLink(c, c.owner!.invite_id!)}
+                    >
+                      <Link2 className="size-4" aria-hidden />
+                      Скопировать ссылку
+                    </Button>
+                    <Button
+                      size="md"
+                      variant="outline"
+                      aria-label={`Перевыпустить приглашение: ${c.name}`}
+                      disabled={busy === `reissue:${c.id}`}
+                      onClick={() => void reissue(c, c.owner!.invite_id!)}
+                    >
+                      <RefreshCw className="size-4" aria-hidden />
+                      Перевыпустить
+                    </Button>
+                  </>
+                )}
                 <Button size="md" aria-label={`Открыть сеть: ${c.name}`} onClick={() => setModal({ kind: "detail", company: c })}>
                   <Network className="size-4" aria-hidden />
                   Открыть
@@ -71,6 +198,9 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
         </ul>
       )}
 
+      {link && (
+        <InviteLinkModal title={link.title} url={link.url} expiresAt={link.expiresAt} note={link.note} onClose={() => setLink(null)} />
+      )}
       {modal?.kind === "create" && (
         <CompanyFormModal
           onClose={close}
@@ -116,4 +246,14 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
       )}
     </section>
   );
+}
+
+/** Статус владельца сети: активен / ждёт активации / отключён / не назначен. */
+function OwnerLine({ company }: { company: SuperadminCompany }) {
+  const owner = company.owner;
+  if (!owner || owner.state === "none") return <p className="text-sm text-muted-foreground">Владельца нет</p>;
+  if (owner.state === "pending") return <p className="text-sm font-medium">Инвайт ожидает активации</p>;
+  const who = `${owner.name ?? ""}${owner.phone ? ` (${formatPhoneDisplay(owner.phone)})` : ""}`;
+  if (owner.state === "disabled") return <p className="text-sm text-danger">Владелец отключён: {who}</p>;
+  return <p className="text-sm">Активен: {who}</p>;
 }

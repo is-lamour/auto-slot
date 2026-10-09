@@ -11,6 +11,7 @@ import AuthPage from "@/pages/admin/AuthPage";
 import BaysPage from "@/pages/admin/BaysPage";
 import BookingsPage from "@/pages/admin/BookingsPage";
 import HistoryPage from "@/pages/admin/HistoryPage";
+import ProfilePage from "@/pages/admin/ProfilePage";
 import LoginPage from "@/pages/admin/LoginPage";
 import SchedulePage from "@/pages/admin/SchedulePage";
 import ServicesPage from "@/pages/admin/ServicesPage";
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="services" element={<RequireRole section="services"><ServicesPage /></RequireRole>} />
             <Route path="bays" element={<RequireRole section="bays"><BaysPage /></RequireRole>} />
             <Route path="schedule" element={<RequireRole section="schedule"><SchedulePage /></RequireRole>} />
+            <Route path="profile" element={<ProfilePage />} />
             <Route path="team" element={<RequireRole section="team"><TeamPage /></RequireRole>} />
             <Route path="settings" element={<RequireRole section="settings"><SettingsPage /></RequireRole>} />
           </Route>

@@ -1,14 +1,23 @@
 """Админ-эндпоинты настройки СТО: посты, услуги, профиль/тема, расписание.
 
-Права: список постов и услуг читают все роли (сетка записей и Quick Booking мастера без них не работают),
-изменения постов, услуг и графика — OWNER и MANAGER, профиль и настройки — только OWNER."""
+Права (permissions): списки постов и услуг читает любой, кто работает с записями или управляет ими (сетка записей
+и Quick Booking без них не работают); изменения — services:manage, bays:manage, schedule:manage;
+профиль и настройки СТО — только OWNER."""
 
 import uuid
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, require_owner, require_staff_manager
+from app.api.deps import get_current_admin, require_owner, require_permission
+from app.core.permissions import (
+    BAYS_MANAGE,
+    BOOKINGS_CANCEL,
+    BOOKINGS_READ,
+    BOOKINGS_WRITE,
+    SCHEDULE_MANAGE,
+    SERVICES_MANAGE,
+)
 from app.core.database import get_session
 from app.models import Organization
 from app.schemas.admin_config import (
@@ -34,14 +43,19 @@ router = APIRouter(prefix="/admin", tags=["admin: settings"], dependencies=[Depe
 # ─────────────────────────────── посты ───────────────────────────────
 
 
-@router.get("/work-bays", response_model=list[BayOut], summary="Посты: активные и архивные")
+@router.get(
+    "/work-bays",
+    response_model=list[BayOut],
+    summary="Посты: активные и архивные",
+    dependencies=[Depends(require_permission(BOOKINGS_READ, BOOKINGS_WRITE, BOOKINGS_CANCEL, BAYS_MANAGE))],
+)
 async def list_work_bays(
     org: Organization = Depends(get_current_admin), session: AsyncSession = Depends(get_session)
 ) -> list[BayOut]:
     return [BayOut.model_validate(b) for b in await admin_service.list_bays(session, org)]
 
 
-@router.post("/work-bays", response_model=BayOut, status_code=201, summary="Добавить пост", dependencies=[Depends(require_staff_manager)])
+@router.post("/work-bays", response_model=BayOut, status_code=201, summary="Добавить пост", dependencies=[Depends(require_permission(BAYS_MANAGE))])
 async def create_work_bay(
     payload: BayCreate,
     org: Organization = Depends(get_current_admin),
@@ -56,7 +70,7 @@ async def create_work_bay(
     "/work-bays/{bay_id}",
     response_model=BayOut,
     summary="Переименовать / изменить порядок / отключить пост",
-    dependencies=[Depends(require_staff_manager)],
+    dependencies=[Depends(require_permission(BAYS_MANAGE))],
     responses={409: {"description": "Пост с активными будущими записями нельзя отключить (code=bay_has_active_bookings)"}},
 )
 async def update_work_bay(
@@ -73,14 +87,19 @@ async def update_work_bay(
 # ─────────────────────────────── услуги ───────────────────────────────
 
 
-@router.get("/services", response_model=list[ServiceOut], summary="Услуги: активные и скрытые")
+@router.get(
+    "/services",
+    response_model=list[ServiceOut],
+    summary="Услуги: активные и скрытые",
+    dependencies=[Depends(require_permission(BOOKINGS_READ, BOOKINGS_WRITE, BOOKINGS_CANCEL, SERVICES_MANAGE))],
+)
 async def list_services(
     org: Organization = Depends(get_current_admin), session: AsyncSession = Depends(get_session)
 ) -> list[ServiceOut]:
     return [ServiceOut.model_validate(s) for s in await admin_service.list_services(session, org)]
 
 
-@router.post("/services", response_model=ServiceOut, status_code=201, summary="Добавить услугу", dependencies=[Depends(require_staff_manager)])
+@router.post("/services", response_model=ServiceOut, status_code=201, summary="Добавить услугу", dependencies=[Depends(require_permission(SERVICES_MANAGE))])
 async def create_service(
     payload: ServiceCreate,
     org: Organization = Depends(get_current_admin),
@@ -95,7 +114,7 @@ async def create_service(
     "/services/{service_id}",
     response_model=ServiceOut,
     summary="Изменить услугу / скрыть (is_active=false)",
-    dependencies=[Depends(require_staff_manager)],
+    dependencies=[Depends(require_permission(SERVICES_MANAGE))],
 )
 async def update_service(
     service_id: uuid.UUID,
@@ -175,7 +194,7 @@ async def _schedule_out(session: AsyncSession, org: Organization) -> ScheduleOut
 
 
 @router.get(
-    "/schedule", response_model=ScheduleOut, summary="Недельный график и будущие исключения", dependencies=[Depends(require_staff_manager)]
+    "/schedule", response_model=ScheduleOut, summary="Недельный график и будущие исключения", dependencies=[Depends(require_permission(SCHEDULE_MANAGE))]
 )
 async def get_schedule(
     org: Organization = Depends(get_current_admin), session: AsyncSession = Depends(get_session)
@@ -187,7 +206,7 @@ async def get_schedule(
     "/schedule",
     response_model=ScheduleOut,
     summary="Заменить недельный график целиком (7 дней; несколько окон в день = перерыв)",
-    dependencies=[Depends(require_staff_manager)],
+    dependencies=[Depends(require_permission(SCHEDULE_MANAGE))],
 )
 async def replace_schedule(
     payload: ScheduleUpdate,
@@ -204,7 +223,7 @@ async def replace_schedule(
     response_model=ExceptionOut,
     status_code=201,
     summary="Выходной или разовая рабочая смена на дату",
-    dependencies=[Depends(require_staff_manager)],
+    dependencies=[Depends(require_permission(SCHEDULE_MANAGE))],
 )
 async def create_schedule_exception(
     payload: ExceptionCreate,
@@ -217,7 +236,7 @@ async def create_schedule_exception(
 
 
 @router.delete(
-    "/schedule/exceptions/{exception_id}", status_code=204, summary="Удалить исключение", dependencies=[Depends(require_staff_manager)]
+    "/schedule/exceptions/{exception_id}", status_code=204, summary="Удалить исключение", dependencies=[Depends(require_permission(SCHEDULE_MANAGE))]
 )
 async def delete_schedule_exception(
     exception_id: uuid.UUID,

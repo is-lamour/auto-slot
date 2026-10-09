@@ -316,7 +316,7 @@ describe("раздел «Команда»", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/admin/team/invites/i1")).toBe(true));
   });
 
-  it("приглашение: роль, филиал, телефон → ссылка показывается один раз", async () => {
+  it("приглашение: шаблон, филиал, телефон → ссылка показывается один раз", async () => {
     const calls = mockApi(
       meByHeader("OWNER"),
       teamRoute,
@@ -331,7 +331,7 @@ describe("раздел «Команда»", () => {
 
     await u.click(await screen.findByRole("button", { name: "Пригласить сотрудника" }));
     const dialog = await screen.findByRole("dialog");
-    await u.selectOptions(within(dialog).getByLabelText("Роль"), "MANAGER");
+    await u.click(within(dialog).getByRole("button", { name: "Администратор / Менеджер" }));
     await u.selectOptions(within(dialog).getByLabelText("Филиал"), "b1");
     await u.type(within(dialog).getByLabelText(/Телефон/), "7025556677");
     await u.click(within(dialog).getByRole("button", { name: "Создать ссылку" }));
@@ -341,19 +341,34 @@ describe("раздел «Команда»", () => {
       expect(c).toBeDefined();
       return c!;
     });
-    expect(post.body).toEqual({ role: "MANAGER", organization_id: "b1", phone: "+77025556677" });
+    expect(post.body).toEqual({
+      role: "MANAGER",
+      permissions: [
+        "bookings:read", "bookings:write", "bookings:cancel", "clients:view_phone",
+        "services:manage", "bays:manage", "schedule:manage",
+      ],
+      organization_id: "b1",
+      phone: "+77025556677",
+    });
     expect(await screen.findByText("https://autoslot.kz/invite/accept?token=SECRET-TOKEN")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Копировать/ })).toBeInTheDocument();
   });
 
-  it("приглашение в список ролей не включает владельца", async () => {
+  it("в окне приглашения по умолчанию применён шаблон «Мастер»: только чтение и запись, без телефонов и настроек", async () => {
     mockApi(meByHeader("OWNER"), teamRoute, emptyDay);
     const u = userEvent.setup();
     renderAt("/admin/team");
 
     await u.click(await screen.findByRole("button", { name: "Пригласить сотрудника" }));
-    const roles = within(await screen.findByRole("dialog")).getByLabelText("Роль");
-    expect(within(roles).getAllByRole("option").map((o) => o.textContent)).toEqual(["Менеджер", "Мастер"]);
+    const dialog = await screen.findByRole("dialog");
+    const checked = within(dialog).getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked);
+    expect(checked.map((c) => c.closest("label")?.textContent)).toEqual([
+      expect.stringContaining("Видеть расписание"),
+      expect.stringContaining("Создавать записи"),
+    ]);
+    expect(within(dialog).getByRole("button", { name: "Мастер / Механик" })).toHaveAttribute("aria-pressed", "true");
+    // роли «Владелец» среди вариантов нет вовсе: роль выводится из выбранных прав
+    expect(within(dialog).queryByText("Владелец")).not.toBeInTheDocument();
   });
 
   it("неполный телефон в приглашении не отправляется", async () => {

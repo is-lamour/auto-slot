@@ -115,13 +115,14 @@ async def test_deactivated_station_closes_staff_sessions(client, session):
     assert (await client.get(BOOKINGS, params=DAY, headers=user_headers(user))).status_code == 401
 
 
-async def test_role_change_applies_without_new_token(client, session):
+async def test_permission_change_applies_without_new_token(client, session):
+    """Права читаются из БД на каждый запрос: сменили список прав — действует сразу, без нового входа."""
     w = await make_world(session)
     user = await make_user(session, role=UserRole.MANAGER, org=w.org)
     headers = user_headers(user)
     assert (await client.get("/api/v1/admin/schedule", headers=headers)).status_code == 200
 
-    user.role = UserRole.MASTER
+    user.permissions = ["bookings:read", "bookings:write"]
     await session.commit()
 
     assert (await client.get("/api/v1/admin/schedule", headers=headers)).status_code == 403

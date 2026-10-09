@@ -1,6 +1,14 @@
 import { Plus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { getCompanyDetail, revokeInvite, setUserActive, updateOrganization } from "@/api/superadmin";
+import {
+  createResetInvite,
+  getCompanyDetail,
+  getInviteLink,
+  reissueInvite,
+  revokeInvite,
+  setUserActive,
+  updateOrganization,
+} from "@/api/superadmin";
 import { Modal } from "@/components/admin/Modal";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -8,6 +16,7 @@ import { inputClass } from "@/components/ui/Field";
 import { ta } from "@/lib/adminStrings";
 import { formatPhoneDisplay } from "@/lib/format";
 import type { SuperadminCompany, SuperadminCompanyDetail, SuperadminOrgListItem } from "@/types";
+import { InviteLinkModal } from "./InviteLinkModal";
 import { CopyButton, describeError } from "./shared";
 
 interface Props {
@@ -27,6 +36,7 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attachId, setAttachId] = useState("");
+  const [link, setLink] = useState<{ title: string; url: string; expiresAt: string; note?: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -159,15 +169,38 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                         {formatPhoneDisplay(u.phone)}
                         {!u.is_active && <span className="ml-2 text-danger">отключён</span>}
                       </span>
-                      <Button
-                        size="md"
-                        variant="ghost"
-                        disabled={busy}
-                        aria-label={`${u.is_active ? "Отключить" : "Включить"}: ${u.full_name}`}
-                        onClick={() => void run(() => setUserActive(u.id, !u.is_active))}
-                      >
-                        {u.is_active ? "Отключить" : "Включить"}
-                      </Button>
+                      <span className="flex gap-1">
+                        {u.is_active && (
+                          <Button
+                            size="md"
+                            variant="ghost"
+                            disabled={busy}
+                            aria-label={`Вернуть доступ: ${u.full_name}`}
+                            onClick={() =>
+                              void run(async () => {
+                                const res = await createResetInvite(u.id);
+                                setLink({
+                                  title: `Вернуть доступ: ${u.full_name}`,
+                                  url: res.invite_url,
+                                  expiresAt: res.expires_at,
+                                  note: "По ссылке сотрудник задаст новый пароль; имя, номер и права останутся прежними.",
+                                });
+                              })
+                            }
+                          >
+                            Вернуть доступ
+                          </Button>
+                        )}
+                        <Button
+                          size="md"
+                          variant="ghost"
+                          disabled={busy}
+                          aria-label={`${u.is_active ? "Отключить" : "Включить"}: ${u.full_name}`}
+                          onClick={() => void run(() => setUserActive(u.id, !u.is_active))}
+                        >
+                          {u.is_active ? "Отключить" : "Включить"}
+                        </Button>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -184,9 +217,44 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                         {ta.roles[i.role]} · {i.organization_name ?? "вся сеть"}
                         {i.phone && ` · ${formatPhoneDisplay(i.phone)}`}
                       </span>
-                      <Button size="md" variant="ghost" disabled={busy} onClick={() => void run(() => revokeInvite(i.id))}>
-                        Отозвать
-                      </Button>
+                      <span className="flex gap-1">
+                        <Button
+                          size="md"
+                          variant="ghost"
+                          disabled={busy}
+                          aria-label={`Показать ссылку: ${ta.roles[i.role]}${i.organization_name ? ` · ${i.organization_name}` : ""}`}
+                          onClick={() =>
+                            void run(async () => {
+                              const res = await getInviteLink(i.id);
+                              setLink({ title: "Ссылка приглашения", url: res.invite_url, expiresAt: res.expires_at });
+                            })
+                          }
+                        >
+                          Ссылка
+                        </Button>
+                        <Button
+                          size="md"
+                          variant="ghost"
+                          disabled={busy}
+                          aria-label={`Перевыпустить приглашение: ${ta.roles[i.role]}${i.organization_name ? ` · ${i.organization_name}` : ""}`}
+                          onClick={() =>
+                            void run(async () => {
+                              const res = await reissueInvite(i.id);
+                              setLink({
+                                title: "Новое приглашение",
+                                url: res.invite_url,
+                                expiresAt: res.expires_at,
+                                note: "Прежняя ссылка отозвана.",
+                              });
+                            })
+                          }
+                        >
+                          Перевыпустить
+                        </Button>
+                        <Button size="md" variant="ghost" disabled={busy} onClick={() => void run(() => revokeInvite(i.id))}>
+                          Отозвать
+                        </Button>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -195,6 +263,9 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
           </>
         )}
       </div>
+      {link && (
+        <InviteLinkModal title={link.title} url={link.url} expiresAt={link.expiresAt} note={link.note} onClose={() => setLink(null)} />
+      )}
     </Modal>
   );
 }

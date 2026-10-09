@@ -19,7 +19,7 @@ from aiogram.types import (
 
 from app.bot.callbacks import ACTION_TO_STATUS, ACTION_TOAST, BookingCb, ScheduleCb
 from app.core import database
-from app.core.errors import Forbidden, InvalidTransition, NotFound
+from app.core.errors import Conflict, Forbidden, InvalidTransition, NotFound, Unauthorized
 from app.services import auth_service, booking_service, organization_service
 from app.services.telegram_service import (
     booking_keyboard,
@@ -96,6 +96,11 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         await cmd_login(message)
         return
 
+    if token.startswith(auth_service.TELEGRAM_LINK_PREFIX):
+        # Привязка Telegram к аккаунту сотрудника (ссылка из /admin/profile)
+        await _link_account(message, token[len(auth_service.TELEGRAM_LINK_PREFIX):])
+        return
+
     owner_id: int | None = None
     if message.chat.type != "private":
         owner_id, problem = await _group_binder(message)
@@ -125,6 +130,32 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         f"✅ Чат привязан к СТО <b>{e(org.name)}</b>.\n\n"
         "Сюда будут приходить новые записи с кнопками подтверждения.\n"
         "Команда /schedule — расписание на сегодня и завтра.",
+        reply_markup=_reply_keyboard(message),
+    )
+
+
+async def _link_account(message: Message, token: str) -> None:
+    """Привязывает Telegram-аккаунт того, кто открыл ссылку, к сотруднику, выпустившему её в кабинете."""
+    if message.chat.type != "private" or message.from_user is None:
+        await message.answer("🔒 Привязать аккаунт можно только в личном чате с ботом.")
+        return
+    async with database.SessionLocal() as session:
+        try:
+            user = await auth_service.consume_link_token(session, token)
+            await auth_service.link_telegram(session, user, message.from_user.id)
+            await session.commit()
+            name = user.full_name
+        except Unauthorized:
+            await session.rollback()
+            await message.answer("⚠️ Ссылка привязки недействительна или устарела. Создайте новую в кабинете.")
+            return
+        except Conflict as exc:
+            await session.rollback()
+            await message.answer(f"⚠️ {e(exc.message)}")
+            return
+    await message.answer(
+        f"✅ Telegram привязан к аккаунту <b>{e(name)}</b>.\n"
+        "Теперь команда /login выдаёт ссылку входа в ваш кабинет.",
         reply_markup=_reply_keyboard(message),
     )
 
@@ -226,17 +257,36 @@ async def cmd_login(message: Message) -> None:
         )
         return
 
+    # id личного чата равен id пользователя Telegram
+    telegram_id = message.chat.id
+    network_hint = ""
     async with database.SessionLocal() as session:
-        org = await organization_service.get_for_chat(session, message.chat.id)
-        if org is None:
-            await message.answer(NOT_LINKED)
-            return
-        if not org.is_active:
-            await message.answer("⛔ Доступ к админке этого СТО отключён. Свяжитесь с поддержкой AutoSlot.")
-            return
-        token, ttl = await auth_service.issue_magic_token(session, org)
-        await session.commit()
-        org_name = org.name
+        # Сотрудник с привязанным Telegram входит в свой кабинет (владелец сети — со всеми филиалами),
+        # даже если его личный чат не привязан ни к одному СТО
+        user = await auth_service.find_user_by_telegram(session, telegram_id)
+        if user is not None:
+            if not await auth_service.user_can_login(session, user):
+                await message.answer("⛔ Доступ к кабинету отключён. Свяжитесь с владельцем или поддержкой AutoSlot.")
+                return
+            token, ttl = await auth_service.issue_user_token(session, user)
+            await session.commit()
+            title = f"Вход в кабинет — {user.full_name}"
+        else:
+            org = await organization_service.get_for_chat(session, message.chat.id)
+            if org is None:
+                await message.answer(NOT_LINKED)
+                return
+            if not org.is_active:
+                await message.answer("⛔ Доступ к админке этого СТО отключён. Свяжитесь с поддержкой AutoSlot.")
+                return
+            token, ttl = await auth_service.issue_magic_token(session, org)
+            await session.commit()
+            title = f"Вход в админку {org.name}"
+            if org.company_id is not None:
+                network_hint = (
+                    "\n\nВладелец сети? Эта ссылка открывает только этот филиал. Чтобы входить сразу во все, "
+                    "привяжите Telegram в кабинете: «Профиль» → «Привязать Telegram»."
+                )
 
     login_url = auth_service.build_login_url(token)
     keyboard = _reply_keyboard(message)
@@ -247,9 +297,9 @@ async def cmd_login(message: Message) -> None:
     )
     # У сообщения один reply_markup: inline-кнопка (если есть) или reply-клавиатура
     await message.answer(
-        f"🔑 <b>Вход в админку {e(org_name)}</b>\n\n"
+        f"🔑 <b>{e(title)}</b>\n\n"
         f"<code>{e(login_url)}</code>\n\n"
-        f"Ссылка одноразовая и действует {ttl} мин. Никому её не пересылайте.",
+        f"Ссылка одноразовая и действует {ttl} мин. Никому её не пересылайте." + network_hint,
         link_preview_options=LinkPreviewOptions(is_disabled=True),
         reply_markup=inline or keyboard,
     )

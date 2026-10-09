@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.permissions import default_permissions
 from app.core.security import hash_password
 from app.models import (
     Booking,
@@ -167,8 +168,12 @@ async def make_user(
     password: str = PASSWORD,
     full_name: str = "Айбек Тестов",
     is_active: bool = True,
+    permissions: list[str] | None = None,
+    title: str | None = None,
+    telegram_user_id: int | None = None,
 ) -> User:
-    """Сотрудник. org задан — доступ к одному СТО; только company (роль OWNER) — ко всей сети."""
+    """Сотрудник. org задан — доступ к одному СТО; только company (роль OWNER) — ко всей сети.
+    permissions не заданы — права по умолчанию для роли (как у приглашённого без явного списка)."""
     user = User(
         phone=phone or f"+7702{next(_user_phone_seq):07d}",
         password_hash=hash_password(password),
@@ -177,6 +182,9 @@ async def make_user(
         organization_id=org.id if org else None,
         role=role,
         is_active=is_active,
+        title=title,
+        permissions=default_permissions(role.value) if permissions is None else permissions,
+        telegram_user_id=telegram_user_id,
     )
     session.add(user)
     await session.commit()

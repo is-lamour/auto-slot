@@ -91,7 +91,29 @@ export interface AccessToken {
   access_token: string;
   token_type: string;
   expires_in: number;
+  /** tab — вход суперадмина: токен хранится только во вкладке и не затирает обычный вход браузера */
+  session?: "persistent" | "tab";
+  impersonated?: boolean;
 }
+
+/** Кого впустит ссылка входа (токен не расходуется) */
+export interface MagicLinkPreview {
+  kind: "organization" | "user";
+  name: string;
+  detail: string | null;
+  session: "persistent" | "tab";
+  impersonated: boolean;
+}
+
+export type PermissionCode =
+  | "bookings:read"
+  | "bookings:write"
+  | "bookings:cancel"
+  | "clients:view_phone"
+  | "services:manage"
+  | "bays:manage"
+  | "schedule:manage"
+  | "team:manage";
 
 export interface AdminOrganization {
   id: string;
@@ -127,6 +149,8 @@ export interface AdminBooking {
   client_name: string;
   /** null — запись мастера без телефона / без авто (клиент «с улицы») */
   client_phone: string | null;
+  /** true — у сотрудника нет права clients:view_phone: в client_phone только маска, настоящего номера нет */
+  client_phone_hidden?: boolean;
   car_brand_model: string | null;
   car_plate: string | null;
   comment: string | null;
@@ -342,11 +366,17 @@ export interface AdminUserRef {
   full_name: string;
   phone: string;
   role: UserRole;
+  title?: string | null;
 }
 
 /** GET /admin/auth/me: активный филиал + кто вошёл. Поля сверх AdminOrganization необязательны: старый ответ их не содержит. */
 export interface AdminMe extends AdminOrganization {
   role?: UserRole;
+  /** Что разрешено (у владельца — всё). Старый ответ без поля читается по роли */
+  permissions?: PermissionCode[];
+  telegram_linked?: boolean;
+  /** Сессия поддержки (вход суперадмина) */
+  impersonated?: boolean;
   /** null — вход по ссылке из Telegram (сотрудника в БД нет, права владельца СТО) */
   user?: AdminUserRef | null;
   company?: { id: string; name: string } | null;
@@ -363,6 +393,9 @@ export interface TeamUser {
   organization_id: string | null;
   /** null — владелец всей сети */
   organization_name: string | null;
+  title?: string | null;
+  permissions?: PermissionCode[];
+  telegram_linked?: boolean;
   created_at: string;
 }
 
@@ -374,6 +407,10 @@ export interface TeamInvite {
   organization_name: string | null;
   phone: string | null;
   full_name: string | null;
+  title?: string | null;
+  permissions?: PermissionCode[];
+  /** Приглашение «вернуть доступ» существующему сотруднику */
+  reset?: boolean;
   expires_at: string;
   created_at: string;
 }
@@ -389,6 +426,21 @@ export interface TeamInviteInput {
   /** E.164; задан — зарегистрироваться можно только с этим номером */
   phone?: string;
   full_name?: string;
+  title?: string;
+  permissions?: PermissionCode[];
+}
+
+/** PATCH /admin/team/users/{id}: только изменяемые поля */
+export interface TeamUserPatch {
+  is_active?: boolean;
+  /** "" — убрать должность */
+  title?: string;
+  permissions?: PermissionCode[];
+}
+
+export interface TelegramLink {
+  url: string;
+  expires_in_minutes: number;
 }
 
 export interface InviteCreated {
@@ -403,6 +455,9 @@ export interface InvitePreview {
   role: UserRole;
   phone: string | null;
   full_name: string | null;
+  title?: string | null;
+  /** «Вернуть доступ»: сотрудник уже есть, задаётся только новый пароль */
+  reset?: boolean;
 }
 
 export interface InviteAcceptInput {
@@ -428,6 +483,15 @@ export interface CompanyPublic {
   branches: BranchPublic[];
 }
 
+export interface SuperadminOwnerStatus {
+  /** active — владелец сети активен; pending — живое приглашение; disabled — отключён; none — нет */
+  state: "active" | "pending" | "disabled" | "none";
+  user_id?: string | null;
+  name?: string | null;
+  phone?: string | null;
+  invite_id?: string | null;
+}
+
 export interface SuperadminCompany {
   id: string;
   name: string;
@@ -436,6 +500,8 @@ export interface SuperadminCompany {
   booking_url: string | null;
   branches_count: number;
   created_at: string;
+  /** Старый ответ без поля — владельца нет */
+  owner?: SuperadminOwnerStatus;
 }
 
 export interface SuperadminCompanyDetail extends SuperadminCompany {
@@ -460,4 +526,9 @@ export interface SuperadminOwnerInviteInput {
   organization_id?: string;
   phone?: string;
   full_name?: string;
+}
+
+export interface SuperadminInviteLink {
+  invite_url: string;
+  expires_at: string;
 }

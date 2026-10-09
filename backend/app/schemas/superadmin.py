@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime
 
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -207,6 +207,16 @@ class CompanyPatch(PartialUpdate):
         return self
 
 
+class OwnerStatus(BaseModel):
+    """Владелец сети для вкладки «Сети»: активен / ждёт активации инвайта / отключён / не назначен."""
+
+    state: Literal["active", "pending", "disabled", "none"]
+    user_id: uuid.UUID | None = None
+    name: str | None = None
+    phone: str | None = None
+    invite_id: uuid.UUID | None = Field(default=None, description="Живое приглашение владельца (state=pending)")
+
+
 class CompanyListItem(BaseModel):
     id: uuid.UUID
     name: str
@@ -214,6 +224,12 @@ class CompanyListItem(BaseModel):
     booking_url: str | None = Field(description="Витрина сети; null, если slug не задан")
     branches_count: int
     created_at: datetime
+    owner: OwnerStatus = OwnerStatus(state="none")
+
+
+class InviteLink(BaseModel):
+    invite_url: str
+    expires_at: datetime
 
 
 class CompanyDetail(CompanyListItem):

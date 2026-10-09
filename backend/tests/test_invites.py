@@ -128,6 +128,8 @@ async def test_preview_shows_target_without_consuming(client, session):
             "role": "OWNER",
             "phone": "+77023334455",
             "full_name": "Нурлан",
+            "title": None,
+            "reset": False,
         }
 
 

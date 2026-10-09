@@ -12,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AdminPrincipal
 from app.core.errors import Forbidden, NotFound
+from app.core.permissions import ALL_PERMISSIONS, default_permissions
 from app.models import Invite, Organization, User, UserRole
-from app.schemas.team import InviteOut, TeamOut, UserOut
+from app.schemas.team import InviteOut, TeamOut, UserOut, UserUpdate
 from app.services import auth_service
 
 
@@ -27,6 +28,10 @@ def user_out(user: User, org_names: dict[uuid.UUID, str]) -> UserOut:
         company_id=user.company_id,
         organization_id=user.organization_id,
         organization_name=org_names.get(user.organization_id) if user.organization_id else None,
+        title=user.title,
+        # Владельцу доступно всё: в списке показываем полный набор, а не пустое поле в БД
+        permissions=list(ALL_PERMISSIONS) if user.role == UserRole.OWNER else list(user.permissions or []),
+        telegram_linked=user.telegram_user_id is not None,
         created_at=user.created_at,
     )
 
@@ -40,6 +45,9 @@ def invite_out(invite: Invite, org_names: dict[uuid.UUID, str]) -> InviteOut:
         organization_name=org_names.get(invite.organization_id) if invite.organization_id else None,
         phone=invite.phone,
         full_name=invite.full_name,
+        title=invite.title,
+        permissions=list(invite.permissions or []),
+        reset=invite.user_id is not None,
         expires_at=invite.expires_at,
         created_at=invite.created_at,
     )
@@ -87,6 +95,8 @@ async def create_invite(
     organization_id: uuid.UUID,
     phone: str | None,
     full_name: str | None,
+    title: str | None = None,
+    permissions: list[str] | None = None,
 ) -> tuple[Invite, str]:
     # Только в филиалы из своей зоны; чужой организации «не существует»
     if organization_id not in principal.branch_ids:
@@ -94,6 +104,8 @@ async def create_invite(
     org = await session.get(Organization, organization_id)
     if org is None:
         raise NotFound("Филиал не найден")
+    granted = default_permissions(role.value) if permissions is None else permissions
+    ensure_can_grant(principal, granted)
     return await auth_service.issue_invite(
         session,
         role=role,
@@ -101,6 +113,8 @@ async def create_invite(
         organization_id=org.id,
         phone=phone,
         full_name=full_name,
+        title=title,
+        permissions=granted,
     )
 
 
@@ -113,16 +127,34 @@ async def revoke_invite(session: AsyncSession, principal: AdminPrincipal, invite
     await session.execute(delete(Invite).where(Invite.id == invite.id))
 
 
-async def set_user_active(
-    session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID, is_active: bool
+def ensure_can_grant(principal: AdminPrincipal, permissions: list[str] | tuple[str, ...]) -> None:
+    """Выдать можно только то, что есть у самого: сотрудник с team:manage не поднимает права выше своих."""
+    extra = set(permissions) - principal.permissions
+    if extra:
+        raise Forbidden("Нельзя выдать права, которых нет у вас: " + ", ".join(sorted(extra)))
+
+
+async def update_user(
+    session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID, data: UserUpdate
 ) -> User:
+    """Увольнение/восстановление, должность и права сотрудника в зоне владельца (чужие id — 404)."""
     user = await session.scalar(select(User).where(User.id == user_id, _scope(User, principal)))
     if user is None:
         raise NotFound("Сотрудник не найден")
     if principal.user is not None and user.id == principal.user.id:
-        raise Forbidden("Нельзя отключить самого себя")
+        raise Forbidden("Нельзя менять самого себя")
     if user.role == UserRole.OWNER:
-        raise Forbidden("Владельца отключает только администратор платформы")
-    user.is_active = is_active
+        raise Forbidden("Владельца меняет только администратор платформы")
+    # Тот, кто сам не владелец, не трогает сотрудников с правами шире своих
+    ensure_can_grant(principal, list(user.permissions or []))
+
+    changes = data.model_dump(exclude_unset=True)
+    if "permissions" in changes:
+        ensure_can_grant(principal, changes["permissions"])
+        user.permissions = changes["permissions"]
+    if "title" in changes:
+        user.title = changes["title"]
+    if "is_active" in changes:
+        user.is_active = changes["is_active"]
     await session.flush()
     return user

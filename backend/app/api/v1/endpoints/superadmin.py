@@ -3,6 +3,7 @@ import hmac
 import uuid
 from datetime import datetime, timezone
 
+from pydantic import BaseModel, ConfigDict
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -19,6 +20,7 @@ from app.schemas.superadmin import (
     CompanyDetail,
     CompanyListItem,
     CompanyPatch,
+    InviteLink,
     OrganizationCreate,
     OrganizationCreated,
     OrganizationLinks,
@@ -26,6 +28,7 @@ from app.schemas.superadmin import (
     OrganizationLoginLink,
     OrganizationPatch,
     OrganizationUpdated,
+    OwnerStatus,
     SuperadminLogin,
     UserPatch,
 )
@@ -228,7 +231,8 @@ async def create_login_link(slug: str, session: AsyncSession = Depends(get_sessi
         # Вход по ссылке требует привязанного чата (см. auth_service.consume_magic_token)
         raise Conflict("СТО ещё не привязало Telegram: вход по ссылке станет доступен после привязки")
     # Прежняя «живая» ссылка этого СТО гасится — как при повторной команде /login
-    token, ttl = await auth_service.issue_magic_token(session, org)
+    # Ссылка суперадмина — отдельная «цель»: не отзывает ссылку владельца из бота и открывает вкладочную сессию
+    token, ttl = await auth_service.issue_magic_token(session, org, purpose=auth_service.PURPOSE_IMPERSONATE)
     await session.commit()
     return OrganizationLoginLink(login_url=auth_service.build_login_url(token), expires_in_minutes=ttl)
 
@@ -243,7 +247,9 @@ def _company_url(company: Company) -> str | None:
     return f"{base}/b/{company.slug}"
 
 
-def _company_item(company: Company, counts: dict[uuid.UUID, int]) -> CompanyListItem:
+def _company_item(
+    company: Company, counts: dict[uuid.UUID, int], owner: OwnerStatus | None = None
+) -> CompanyListItem:
     return CompanyListItem(
         id=company.id,
         name=company.name,
@@ -251,6 +257,7 @@ def _company_item(company: Company, counts: dict[uuid.UUID, int]) -> CompanyList
         booking_url=_company_url(company),
         branches_count=counts.get(company.id, 0),
         created_at=company.created_at,
+        owner=owner or OwnerStatus(state="none"),
     )
 
 
@@ -261,8 +268,9 @@ def _company_item(company: Company, counts: dict[uuid.UUID, int]) -> CompanyList
 )
 async def list_companies(session: AsyncSession = Depends(get_session)) -> list[CompanyListItem]:
     counts = await company_service.branch_counts(session)
-    rows = await session.scalars(select(Company).order_by(Company.created_at.desc(), Company.name))
-    return [_company_item(c, counts) for c in rows]
+    companies = list(await session.scalars(select(Company).order_by(Company.created_at.desc(), Company.name)))
+    owners = await company_service.owner_statuses(session, [c.id for c in companies])
+    return [_company_item(c, counts, owners.get(c.id)) for c in companies]
 
 
 @router.post(
@@ -309,7 +317,8 @@ async def get_company(company_id: uuid.UUID, session: AsyncSession = Depends(get
     names = await team_service.org_names(
         session, {u.organization_id for u in users} | {i.organization_id for i in invites}
     )
-    item = _company_item(company, {company.id: len(branches)})
+    owners = await company_service.owner_statuses(session, [company.id])
+    item = _company_item(company, {company.id: len(branches)}, owners.get(company.id))
     return CompanyDetail(
         **item.model_dump(),
         branches=[_list_item(b, {company.id: company.name}) for b in branches],
@@ -329,7 +338,8 @@ async def update_company(
     company = await company_service.get_company(session, company_id)
     await company_service.update_company(session, company, payload)
     await session.commit()
-    return _company_item(company, await company_service.branch_counts(session))
+    owners = await company_service.owner_statuses(session, [company.id])
+    return _company_item(company, await company_service.branch_counts(session), owners.get(company.id))
 
 
 # ───────────────────────────── приглашения владельцев и пользователи ─────────────────────────────
@@ -375,3 +385,65 @@ async def update_user(
     user = await company_service.set_user_active(session, user_id, payload.is_active)
     await session.commit()
     return team_service.user_out(user, await team_service.org_names(session, {user.organization_id}))
+
+
+# ───────────── вход как владелец сети (режим поддержки), ссылки и перевыпуск ─────────────
+
+
+class LoginAsOwnerBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: uuid.UUID | None = None
+
+
+@router.post(
+    "/companies/{company_id}/login-as-owner",
+    response_model=OrganizationLoginLink,
+    summary="Одноразовая ссылка входа в кабинет владельца сети (режим поддержки, сессия только во вкладке)",
+    responses={409: {"description": "У сети нет активного владельца или активных филиалов"}},
+)
+async def login_as_owner(
+    company_id: uuid.UUID,
+    payload: LoginAsOwnerBody | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> OrganizationLoginLink:
+    token, ttl, _user = await company_service.login_as_owner(
+        session, company_id, payload.user_id if payload else None
+    )
+    await session.commit()
+    return OrganizationLoginLink(login_url=auth_service.build_login_url(token), expires_in_minutes=ttl)
+
+
+@router.get(
+    "/invites/{invite_id}/link",
+    response_model=InviteLink,
+    summary="Повторно показать ссылку живого приглашения (токен пересчитывается из JWT_SECRET)",
+    responses={409: {"description": "Ссылку восстановить нельзя (сменился JWT_SECRET) — перевыпустите"}},
+)
+async def get_invite_link(invite_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> InviteLink:
+    invite, token = await company_service.invite_link(session, invite_id)
+    return InviteLink(invite_url=auth_service.build_invite_url(token), expires_at=invite.expires_at)
+
+
+@router.post(
+    "/invites/{invite_id}/reissue",
+    response_model=InviteCreated,
+    status_code=status.HTTP_201_CREATED,
+    summary="Перевыпустить приглашение: старая ссылка отзывается, новая живёт заново",
+)
+async def reissue_invite(invite_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> InviteCreated:
+    invite, token = await company_service.reissue_invite(session, invite_id)
+    await session.commit()
+    return InviteCreated(id=invite.id, invite_url=auth_service.build_invite_url(token), expires_at=invite.expires_at)
+
+
+@router.post(
+    "/users/{user_id}/reset-invite",
+    response_model=InviteCreated,
+    status_code=status.HTTP_201_CREATED,
+    summary="Вернуть доступ существующему владельцу/сотруднику: ссылка, по которой он задаст новый пароль",
+)
+async def create_reset_invite(user_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> InviteCreated:
+    invite, token = await company_service.issue_reset_invite(session, user_id)
+    await session.commit()
+    return InviteCreated(id=invite.id, invite_url=auth_service.build_invite_url(token), expires_at=invite.expires_at)

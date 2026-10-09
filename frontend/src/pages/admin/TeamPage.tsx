@@ -1,19 +1,21 @@
 import { UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { createTeamInvite, getTeam, revokeTeamInvite, setTeamUserActive } from "@/api/admin";
+import { createTeamInvite, getTeam, revokeTeamInvite, updateTeamUser } from "@/api/admin";
 import { ApiError } from "@/api/client";
 import { Modal } from "@/components/admin/Modal";
+import { PermissionPicker } from "@/components/admin/PermissionPicker";
 import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
 import { CopyButton } from "@/components/superadmin/shared";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { PRESET_MASTER, roleForPermissions } from "@/lib/adminAccess";
 import { ta } from "@/lib/adminStrings";
 import { formatPhoneDisplay } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
 import { useResource } from "@/lib/useResource";
-import type { BranchRef, InviteCreated, TeamInvite, TeamUser, UserRole } from "@/types";
+import type { BranchRef, InviteCreated, PermissionCode, TeamInvite, TeamUser } from "@/types";
 import { useAdminSession } from "./AdminLayout";
 
 const t = ta.team;
@@ -21,16 +23,78 @@ const t = ta.team;
 const formatUntil = (iso: string) =>
   new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
+/** Короткая подпись прав в списке: названия через запятую (полный набор — в окне «Права»). */
+const permissionSummary = (permissions: PermissionCode[] | undefined) =>
+  (permissions ?? []).map((p) => ta.team.perm[p].label).join(", ") || ta.team.nothingChosen;
+
+function EditForm({
+  user,
+  allowed,
+  onClose,
+  onSaved,
+}: {
+  user: TeamUser;
+  allowed: readonly PermissionCode[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [title, setTitle] = useState(user.title ?? "");
+  const [permissions, setPermissions] = useState<PermissionCode[]>(user.permissions ?? []);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    setFormError(null);
+    setBusy(true);
+    try {
+      await updateTeamUser(user.id, { title: title.trim(), permissions });
+      onSaved();
+      onClose();
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : t.actionFailed);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`${t.editTitle}: ${user.full_name}`}
+      onClose={onClose}
+      footer={
+        <Button type="submit" form="edit-user-form" className="w-full" disabled={busy}>
+          {busy ? ta.common.saving : t.save}
+        </Button>
+      }
+    >
+      <form id="edit-user-form" onSubmit={submit} noValidate className="space-y-4">
+        <PermissionPicker
+          title={title}
+          onTitle={setTitle}
+          permissions={permissions}
+          onPermissions={setPermissions}
+          allowed={allowed}
+        />
+        {formError && <Alert>{formError}</Alert>}
+      </form>
+    </Modal>
+  );
+}
+
 function InviteForm({
   branches,
+  allowed,
   onClose,
   onCreated,
 }: {
   branches: BranchRef[];
+  allowed: readonly PermissionCode[];
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [role, setRole] = useState<Exclude<UserRole, "OWNER">>("MASTER");
+  const [title, setTitle] = useState("");
+  const [permissions, setPermissions] = useState<PermissionCode[]>(() => PRESET_MASTER.filter((p) => allowed.includes(p)));
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [name, setName] = useState("");
   const [country, setCountry] = useState<CountryId>(DEFAULT_COUNTRY);
@@ -46,10 +110,14 @@ function InviteForm({
     // Телефон необязателен, но если начали вводить — он должен быть полным
     if (digits && !isCompletePhoneFor(country, digits)) return setPhoneError(t.errors.phone);
     setPhoneError(null);
+    if (permissions.length === 0) return setPermissionsError(t.nothingChosen);
+    setPermissionsError(null);
     setBusy(true);
     try {
       const res = await createTeamInvite({
-        role,
+        role: roleForPermissions(permissions),
+        permissions,
+        ...(title.trim() ? { title: title.trim() } : {}),
         organization_id: branchId,
         ...(digits ? { phone: toE164For(country, digits) } : {}),
         ...(name.trim() ? { full_name: name.trim() } : {}),
@@ -96,14 +164,6 @@ function InviteForm({
       }
     >
       <form id="invite-form" onSubmit={submit} noValidate className="space-y-4">
-        <Field label={t.role}>
-          {({ id }) => (
-            <select id={id} className={inputClass()} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-              <option value="MANAGER">{ta.roles.MANAGER}</option>
-              <option value="MASTER">{ta.roles.MASTER}</option>
-            </select>
-          )}
-        </Field>
         <Field label={t.branch}>
           {({ id }) => (
             <select id={id} className={inputClass()} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
@@ -135,6 +195,14 @@ function InviteForm({
             />
           )}
         </Field>
+        <PermissionPicker
+          title={title}
+          onTitle={setTitle}
+          permissions={permissions}
+          onPermissions={setPermissions}
+          allowed={allowed}
+          error={permissionsError ?? undefined}
+        />
         {formError && <Alert>{formError}</Alert>}
       </form>
     </Modal>
@@ -149,6 +217,7 @@ function UserRow({
   onAsk,
   onCancel,
   onSet,
+  onEdit,
 }: {
   user: TeamUser;
   isSelf: boolean;
@@ -157,6 +226,7 @@ function UserRow({
   onAsk: () => void;
   onCancel: () => void;
   onSet: (active: boolean) => void;
+  onEdit: () => void;
 }) {
   return (
     <li className={`rounded-lg border border-border bg-surface p-3.5 ${user.is_active ? "" : "opacity-80"}`}>
@@ -167,12 +237,20 @@ function UserRow({
             {isSelf && <span className="ml-2 text-sm font-normal text-muted-foreground">({t.you})</span>}
           </p>
           <p className="text-sm text-muted-foreground">
-            {ta.roles[user.role]} · {user.organization_name ?? t.wholeNetwork} · {formatPhoneDisplay(user.phone)}
+            {user.title ?? ta.roles[user.role]} · {user.organization_name ?? t.wholeNetwork} · {formatPhoneDisplay(user.phone)}
           </p>
+          {user.role !== "OWNER" && (
+            <p className="mt-0.5 text-xs text-muted-foreground">{permissionSummary(user.permissions)}</p>
+          )}
           {!user.is_active && <p className="text-sm text-danger">{t.inactive}</p>}
         </div>
         {user.role !== "OWNER" && !isSelf && (
-          <div className="shrink-0">
+          <div className="flex shrink-0 gap-1">
+            {user.is_active && !confirming && (
+              <Button size="md" variant="ghost" aria-label={`${t.edit}: ${user.full_name}`} onClick={onEdit}>
+                {t.edit}
+              </Button>
+            )}
             {!user.is_active ? (
               <Button size="md" variant="outline" disabled={busy} onClick={() => onSet(true)}>
                 {t.restore}
@@ -207,8 +285,11 @@ function InviteRow({ invite, busy, onRevoke }: { invite: TeamInvite; busy: boole
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface p-3.5">
       <div className="min-w-0">
         <p className="truncate font-medium">
-          {invite.full_name ?? ta.roles[invite.role]}
-          {invite.full_name && <span className="font-normal text-muted-foreground"> · {ta.roles[invite.role]}</span>}
+          {invite.full_name ?? invite.title ?? ta.roles[invite.role]}
+          {invite.full_name && (
+            <span className="font-normal text-muted-foreground"> · {invite.title ?? ta.roles[invite.role]}</span>
+          )}
+          {invite.reset && <span className="ml-2 text-xs font-normal text-muted-foreground">({t.resetPending})</span>}
         </p>
         <p className="text-sm text-muted-foreground">
           {invite.organization_name ?? t.wholeNetwork}
@@ -227,6 +308,7 @@ export default function TeamPage() {
   const session = useAdminSession();
   const { state, reload } = useResource(getTeam);
   const [inviting, setInviting] = useState(false);
+  const [editing, setEditing] = useState<TeamUser | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -280,7 +362,8 @@ export default function TeamPage() {
                       confirming={confirmId === u.id}
                       onAsk={() => setConfirmId(u.id)}
                       onCancel={() => setConfirmId(null)}
-                      onSet={(active) => void run(() => setTeamUserActive(u.id, active))}
+                      onSet={(active) => void run(() => updateTeamUser(u.id, { is_active: active }))}
+                      onEdit={() => setEditing(u)}
                     />
                   ))}
                 </ul>
@@ -299,7 +382,17 @@ export default function TeamPage() {
           </div>
         )}
       </ResourceGate>
-      {inviting && <InviteForm branches={session.branches} onClose={() => setInviting(false)} onCreated={reload} />}
+      {inviting && (
+        <InviteForm
+          branches={session.branches}
+          allowed={session.permissions}
+          onClose={() => setInviting(false)}
+          onCreated={reload}
+        />
+      )}
+      {editing && (
+        <EditForm user={editing} allowed={session.permissions} onClose={() => setEditing(null)} onSaved={reload} />
+      )}
     </>
   );
 }

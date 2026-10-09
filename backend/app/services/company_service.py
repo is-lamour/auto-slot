@@ -1,15 +1,20 @@
 """Сети СТО (companies) и операции суперадмина над владельцами."""
 
+import logging
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import InvalidRequest, NotFound, SlugAlreadyExists
+from app.core.errors import Conflict, InvalidRequest, NotFound, SlugAlreadyExists
+from app.core.security import derive_invite_token, hash_token
 from app.models import Company, Invite, Organization, User, UserRole
-from app.schemas.superadmin import CompanyPatch
+from app.schemas.superadmin import CompanyPatch, OwnerStatus
 from app.services import auth_service, organization_service
+
+log = logging.getLogger(__name__)
 
 
 async def create_company(session: AsyncSession, *, name: str, slug: str | None) -> Company:
@@ -81,6 +86,7 @@ async def issue_owner_invite(
         company_id = org.company_id
     else:
         await get_company(session, company_id)  # type: ignore[arg-type]
+    # derive: ссылку можно показать повторно (токен считается из JWT_SECRET, в БД только его хэш)
     return await auth_service.issue_invite(
         session,
         role=UserRole.OWNER,
@@ -88,6 +94,7 @@ async def issue_owner_invite(
         organization_id=organization_id,
         phone=phone,
         full_name=full_name,
+        derive=True,
     )
 
 
@@ -106,3 +113,123 @@ async def set_user_active(session: AsyncSession, user_id: uuid.UUID, is_active: 
     user.is_active = is_active
     await session.flush()
     return user
+
+
+# ───────────────────── владелец сети: статус, вход, перевыпуск ─────────────────────
+
+
+async def owner_statuses(session: AsyncSession, company_ids: list[uuid.UUID]) -> dict[uuid.UUID, OwnerStatus]:
+    """Кто владелец каждой сети: активный владелец всей сети, иначе живое приглашение, иначе отключённый/никого."""
+    if not company_ids:
+        return {}
+    now = datetime.now(timezone.utc)
+    owners = await session.scalars(
+        select(User)
+        .where(User.company_id.in_(company_ids), User.role == UserRole.OWNER, User.organization_id.is_(None))
+        .order_by(User.is_active.desc(), User.created_at)
+    )
+    invites = await session.scalars(
+        select(Invite)
+        .where(
+            Invite.company_id.in_(company_ids),
+            Invite.role == UserRole.OWNER,
+            Invite.organization_id.is_(None),
+            Invite.user_id.is_(None),
+            Invite.used_at.is_(None),
+            Invite.expires_at > now,
+        )
+        .order_by(Invite.created_at.desc())
+    )
+    result: dict[uuid.UUID, OwnerStatus] = {}
+    for user in owners:
+        if user.company_id is not None and user.company_id not in result:
+            state = "active" if user.is_active else "disabled"
+            result[user.company_id] = OwnerStatus(
+                state=state, user_id=user.id, name=user.full_name, phone=user.phone  # type: ignore[arg-type]
+            )
+    for invite in invites:
+        # Живое приглашение показываем, пока владельца ещё нет вовсе (у зарегистрированного владельца статус свой)
+        if invite.company_id is not None and invite.company_id not in result:
+            result[invite.company_id] = OwnerStatus(state="pending", invite_id=invite.id)
+    return {cid: result.get(cid, OwnerStatus(state="none")) for cid in company_ids}
+
+
+async def login_as_owner(
+    session: AsyncSession, company_id: uuid.UUID, user_id: uuid.UUID | None = None
+) -> tuple[str, int, User]:
+    """Одноразовая ссылка входа в кабинет владельца сети (режим поддержки). Токен выдаётся реальному владельцу:
+    права и отзыв (увольнение, отключение) работают как у него самого."""
+    company = await get_company(session, company_id)
+    query = select(User).where(User.company_id == company.id, User.role == UserRole.OWNER, User.is_active.is_(True))
+    if user_id is not None:
+        query = query.where(User.id == user_id)
+    else:
+        query = query.where(User.organization_id.is_(None))
+    user = await session.scalar(query.order_by(User.created_at).limit(1))
+    if user is None:
+        raise Conflict("У сети нет активного владельца: сначала отправьте ему приглашение")
+    if not await auth_service.user_can_login(session, user):
+        raise Conflict("В сети нет активных филиалов: вход закрыт")
+    token, ttl = await auth_service.issue_user_token(session, user, purpose=auth_service.PURPOSE_IMPERSONATE)
+    log.warning("Superadmin login-as-owner: company=%s user=%s", company.id, user.id)
+    return token, ttl, user
+
+
+async def get_live_invite(session: AsyncSession, invite_id: uuid.UUID) -> Invite:
+    invite = await session.get(Invite, invite_id)
+    now = datetime.now(timezone.utc)
+    if invite is None or invite.used_at is not None or invite.expires_at <= now:
+        raise NotFound("Приглашение не найдено или уже недействительно")
+    return invite
+
+
+async def invite_link(session: AsyncSession, invite_id: uuid.UUID) -> tuple[Invite, str]:
+    """Повторно показывает ссылку приглашения суперадмина. Токен пересчитывается из JWT_SECRET; если секрет
+    сменился (или приглашение выдавал владелец), совпадения с хэшем в БД не будет — тогда нужно перевыпустить."""
+    invite = await get_live_invite(session, invite_id)
+    token = derive_invite_token(invite.id)
+    if hash_token(token) != invite.token_hash:
+        raise Conflict("Эту ссылку восстановить нельзя: перевыпустите приглашение")
+    return invite, token
+
+
+async def reissue_invite(session: AsyncSession, invite_id: uuid.UUID) -> tuple[Invite, str]:
+    """Отзывает приглашение и выдаёт такое же новое (те же роль, область, права, телефон)."""
+    old = await get_live_invite(session, invite_id)
+    new, token = await auth_service.issue_invite(
+        session,
+        role=old.role,
+        company_id=old.company_id,
+        organization_id=old.organization_id,
+        phone=old.phone,
+        full_name=old.full_name,
+        title=old.title,
+        permissions=list(old.permissions or []),
+        user_id=old.user_id,
+        derive=True,
+    )
+    await session.execute(delete(Invite).where(Invite.id == old.id))
+    return new, token
+
+
+async def issue_reset_invite(session: AsyncSession, user_id: uuid.UUID) -> tuple[Invite, str]:
+    """Приглашение «вернуть доступ»: существующий сотрудник задаёт новый пароль (потерян пароль/телефон)."""
+    user = await session.get(User, user_id)
+    if user is None:
+        raise NotFound("Пользователь не найден")
+    if not user.is_active:
+        raise Conflict("Пользователь отключён: сначала включите его")
+    # Прежние живые приглашения этого пользователя гасим: «живая» ссылка одна
+    await session.execute(delete(Invite).where(Invite.user_id == user.id, Invite.used_at.is_(None)))
+    return await auth_service.issue_invite(
+        session,
+        role=user.role,
+        company_id=user.company_id,
+        organization_id=user.organization_id,
+        phone=user.phone,
+        full_name=user.full_name,
+        title=user.title,
+        permissions=list(user.permissions or []),
+        user_id=user.id,
+        derive=True,
+    )

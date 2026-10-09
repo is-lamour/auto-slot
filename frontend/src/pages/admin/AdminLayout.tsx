@@ -1,6 +1,6 @@
-import { LogOut } from "lucide-react";
+import { LifeBuoy, LogOut, UserRound } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Navigate, Outlet } from "react-router-dom";
+import { Link, Navigate, Outlet } from "react-router-dom";
 import { getMe } from "@/api/admin";
 import { ApiError } from "@/api/client";
 import { AdminNav } from "@/components/admin/AdminNav";
@@ -16,6 +16,8 @@ import type { AdminMe, AdminOrganization } from "@/types";
 interface Ctx {
   me: AdminMe;
   session: AdminSession;
+  /** Перечитать профиль (например, после привязки Telegram) */
+  reload: () => void;
 }
 
 const AdminContext = createContext<Ctx | null>(null);
@@ -27,11 +29,23 @@ export function useAdminOrg(): AdminOrganization {
   return ctx.me;
 }
 
-/** Кто вошёл: роль, сеть и доступные филиалы. */
+/** Кто вошёл: роль, права, сеть и доступные филиалы. */
 export function useAdminSession(): AdminSession {
   const ctx = useContext(AdminContext);
   if (!ctx) throw new Error("useAdminSession вне AdminLayout");
   return ctx.session;
+}
+
+/** Перечитать /me: профиль, права и список филиалов. */
+export function useAdminReload(): () => void {
+  const ctx = useContext(AdminContext);
+  if (!ctx) throw new Error("useAdminReload вне AdminLayout");
+  return ctx.reload;
+}
+
+/** То же, но вне кабинета возвращает null (компонент можно показывать и без AdminLayout): тогда ограничений нет. */
+export function useAdminSessionOptional(): AdminSession | null {
+  return useContext(AdminContext)?.session ?? null;
 }
 
 type Profile = { status: "loading" } | { status: "ready"; me: AdminMe } | { status: "error"; error: ApiError };
@@ -66,7 +80,10 @@ export default function AdminLayout() {
 
   const ready = profile.status === "ready" ? profile.me : null;
   const shown = ready ?? lastReady.current;
-  const ctx = useMemo<Ctx | null>(() => (ready ? { me: ready, session: sessionFromMe(ready) } : null), [ready]);
+  const ctx = useMemo<Ctx | null>(
+    () => (ready ? { me: ready, session: sessionFromMe(ready), reload: () => setAttempt((n) => n + 1) } : null),
+    [ready],
+  );
   const headerSession = shown ? sessionFromMe(shown) : null;
 
   // Нет токена: не входили, вышли или API ответил 401 (запрос сбросил сессию)
@@ -81,16 +98,36 @@ export default function AdminLayout() {
           ) : (
             <p className="truncate font-semibold">{shown ? shown.name : "AutoSlot"}</p>
           )}
-          <button
-            type="button"
-            onClick={clearToken}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <LogOut className="size-4" aria-hidden />
-            {ta.logout}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {headerSession?.userId && (
+              <Link
+                to="/admin/profile"
+                aria-label={ta.profile.link}
+                className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <UserRound className="size-4" aria-hidden />
+                <span className="hidden sm:inline">{ta.profile.link}</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={clearToken}
+              className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <LogOut className="size-4" aria-hidden />
+              {ta.logout}
+            </button>
+          </div>
         </div>
-        <AdminNav role={headerSession?.role} />
+        {headerSession?.impersonated && (
+          <div role="status" className="border-t border-border bg-brand/15 px-4 py-2 text-sm">
+            <p className="mx-auto flex max-w-3xl items-center gap-2">
+              <LifeBuoy className="size-4 shrink-0" aria-hidden />
+              <span>{ta.support.banner(headerSession.userName)}</span>
+            </p>
+          </div>
+        )}
+        <AdminNav session={headerSession} />
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pb-28 pt-4">

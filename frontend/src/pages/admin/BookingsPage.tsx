@@ -10,10 +10,11 @@ import { QuickBookingSheet } from "@/components/admin/QuickBookingSheet";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { hasPermission } from "@/lib/adminAccess";
 import { ta } from "@/lib/adminStrings";
 import { todayInTz } from "@/lib/dates";
 import type { AdminBay, AdminBooking, AdminService, BookingStatus, ISODate } from "@/types";
-import { useAdminOrg } from "./AdminLayout";
+import { useAdminOrg, useAdminSessionOptional } from "./AdminLayout";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CLOSED: BookingStatus[] = ["cancelled", "rejected"];
@@ -25,6 +26,8 @@ type Load =
 
 export default function BookingsPage() {
   const org = useAdminOrg();
+  const session = useAdminSessionOptional();
+  const canCreate = !session || hasPermission(session, "bookings:write"); // быстрая запись — право записи
   const today = useMemo(() => todayInTz(org.timezone), [org.timezone]);
   const [params, setParams] = useSearchParams();
   const rawDate = params.get("d");
@@ -206,6 +209,7 @@ export default function BookingsPage() {
 
       {refsError && <Alert tone="info">{ta.quick.loadFailed}: {refsError}</Alert>}
 
+      {canCreate && (
       <button
         type="button"
         onClick={() => setSheetOpen(true)}
@@ -214,6 +218,7 @@ export default function BookingsPage() {
         <Plus className="size-5" aria-hidden />
         {ta.bookings.add}
       </button>
+      )}
 
       {sheetOpen && (
         <QuickBookingSheet

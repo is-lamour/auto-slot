@@ -1,9 +1,8 @@
 import { CalendarClock, CalendarDays, Settings, Users, Warehouse, Wrench } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
-import { canAccess, type AdminSection } from "@/lib/adminAccess";
+import { canAccess, type AdminSection, type AdminSession } from "@/lib/adminAccess";
 import { ta } from "@/lib/adminStrings";
 import { cn } from "@/lib/cn";
-import type { UserRole } from "@/types";
 
 const ITEMS: { to: string; end: boolean; section: AdminSection; label: string; Icon: typeof Users }[] = [
   { to: "/admin", end: true, section: "bookings", label: ta.nav.bookings, Icon: CalendarDays },
@@ -15,11 +14,11 @@ const ITEMS: { to: string; end: boolean; section: AdminSection; label: string; I
 ];
 
 /** Горизонтальная лента разделов: на телефоне прокручивается, на ноутбуке помещается целиком.
-    Пункты зависят от роли; пока роль неизвестна (профиль грузится), показываем разделы владельца одиночного СТО. */
-export function AdminNav({ role }: { role?: UserRole }) {
+    Пункты зависят от прав сотрудника; пока они неизвестны (профиль грузится), показываем разделы без «Команды». */
+export function AdminNav({ session }: { session?: Pick<AdminSession, "role" | "permissions"> | null }) {
   // «История» — вкладка внутри раздела «Записи», поэтому пункт «Записи» остаётся подсвеченным
   const inHistory = useLocation().pathname.startsWith("/admin/history");
-  const items = ITEMS.filter((i) => (role ? canAccess(role, i.section) : i.section !== "team"));
+  const items = ITEMS.filter((i) => (session ? canAccess(session, i.section) : i.section !== "team"));
   return (
     <nav aria-label={ta.nav.label} className="border-t border-border">
       <ul className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none]">

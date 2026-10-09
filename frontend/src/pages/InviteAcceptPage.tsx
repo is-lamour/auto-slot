@@ -7,11 +7,11 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
-import { setToken } from "@/lib/adminSession";
+import { hasPersistentToken, setToken } from "@/lib/adminSession";
 import { ta } from "@/lib/adminStrings";
 import { formatPhoneDisplay } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, splitE164, toE164For, type CountryId } from "@/lib/phone";
-import type { InvitePreview } from "@/types";
+import type { AccessToken, InvitePreview } from "@/types";
 
 type State = { status: "loading" } | { status: "ready"; invite: InvitePreview } | { status: "invalid" };
 type FormErrors = Partial<Record<"name" | "phone" | "password", string>>;
@@ -19,6 +19,7 @@ type FormErrors = Partial<Record<"name" | "phone" | "password", string>>;
 const PASSWORD_MIN = 8;
 
 /** Принятие приглашения: человек видит, куда его зовут, задаёт имя, телефон и пароль — и сразу попадает в кабинет.
+    Приглашение «вернуть доступ» (reset) просит только новый пароль: имя и номер у сотрудника уже есть.
     Предпросмотр ссылку не расходует, поэтому повторный запрос (StrictMode, обновление страницы) безопасен. */
 export default function InviteAcceptPage() {
   const token = useSearchParams()[0].get("token");
@@ -31,6 +32,8 @@ export default function InviteAcceptPage() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Новый вход готов, но в браузере уже есть другой: ждём выбора, не затирая его молча
+  const [created, setCreated] = useState<AccessToken | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -65,6 +68,29 @@ export default function InviteAcceptPage() {
     );
   }
 
+  if (created) {
+    return (
+      <Shell>
+        <h1 className="text-xl font-semibold">{ta.support.accountCreated}</h1>
+        <p className="text-muted-foreground">{ta.support.accountCreatedText}</p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            className="flex-1"
+            onClick={() => {
+              setToken(created.access_token, "persistent");
+              navigate("/admin", { replace: true });
+            }}
+          >
+            {ta.support.useNew}
+          </Button>
+          <Button variant="outline" className="flex-1" onClick={() => navigate("/admin", { replace: true })}>
+            {ta.support.keep}
+          </Button>
+        </div>
+      </Shell>
+    );
+  }
+
   if (state.status === "loading") {
     return (
       <Shell>
@@ -76,29 +102,39 @@ export default function InviteAcceptPage() {
   }
 
   const { invite } = state;
+  const reset = invite.reset === true;
   const where = invite.organization_name ?? invite.company_name ?? "AutoSlot";
+  const roleName = invite.title ?? ta.roles[invite.role];
   const phoneLocked = invite.phone !== null;
 
   async function submit(ev: FormEvent) {
     ev.preventDefault();
     setFormError(null);
     const found: FormErrors = {};
-    if (name.trim().length < 2) found.name = ta.invite.errors.name;
-    if (!phoneLocked && !isCompletePhoneFor(country, digits)) found.phone = ta.invite.errors.phone;
+    if (!reset && name.trim().length < 2) found.name = ta.invite.errors.name;
+    if (!reset && !phoneLocked && !isCompletePhoneFor(country, digits)) found.phone = ta.invite.errors.phone;
     if (password.length < PASSWORD_MIN) found.password = ta.invite.errors.password;
     setErrors(found);
     if (Object.keys(found).length) return;
 
     setBusy(true);
     try {
-      const res = await acceptInvite({
-        token: token!,
-        full_name: name.trim(),
-        ...(phoneLocked ? {} : { phone: toE164For(country, digits) }),
-        password,
-      });
-      setToken(res.access_token);
-      navigate("/admin", { replace: true });
+      const res = await acceptInvite(
+        reset
+          ? { token: token!, password }
+          : {
+              token: token!,
+              full_name: name.trim(),
+              ...(phoneLocked ? {} : { phone: toE164For(country, digits) }),
+              password,
+            },
+      );
+      if (hasPersistentToken()) {
+        setCreated(res);
+      } else {
+        setToken(res.access_token);
+        navigate("/admin", { replace: true });
+      }
     } catch (err) {
       if (err instanceof ApiError && err.code === "phone_already_registered") {
         setErrors({ phone: ta.invite.errors.phoneTaken });
@@ -111,6 +147,7 @@ export default function InviteAcceptPage() {
       } else {
         setFormError(err instanceof ApiError ? err.message : ta.common.saveFailed);
       }
+    } finally {
       setBusy(false);
     }
   }
@@ -120,48 +157,54 @@ export default function InviteAcceptPage() {
       <span className="flex size-12 items-center justify-center rounded-lg bg-brand text-brand-foreground">
         <UserPlus className="size-6" aria-hidden />
       </span>
-      <h1 className="text-2xl font-semibold">{ta.invite.title}</h1>
-      <p className="text-muted-foreground">{ta.invite.intro(where, ta.roles[invite.role])}</p>
+      <h1 className="text-2xl font-semibold">{reset ? ta.invite.resetTitle : ta.invite.title}</h1>
+      <p className="text-muted-foreground">
+        {reset ? ta.invite.resetIntro(invite.full_name ?? "") : ta.invite.intro(where, roleName)}
+      </p>
 
       <form onSubmit={submit} noValidate className="space-y-4">
-        <Field label={ta.invite.name} error={errors.name}>
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              name="name"
-              autoComplete="name"
-              placeholder={ta.invite.namePlaceholder}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              invalid={invalid}
-              aria-describedby={describedBy}
-            />
-          )}
-        </Field>
+        {!reset && (
+          <>
+            <Field label={ta.invite.name} error={errors.name}>
+              {({ id, describedBy, invalid }) => (
+                <Input
+                  id={id}
+                  name="name"
+                  autoComplete="name"
+                  placeholder={ta.invite.namePlaceholder}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  invalid={invalid}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
 
-        <Field label={ta.invite.phone} error={errors.phone} hint={phoneLocked ? ta.invite.phoneLocked : undefined}>
-          {({ id, describedBy, invalid }) =>
-            phoneLocked ? (
-              <Input id={id} name="username" value={formatPhoneDisplay(invite.phone!)} readOnly aria-describedby={describedBy} />
-            ) : (
-              <PhoneInput
-                id={id}
-                name="username"
-                country={country}
-                digits={digits}
-                onChange={(v) => {
-                  setCountry(v.country);
-                  setDigits(v.digits);
-                }}
-                invalid={invalid}
-                describedBy={describedBy}
-                autoComplete="username"
-              />
-            )
-          }
-        </Field>
+            <Field label={ta.invite.phone} error={errors.phone} hint={phoneLocked ? ta.invite.phoneLocked : undefined}>
+              {({ id, describedBy, invalid }) =>
+                phoneLocked ? (
+                  <Input id={id} name="username" value={formatPhoneDisplay(invite.phone!)} readOnly aria-describedby={describedBy} />
+                ) : (
+                  <PhoneInput
+                    id={id}
+                    name="username"
+                    country={country}
+                    digits={digits}
+                    onChange={(v) => {
+                      setCountry(v.country);
+                      setDigits(v.digits);
+                    }}
+                    invalid={invalid}
+                    describedBy={describedBy}
+                    autoComplete="username"
+                  />
+                )
+              }
+            </Field>
+          </>
+        )}
 
-        <Field label={ta.invite.password} error={errors.password} hint={ta.invite.passwordHint}>
+        <Field label={reset ? ta.invite.resetPassword : ta.invite.password} error={errors.password} hint={ta.invite.passwordHint}>
           {({ id, describedBy, invalid }) => (
             <Input
               id={id}
@@ -178,7 +221,7 @@ export default function InviteAcceptPage() {
 
         {formError && <Alert>{formError}</Alert>}
         <Button type="submit" disabled={busy} className="w-full">
-          {busy ? ta.invite.submitting : ta.invite.submit}
+          {busy ? ta.invite.submitting : reset ? ta.invite.resetSubmit : ta.invite.submit}
         </Button>
       </form>
       <Link to="/admin/login" className="text-sm font-medium underline">

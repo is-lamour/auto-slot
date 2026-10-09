@@ -1,4 +1,5 @@
 import datetime as dt
+from typing import Literal
 import re
 import uuid
 
@@ -18,6 +19,21 @@ class AccessToken(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int = Field(description="Срок жизни, секунды")
+    session: Literal["persistent", "tab"] = Field(
+        default="persistent",
+        description="tab — вход суперадмина: токен хранится только во вкладке и не затирает обычный вход браузера",
+    )
+    impersonated: bool = Field(default=False, description="Сессия поддержки (вход суперадмина)")
+
+
+class MagicLinkPreview(BaseModel):
+    """Кого впустит ссылка входа (токен не расходуется): страница предупреждает о замене текущей сессии."""
+
+    kind: Literal["organization", "user"]
+    name: str = Field(description="Название СТО или имя сотрудника")
+    detail: str | None = Field(description="Сеть и роль сотрудника; для СТО null")
+    session: Literal["persistent", "tab"]
+    impersonated: bool
 
 
 class AdminOrganization(BaseModel):
@@ -43,6 +59,7 @@ class AdminUserRef(BaseModel):
     full_name: str
     phone: str
     role: UserRole
+    title: str | None = None
 
 
 class CompanyRef(BaseModel):
@@ -54,6 +71,9 @@ class AdminMe(AdminOrganization):
     """GET /admin/auth/me: активный филиал + кто вошёл и какие филиалы ему доступны."""
 
     role: UserRole
+    permissions: list[str] = Field(description="Что разрешено; у владельца и Telegram-сессии — все права")
+    telegram_linked: bool = Field(default=False, description="Telegram-аккаунт сотрудника привязан (вход через бота)")
+    impersonated: bool = Field(default=False, description="Сессия поддержки (вход суперадмина)")
     user: AdminUserRef | None = Field(description="null — вход по ссылке из Telegram (без сотрудника в БД)")
     company: CompanyRef | None
     branches: list[BranchRef] = Field(description="Филиалы, между которыми можно переключаться")
@@ -65,6 +85,11 @@ def validate_password(value: str) -> str:
     if len(value.encode()) > PASSWORD_MAX_BYTES:
         raise ValueError(f"Пароль слишком длинный (не более {PASSWORD_MAX_BYTES} байт)")
     return value
+
+
+class TelegramLink(BaseModel):
+    url: str = Field(description="t.me/<бот>?start=ulink_<токен>: откройте в Telegram и нажмите «Запустить»")
+    expires_in_minutes: int
 
 
 class LoginRequest(BaseModel):
@@ -84,6 +109,8 @@ class InvitePreview(BaseModel):
     role: UserRole
     phone: str | None = Field(description="Задан — зарегистрироваться можно только с этим номером")
     full_name: str | None
+    title: str | None = None
+    reset: bool = Field(default=False, description="Приглашение «вернуть доступ»: задаётся новый пароль")
 
 
 class InviteAccept(InviteToken):
@@ -132,7 +159,8 @@ class AdminBooking(BaseModel):
     currency: Currency = Field(description="Валюта цены на момент записи")
     work_bay: BayRef
     client_name: str
-    client_phone: str | None = Field(description="NULL — запись мастера без телефона клиента")
+    client_phone: str | None = Field(description="NULL — запись мастера без телефона клиента; при client_phone_hidden — маска")
+    client_phone_hidden: bool = Field(default=False, description="У сотрудника нет права clients:view_phone")
     car_brand_model: str | None
     car_plate: str | None
     comment: str | None

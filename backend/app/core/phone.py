@@ -72,3 +72,11 @@ def format_phone(phone: str) -> str:
                 pos += g
             return f"+{code} " + " ".join(parts)
     return phone
+
+
+def mask_phone(phone: str) -> str:
+    """+77011234567 -> +770••••••67: оставляем код страны и последние две цифры (для сотрудников без права
+    clients:view_phone). Настоящий номер на клиент не уходит вообще."""
+    if len(phone) <= 6:
+        return "•" * len(phone)
+    return phone[:4] + "•" * (len(phone) - 6) + phone[-2:]

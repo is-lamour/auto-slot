@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.errors import Forbidden, Unauthorized
+from app.core.permissions import ALL_PERMISSIONS
 from app.core.security import decode_session
 from app.models import Organization, User, UserRole
 
@@ -26,6 +27,10 @@ class RoleForbidden(Forbidden):
     code = "role_forbidden"
 
 
+class PermissionDenied(Forbidden):
+    code = "permission_denied"
+
+
 @dataclass
 class AdminPrincipal:
     """Кто делает запрос и в контексте какого филиала.
@@ -39,6 +44,19 @@ class AdminPrincipal:
     user: User | None
     company_id: uuid.UUID | None
     branch_ids: list[uuid.UUID]  # филиалы, доступные пользователю (активные)
+    permissions: frozenset[str] = frozenset(ALL_PERMISSIONS)  # OWNER и Telegram-сессия: всё
+    impersonated: bool = False  # вход суперадмина (режим поддержки)
+
+    def has(self, permission: str) -> bool:
+        return permission in self.permissions
+
+    def has_any(self, *permissions: str) -> bool:
+        return any(p in self.permissions for p in permissions)
+
+    def ensure(self, *permissions: str) -> None:
+        """Нужно любое из перечисленных прав."""
+        if not self.has_any(*permissions):
+            raise PermissionDenied("Недостаточно прав для этого действия")
 
     @property
     def company_wide(self) -> bool:
@@ -66,8 +84,15 @@ async def _legacy_principal(session: AsyncSession, org_id: uuid.UUID) -> AdminPr
     )
 
 
+def _user_permissions(user: User) -> frozenset[str]:
+    # У владельца права не хранятся: ему доступно всё. У остальных — выданный владельцем список
+    if user.role == UserRole.OWNER:
+        return frozenset(ALL_PERMISSIONS)
+    return frozenset(user.permissions or ())
+
+
 async def _user_principal(
-    session: AsyncSession, user_id: uuid.UUID, requested: uuid.UUID | None
+    session: AsyncSession, user_id: uuid.UUID, requested: uuid.UUID | None, impersonated: bool
 ) -> AdminPrincipal:
     user = await session.get(User, user_id)
     # Уволенный сотрудник теряет доступ немедленно, даже с неистёкшим JWT
@@ -79,7 +104,8 @@ async def _user_principal(
         if org is None or not org.is_active:
             raise Unauthorized(SESSION_INVALID)
         return AdminPrincipal(
-            org=org, role=user.role, user=user, company_id=org.company_id, branch_ids=[org.id]
+            org=org, role=user.role, user=user, company_id=org.company_id, branch_ids=[org.id],
+            permissions=_user_permissions(user), impersonated=impersonated,
         )
 
     # Владелец всей сети: филиалы берём из БД, а не из токена — привязка СТО к сети может поменяться
@@ -99,7 +125,8 @@ async def _user_principal(
         if org is None:
             raise ForbiddenBranch("Филиал недоступен")
     return AdminPrincipal(
-        org=org, role=user.role, user=user, company_id=user.company_id, branch_ids=[b.id for b in branches]
+        org=org, role=user.role, user=user, company_id=user.company_id, branch_ids=[b.id for b in branches],
+        permissions=_user_permissions(user), impersonated=impersonated,
     )
 
 
@@ -116,13 +143,27 @@ async def get_principal(
         raise Unauthorized("Требуется вход")
     claims = decode_session(credentials.credentials)
     if claims.is_user:
-        return await _user_principal(session, claims.subject_id, _parse_branch(x_organization_id))
-    return await _legacy_principal(session, claims.subject_id)
+        return await _user_principal(
+            session, claims.subject_id, _parse_branch(x_organization_id), claims.impersonated
+        )
+    principal = await _legacy_principal(session, claims.subject_id)
+    principal.impersonated = claims.impersonated
+    return principal
 
 
 async def get_current_admin(principal: AdminPrincipal = Depends(get_principal)) -> Organization:
     """СТО (активный филиал), от имени которого работает админ. Весь /admin/* скоупится только по ней."""
     return principal.org
+
+
+def require_permission(*permissions: str):
+    """Зависимость: нужно любое из перечисленных прав (иначе 403 permission_denied)."""
+
+    async def dependency(principal: AdminPrincipal = Depends(get_principal)) -> AdminPrincipal:
+        principal.ensure(*permissions)
+        return principal
+
+    return dependency
 
 
 def require_role(*roles: UserRole):
@@ -137,7 +178,6 @@ def require_role(*roles: UserRole):
     return dependency
 
 
-# Матрица прав (см. SYSTEM_CONTEXT.md): записи — все роли; услуги/посты/график — OWNER и MANAGER;
-# профиль и настройки СТО, команда — только OWNER
-require_staff_manager = require_role(UserRole.OWNER, UserRole.MANAGER)
+# Права по эндпоинтам (см. SYSTEM_CONTEXT.md, раздел 21). Список постов и услуг читают все, кто работает с записями:
+# сетка и Quick Booking без них не строятся. Профиль и настройки СТО — только OWNER (у них нет отдельного права)
 require_owner = require_role(UserRole.OWNER)

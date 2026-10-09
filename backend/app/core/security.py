@@ -1,5 +1,6 @@
 """JWT-сессии админки и хеширование magic-токенов."""
 
+import base64
 import hashlib
 import hmac
 import secrets
@@ -71,11 +72,20 @@ def is_valid_superadmin_token(token: str, key: str) -> bool:
     return hmac.compare_digest(str(payload.get("kfp", "")), _superadmin_key_fingerprint(key))
 
 
-def create_access_token(organization_id: uuid.UUID, now: datetime | None = None) -> tuple[str, int]:
-    """Возвращает (jwt, expires_in_seconds)."""
+def _session_ttl(impersonated: bool) -> timedelta:
+    settings = get_settings()
+    return timedelta(hours=settings.impersonation_session_hours if impersonated else settings.admin_session_hours)
+
+
+def create_access_token(
+    organization_id: uuid.UUID, now: datetime | None = None, *, impersonated: bool = False
+) -> tuple[str, int]:
+    """Возвращает (jwt, expires_in_seconds). impersonated — вход суперадмина: короткий срок и отметка imp."""
     now = now or datetime.now(timezone.utc)
-    ttl = timedelta(hours=get_settings().admin_session_hours)
-    payload = {"sub": str(organization_id), "aud": AUDIENCE, "iat": now, "exp": now + ttl}
+    ttl = _session_ttl(impersonated)
+    payload: dict = {"sub": str(organization_id), "aud": AUDIENCE, "iat": now, "exp": now + ttl}
+    if impersonated:
+        payload["imp"] = True
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM), int(ttl.total_seconds())
 
 
@@ -85,6 +95,7 @@ class SessionClaims:
 
     subject_id: uuid.UUID
     is_user: bool
+    impersonated: bool = False
 
 
 def create_user_token(
@@ -94,11 +105,12 @@ def create_user_token(
     company_id: uuid.UUID | None,
     organization_id: uuid.UUID | None,
     now: datetime | None = None,
+    impersonated: bool = False,
 ) -> tuple[str, int]:
     """JWT сотрудника (v=2). role/company_id/organization_id — подсказка клиенту: сервер перечитывает их из БД
     на каждом запросе, поэтому увольнение и смена роли действуют сразу. Возвращает (jwt, expires_in_seconds)."""
     now = now or datetime.now(timezone.utc)
-    ttl = timedelta(hours=get_settings().admin_session_hours)
+    ttl = _session_ttl(impersonated)
     payload = {
         "sub": str(user_id),
         "aud": AUDIENCE,
@@ -109,6 +121,8 @@ def create_user_token(
         "iat": now,
         "exp": now + ttl,
     }
+    if impersonated:
+        payload["imp"] = True
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM), int(ttl.total_seconds())
 
 
@@ -118,9 +132,19 @@ def decode_session(token: str) -> SessionClaims:
         payload = jwt.decode(
             token, _secret(), algorithms=[ALGORITHM], audience=AUDIENCE, options={"require": ["exp", "sub"]}
         )
-        return SessionClaims(subject_id=uuid.UUID(payload["sub"]), is_user=payload.get("v") == 2)
+        return SessionClaims(
+            subject_id=uuid.UUID(payload["sub"]), is_user=payload.get("v") == 2, impersonated=bool(payload.get("imp"))
+        )
     except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise Unauthorized("Сессия недействительна или истекла") from exc
+
+
+def derive_invite_token(invite_id: uuid.UUID) -> str:
+    """Токен приглашения, выданного суперадмином, пересчитывается из JWT_SECRET и id: так ссылку можно показать
+    повторно, а в БД по-прежнему лежит только её SHA-256. Смена JWT_SECRET (или dev без секрета после
+    перезапуска) ломает пересчёт — тогда остаётся перевыпустить приглашение."""
+    mac = hmac.new(_secret().encode(), b"invite:" + invite_id.bytes, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
 
 
 # ───────────────────────────── пароли ─────────────────────────────

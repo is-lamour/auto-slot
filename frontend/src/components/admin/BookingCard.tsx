@@ -1,11 +1,13 @@
 import { Car, MessageSquare, Phone } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { hasPermission } from "@/lib/adminAccess";
 import { ta } from "@/lib/adminStrings";
 import { formatClock } from "@/lib/dates";
 import { formatPhoneDisplay, formatPrice } from "@/lib/format";
 import type { AdminBooking, BookingStatus } from "@/types";
 import { formatPlate } from "@/components/booking/KzPlate";
+import { useAdminSessionOptional } from "@/pages/admin/AdminLayout";
 import { StatusBadge } from "./StatusBadge";
 
 interface Props {
@@ -22,20 +24,27 @@ type Destructive = "cancelled" | "rejected";
 export function BookingCard({ booking: b, timezone, currency, busy, error, onStatus }: Props) {
   // Необратимые действия — с подтверждением в карточке (случайный тап по телефону не должен отменять запись)
   const [asking, setAsking] = useState<Destructive | null>(null);
+  // Вне кабинета (истории в тестах) ограничений нет; в кабинете кнопки зависят от прав: подтвердить/завершить —
+  // bookings:write, отменить/отклонить — bookings:cancel. Сервер всё равно проверит
+  const session = useAdminSessionOptional();
+  const canWrite = !session || hasPermission(session, "bookings:write");
+  const canCancel = !session || hasPermission(session, "bookings:cancel");
 
   const closed = b.status === "cancelled" || b.status === "rejected" || b.status === "completed";
-  const primary: { status: BookingStatus; label: string } | null =
+  const primaryRaw: { status: BookingStatus; label: string } | null =
     b.status === "pending"
       ? { status: "confirmed", label: ta.actions.confirm }
       : b.status === "confirmed"
         ? { status: "completed", label: ta.actions.complete }
         : null;
-  const destructive: { status: Destructive; label: string; ask: string } | null =
+  const destructiveRaw: { status: Destructive; label: string; ask: string } | null =
     b.status === "pending"
       ? { status: "rejected", label: ta.actions.reject, ask: ta.actions.rejectAsk }
       : b.status === "confirmed"
         ? { status: "cancelled", label: ta.actions.cancel, ask: ta.actions.cancelAsk }
         : null;
+  const primary = canWrite ? primaryRaw : null;
+  const destructive = canCancel ? destructiveRaw : null;
 
   return (
     <article
@@ -61,16 +70,28 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
           <dd className="text-xs text-muted-foreground">· {b.source === "manual_admin" ? ta.bookings.manual : ta.bookings.fromWidget}</dd>
         </div>
         {/* Телефона и авто может не быть у записи мастера (клиент «с улицы») */}
-        {b.client_phone && (
+        {b.client_phone && b.client_phone_hidden ? (
+          // Нет права clients:view_phone: сервер прислал маску, звонить и писать некуда
           <div>
             <dt className="sr-only">Телефон</dt>
-            <dd>
-              <a href={`tel:${b.client_phone}`} className="inline-flex items-center gap-2 underline-offset-2 hover:underline">
-                <Phone className="size-4 text-muted-foreground" aria-hidden />
-                {formatPhoneDisplay(b.client_phone)}
-              </a>
+            <dd className="inline-flex items-center gap-2 text-muted-foreground" title={ta.phoneHidden}>
+              <Phone className="size-4" aria-hidden />
+              {b.client_phone}
+              <span className="text-xs">({ta.phoneHidden.toLowerCase()})</span>
             </dd>
           </div>
+        ) : (
+          b.client_phone && (
+            <div>
+              <dt className="sr-only">Телефон</dt>
+              <dd>
+                <a href={`tel:${b.client_phone}`} className="inline-flex items-center gap-2 underline-offset-2 hover:underline">
+                  <Phone className="size-4 text-muted-foreground" aria-hidden />
+                  {formatPhoneDisplay(b.client_phone)}
+                </a>
+              </dd>
+            </div>
+          )
         )}
         {(b.car_brand_model || b.car_plate) && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

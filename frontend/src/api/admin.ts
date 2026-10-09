@@ -15,6 +15,7 @@ import type {
   InviteCreated,
   InvitePreview,
   ISODate,
+  MagicLinkPreview,
   OrganizationPatch,
   QuickBookingCreate,
   ScheduleException,
@@ -22,6 +23,8 @@ import type {
   TeamInviteInput,
   TeamResponse,
   TeamUser,
+  TeamUserPatch,
+  TelegramLink,
 } from "@/types";
 import { ApiError, request } from "./client";
 
@@ -50,6 +53,10 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
 export const verifyMagicLink = (token: string) =>
   request<AccessToken>("/admin/auth/verify-magic-link", { method: "POST", body: JSON.stringify({ token }) });
 
+/** Кого впустит ссылка входа — токен не расходуется (страница входа предупреждает о замене текущей сессии). */
+export const previewMagicLink = (token: string) =>
+  request<MagicLinkPreview>("/admin/auth/preview-magic-link", { method: "POST", body: JSON.stringify({ token }) });
+
 /** Вход сотрудника по телефону и паролю (E.164). 401 — неверная пара, 429 — слишком много попыток. */
 export const loginWithPassword = (phone: string, password: string) =>
   request<AccessToken>("/admin/auth/login", { method: "POST", body: JSON.stringify({ phone, password }) });
@@ -67,11 +74,13 @@ export const createTeamInvite = (p: TeamInviteInput) =>
   adminRequest<InviteCreated>("/admin/team/invites", { method: "POST", body: JSON.stringify(p) });
 export const revokeTeamInvite = (id: string) =>
   adminRequest<void>(`/admin/team/invites/${encodeURIComponent(id)}`, { method: "DELETE" });
-export const setTeamUserActive = (id: string, is_active: boolean) =>
-  adminRequest<TeamUser>(`/admin/team/users/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ is_active }),
-  });
+export const updateTeamUser = (id: string, patch: TeamUserPatch) =>
+  adminRequest<TeamUser>(`/admin/team/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+export const setTeamUserActive = (id: string, is_active: boolean) => updateTeamUser(id, { is_active });
+
+/** Ссылка привязки Telegram к своему аккаунту (после неё /login в боте входит в кабинет). */
+export const createTelegramLink = () => adminRequest<TelegramLink>("/admin/auth/telegram-link", { method: "POST" });
+export const deleteTelegramLink = () => adminRequest<void>("/admin/auth/telegram-link", { method: "DELETE" });
 
 export const listBookings = (from: ISODate, to: ISODate, statuses?: BookingStatus[]) =>
   adminRequest<AdminBooking[]>(

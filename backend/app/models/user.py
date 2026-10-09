@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, String, func, text
+from sqlalchemy import ARRAY, BigInteger, Boolean, CheckConstraint, DateTime, Enum, ForeignKey, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -52,6 +52,13 @@ class User(Base):
     company_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id"), index=True)
     organization_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizations.id"), index=True)
     role: Mapped[UserRole] = mapped_column(_role_enum())
+    # Должность для интерфейса («Администратор», «Диагност») и права; у OWNER права не хранятся — ему доступно всё
+    title: Mapped[str | None] = mapped_column(String(100))
+    permissions: Mapped[list[str]] = mapped_column(
+        ARRAY(String(40)), default=list, server_default=text("'{}'::varchar[]")
+    )
+    # Telegram-аккаунт сотрудника: привязывается явно из кабинета, по нему бот выдаёт ссылку входа /login
+    telegram_user_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -73,6 +80,12 @@ class Invite(Base):
     # Если задан — зарегистрироваться можно только с этим номером; имя — подсказка для формы
     phone: Mapped[str | None] = mapped_column(String(16))
     full_name: Mapped[str | None] = mapped_column(String(120))
+    title: Mapped[str | None] = mapped_column(String(100))
+    permissions: Mapped[list[str]] = mapped_column(
+        ARRAY(String(40)), default=list, server_default=text("'{}'::varchar[]")
+    )
+    # Задан — это приглашение «вернуть доступ» существующему сотруднику: принятие задаёт ему новый пароль
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
