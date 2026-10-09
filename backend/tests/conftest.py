@@ -12,6 +12,7 @@ TEST_DB_URL = os.environ.get(
 os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["EXPIRY_WORKER_ENABLED"] = "false"
+os.environ["BCRYPT_ROUNDS"] = "4"  # хэш пароля в тестах не должен занимать сотни миллисекунд
 os.environ.pop("TELEGRAM_BOT_TOKEN", None)
 
 import asyncpg  # noqa: E402
@@ -64,7 +65,7 @@ async def clean_db(migrated_db):
         await conn.execute(
             text(
                 "TRUNCATE bookings, admin_login_tokens, schedule_exceptions, schedule_rules, services, work_bays, "
-                "organizations RESTART IDENTITY CASCADE"
+                "invites, users, organizations, companies RESTART IDENTITY CASCADE"
             )
         )
     reset_all_limiters()

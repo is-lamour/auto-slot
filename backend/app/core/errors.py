@@ -98,3 +98,14 @@ class Forbidden(DomainError):
 class InvalidRequest(DomainError):
     status_code = 422
     code = "invalid_request"
+
+
+class InvalidInvite(DomainError):
+    """Приглашение не найдено, просрочено или уже использовано (причину наружу не раскрываем)."""
+
+    status_code = 404
+    code = "invalid_invite"
+
+
+class PhoneAlreadyRegistered(Conflict):
+    code = "phone_already_registered"

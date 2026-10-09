@@ -9,7 +9,7 @@ import { PhoneInput } from "@/components/ui/PhoneInput";
 import { isCompletePhoneFor, phoneErrorFor, splitE164, toE164For } from "@/lib/phone";
 import { isReservedSlug, isValidSlug, slugify, SLUG_MAX, SLUG_MIN } from "@/lib/slugify";
 import { TIMEZONE_GROUPS } from "@/lib/timezones";
-import type { SuperadminOrgListItem, SuperadminOrgPatch, SuperadminOrgUpdated } from "@/types";
+import type { SuperadminCompany, SuperadminOrgListItem, SuperadminOrgPatch, SuperadminOrgUpdated } from "@/types";
 import { describeError } from "./shared";
 
 type FormErrors = Partial<Record<"name" | "slug" | "phone" | "address" | "timezone", string>>;
@@ -19,13 +19,16 @@ const RESERVED_MESSAGE = (slug: string) => `Адрес «${slug}» зарезе�
 
 interface Props {
   org: SuperadminOrgListItem;
+  /** Сети для выбора; пусто и у СТО нет сети — поле «Сеть» не показывается */
+  companies?: SuperadminCompany[];
   onClose: () => void;
   /** slugChanged — адрес страницы записи сменился: старые ссылки больше не работают */
   onSaved: (org: SuperadminOrgUpdated, slugChanged: boolean) => void;
 }
 
 /** Правка СТО суперадмином. Slug здесь меняется только явно: за названием он сам не следует (ссылки в 2ГИС/Instagram). */
-export function EditOrgModal({ org, onClose, onSaved }: Props) {
+export function EditOrgModal({ org, companies = [], onClose, onSaved }: Props) {
+  const [companyId, setCompanyId] = useState(org.company_id ?? "");
   const [name, setName] = useState(org.name);
   const [slug, setSlug] = useState(org.slug);
   const [phone, setPhone] = useState(() => splitE164(org.phone));
@@ -56,6 +59,7 @@ export function EditOrgModal({ org, onClose, onSaved }: Props) {
     if (e164 !== org.phone) patch.phone = e164;
     if (timezone !== org.timezone) patch.timezone = timezone;
     if (active !== org.is_active) patch.is_active = active;
+    if (companyId !== (org.company_id ?? "")) patch.company_id = companyId || null;
     return patch;
   }
 
@@ -220,6 +224,27 @@ export function EditOrgModal({ org, onClose, onSaved }: Props) {
             </span>
           </label>
         </div>
+
+        {(companies.length > 0 || org.company_id) && (
+          <Field label="Сеть" hint="Привязка к сети не меняет ссылку на запись и сотрудников этого СТО.">
+            {({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                className={inputClass()}
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+              >
+                <option value="">Без сети (одиночное СТО)</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
 
         {formError && <Alert>{formError}</Alert>}
       </form>

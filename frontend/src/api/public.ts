@@ -1,8 +1,19 @@
-import type { BookingCreate, BookingCreated, BookingPublic, ISODate, OrganizationPublic, SlotsRangeResponse } from "@/types";
+import type {
+  BookingCreate,
+  BookingCreated,
+  BookingPublic,
+  CompanyPublic,
+  ISODate,
+  OrganizationPublic,
+  SlotsRangeResponse,
+} from "@/types";
 import { request } from "./client";
 
 export const getOrganization = (slug: string) =>
   request<OrganizationPublic>(`/public/${encodeURIComponent(slug)}`);
+
+/** Витрина сети по её slug (404 — такой сети нет или в ней нет действующих филиалов). */
+export const getCompany = (slug: string) => request<CompanyPublic>(`/public-companies/${encodeURIComponent(slug)}`);
 
 export const createBooking = (slug: string, payload: BookingCreate) =>
   request<BookingCreated>(`/public/${encodeURIComponent(slug)}/book`, {

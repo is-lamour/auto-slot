@@ -25,8 +25,31 @@ export function setToken(token: string) {
 export function clearToken() {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(BRANCH_KEY); // чужой выбор филиала не должен достаться следующему входу
   } catch {
     /* см. выше */
+  }
+  notify();
+}
+
+/* Активный филиал владельца сети. Хранится отдельно от токена и уходит заголовком X-Organization-Id;
+   сервер сам проверяет, что филиал принадлежит сети, а чужой выбор отвечает 403. */
+const BRANCH_KEY = "autoslot:admin:branch";
+
+export function getBranch(): string | null {
+  try {
+    return localStorage.getItem(BRANCH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setBranch(id: string | null) {
+  try {
+    if (id) localStorage.setItem(BRANCH_KEY, id);
+    else localStorage.removeItem(BRANCH_KEY);
+  } catch {
+    /* без хранилища выбор не запомнится: после перезагрузки откроется первый филиал */
   }
   notify();
 }
@@ -34,7 +57,7 @@ export function clearToken() {
 export function subscribeToken(listener: () => void) {
   listeners.add(listener);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY || e.key === null) listener(); // выход/вход в соседней вкладке
+    if (e.key === KEY || e.key === BRANCH_KEY || e.key === null) listener(); // выход/вход в соседней вкладке
   };
   window.addEventListener("storage", onStorage);
   return () => {

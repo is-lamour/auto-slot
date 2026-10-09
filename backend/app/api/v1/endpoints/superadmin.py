@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -12,8 +13,12 @@ from app.core.database import get_session
 from app.core.errors import Conflict, NotFound, Unauthorized
 from app.core.rate_limit import rate_limit
 from app.core.security import create_superadmin_token, is_valid_superadmin_token
-from app.models import Organization
+from app.models import Company, Invite, Organization, User
 from app.schemas.superadmin import (
+    CompanyCreate,
+    CompanyDetail,
+    CompanyListItem,
+    CompanyPatch,
     OrganizationCreate,
     OrganizationCreated,
     OrganizationLinks,
@@ -22,8 +27,10 @@ from app.schemas.superadmin import (
     OrganizationPatch,
     OrganizationUpdated,
     SuperadminLogin,
+    UserPatch,
 )
-from app.services import auth_service, organization_service
+from app.schemas.team import InviteCreated, OwnerInviteCreate, UserOut
+from app.services import auth_service, company_service, organization_service, team_service
 
 _bearer = HTTPBearer(auto_error=False, description="SUPERADMIN_API_KEY из окружения сервера (для curl и скриптов)")
 
@@ -158,10 +165,11 @@ async def create_organization(
     )
 
 
-def _list_item(o: Organization) -> OrganizationListItem:
+def _list_item(o: Organization, companies: dict[uuid.UUID, str] | None = None) -> OrganizationListItem:
     return OrganizationListItem(
         id=o.id, name=o.name, slug=o.slug, phone=o.phone, address=o.address, city=o.city, timezone=o.timezone,
         is_active=o.is_active, telegram_linked=o.telegram_chat_id is not None, created_at=o.created_at,
+        company_id=o.company_id, company_name=(companies or {}).get(o.company_id) if o.company_id else None,
     )
 
 
@@ -172,7 +180,8 @@ def _list_item(o: Organization) -> OrganizationListItem:
 )
 async def list_organizations(session: AsyncSession = Depends(get_session)) -> list[OrganizationListItem]:
     rows = await session.scalars(select(Organization).order_by(Organization.created_at.desc(), Organization.name))
-    return [_list_item(o) for o in rows]
+    companies = await company_service.company_names(session)
+    return [_list_item(o, companies) for o in rows]
 
 
 @router.patch(
@@ -193,7 +202,8 @@ async def update_organization(
     await organization_service.update_organization(session, org, payload)
     await session.commit()
     await session.refresh(org)
-    return OrganizationUpdated(**_list_item(org).model_dump(), booking_url=_links(org).booking_url)
+    companies = await company_service.company_names(session)
+    return OrganizationUpdated(**_list_item(org, companies).model_dump(), booking_url=_links(org).booking_url)
 
 
 @router.get(
@@ -221,3 +231,147 @@ async def create_login_link(slug: str, session: AsyncSession = Depends(get_sessi
     token, ttl = await auth_service.issue_magic_token(session, org)
     await session.commit()
     return OrganizationLoginLink(login_url=auth_service.build_login_url(token), expires_in_minutes=ttl)
+
+
+# ───────────────────────────── сети (companies) ─────────────────────────────
+
+
+def _company_url(company: Company) -> str | None:
+    if company.slug is None:
+        return None
+    base = get_settings().admin_base_url.rstrip("/")
+    return f"{base}/b/{company.slug}"
+
+
+def _company_item(company: Company, counts: dict[uuid.UUID, int]) -> CompanyListItem:
+    return CompanyListItem(
+        id=company.id,
+        name=company.name,
+        slug=company.slug,
+        booking_url=_company_url(company),
+        branches_count=counts.get(company.id, 0),
+        created_at=company.created_at,
+    )
+
+
+@router.get(
+    "/companies",
+    response_model=list[CompanyListItem],
+    summary="Все сети СТО: название, адрес витрины, число филиалов (новые сверху)",
+)
+async def list_companies(session: AsyncSession = Depends(get_session)) -> list[CompanyListItem]:
+    counts = await company_service.branch_counts(session)
+    rows = await session.scalars(select(Company).order_by(Company.created_at.desc(), Company.name))
+    return [_company_item(c, counts) for c in rows]
+
+
+@router.post(
+    "/companies",
+    response_model=CompanyListItem,
+    status_code=status.HTTP_201_CREATED,
+    summary="Создать сеть СТО (slug необязателен: он включает витрину /b/<slug> с выбором филиала)",
+    responses={
+        409: {"description": "slug занят СТО или другой сетью (code=slug_already_exists)"},
+        422: {"description": "Формат slug или зарезервированный slug (code=reserved_slug)"},
+    },
+)
+async def create_company(payload: CompanyCreate, session: AsyncSession = Depends(get_session)) -> CompanyListItem:
+    company = await company_service.create_company(session, name=payload.name, slug=payload.slug)
+    await session.commit()
+    return _company_item(company, {})
+
+
+@router.get(
+    "/companies/{company_id}",
+    response_model=CompanyDetail,
+    summary="Сеть целиком: филиалы, сотрудники и действующие приглашения",
+)
+async def get_company(company_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> CompanyDetail:
+    company = await company_service.get_company(session, company_id)
+    branches = list(
+        await session.scalars(
+            select(Organization)
+            .where(Organization.company_id == company.id)
+            .order_by(Organization.created_at, Organization.name)
+        )
+    )
+    users = list(
+        await session.scalars(select(User).where(User.company_id == company.id).order_by(User.role, User.full_name))
+    )
+    now = datetime.now(timezone.utc)
+    invites = list(
+        await session.scalars(
+            select(Invite)
+            .where(Invite.company_id == company.id, Invite.used_at.is_(None), Invite.expires_at > now)
+            .order_by(Invite.created_at.desc())
+        )
+    )
+    names = await team_service.org_names(
+        session, {u.organization_id for u in users} | {i.organization_id for i in invites}
+    )
+    item = _company_item(company, {company.id: len(branches)})
+    return CompanyDetail(
+        **item.model_dump(),
+        branches=[_list_item(b, {company.id: company.name}) for b in branches],
+        users=[team_service.user_out(u, names) for u in users],
+        invites=[team_service.invite_out(i, names) for i in invites],
+    )
+
+
+@router.patch(
+    "/companies/{company_id}",
+    response_model=CompanyListItem,
+    summary="Изменить сеть: название, slug витрины (null — убрать витрину)",
+)
+async def update_company(
+    company_id: uuid.UUID, payload: CompanyPatch, session: AsyncSession = Depends(get_session)
+) -> CompanyListItem:
+    company = await company_service.get_company(session, company_id)
+    await company_service.update_company(session, company, payload)
+    await session.commit()
+    return _company_item(company, await company_service.branch_counts(session))
+
+
+# ───────────────────────────── приглашения владельцев и пользователи ─────────────────────────────
+
+
+@router.post(
+    "/invites",
+    response_model=InviteCreated,
+    status_code=status.HTTP_201_CREATED,
+    summary="Ссылка-приглашение для владельца: всей сети (company_id) или одного СТО (organization_id)",
+)
+async def create_owner_invite(
+    payload: OwnerInviteCreate, session: AsyncSession = Depends(get_session)
+) -> InviteCreated:
+    invite, token = await company_service.issue_owner_invite(
+        session,
+        company_id=payload.company_id,
+        organization_id=payload.organization_id,
+        phone=payload.phone,
+        full_name=payload.full_name,
+    )
+    await session.commit()
+    return InviteCreated(id=invite.id, invite_url=auth_service.build_invite_url(token), expires_at=invite.expires_at)
+
+
+@router.delete(
+    "/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Отозвать неиспользованное приглашение"
+)
+async def revoke_invite(invite_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Response:
+    await company_service.revoke_invite(session, invite_id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=UserOut,
+    summary="Отключить / включить пользователя (в том числе владельца); сессия отзывается сразу",
+)
+async def update_user(
+    user_id: uuid.UUID, payload: UserPatch, session: AsyncSession = Depends(get_session)
+) -> UserOut:
+    user = await company_service.set_user_active(session, user_id, payload.is_active)
+    await session.commit()
+    return team_service.user_out(user, await team_service.org_names(session, {user.organization_id}))

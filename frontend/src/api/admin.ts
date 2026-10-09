@@ -1,9 +1,9 @@
-import { clearToken, getToken } from "@/lib/adminSession";
+import { clearToken, getBranch, getToken, setBranch } from "@/lib/adminSession";
 import type {
   AccessToken,
   AdminBay,
   AdminBooking,
-  AdminOrganization,
+  AdminMe,
   AdminOrganizationFull,
   AdminSchedule,
   AdminService,
@@ -11,11 +11,17 @@ import type {
   BookingStatus,
   DaySchedule,
   ExceptionInput,
+  InviteAcceptInput,
+  InviteCreated,
+  InvitePreview,
   ISODate,
   OrganizationPatch,
   QuickBookingCreate,
   ScheduleException,
   ServiceInput,
+  TeamInviteInput,
+  TeamResponse,
+  TeamUser,
 } from "@/types";
 import { ApiError, request } from "./client";
 
@@ -23,13 +29,20 @@ import { ApiError, request } from "./client";
  *  а AdminLayout по этому сигналу отправляет на страницу входа. */
 async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
+  const branch = getBranch();
   try {
     return await request<T>(path, {
       ...init,
-      headers: { ...init.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: {
+        ...init.headers,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(branch ? { "X-Organization-Id": branch } : {}),
+      },
     });
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) clearToken();
+    // Выбранный филиал больше недоступен (отключён, вынесен из сети): сбрасываем выбор, откроется первый
+    if (err instanceof ApiError && err.status === 403 && err.code === "forbidden_branch") setBranch(null);
     throw err;
   }
 }
@@ -37,7 +50,28 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
 export const verifyMagicLink = (token: string) =>
   request<AccessToken>("/admin/auth/verify-magic-link", { method: "POST", body: JSON.stringify({ token }) });
 
-export const getMe = () => adminRequest<AdminOrganization>("/admin/auth/me");
+/** Вход сотрудника по телефону и паролю (E.164). 401 — неверная пара, 429 — слишком много попыток. */
+export const loginWithPassword = (phone: string, password: string) =>
+  request<AccessToken>("/admin/auth/login", { method: "POST", body: JSON.stringify({ phone, password }) });
+
+export const previewInvite = (token: string) =>
+  request<InvitePreview>("/invites/preview", { method: "POST", body: JSON.stringify({ token }) });
+
+export const acceptInvite = (payload: InviteAcceptInput) =>
+  request<AccessToken>("/invites/accept", { method: "POST", body: JSON.stringify(payload) });
+
+export const getMe = () => adminRequest<AdminMe>("/admin/auth/me");
+
+export const getTeam = () => adminRequest<TeamResponse>("/admin/team");
+export const createTeamInvite = (p: TeamInviteInput) =>
+  adminRequest<InviteCreated>("/admin/team/invites", { method: "POST", body: JSON.stringify(p) });
+export const revokeTeamInvite = (id: string) =>
+  adminRequest<void>(`/admin/team/invites/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const setTeamUserActive = (id: string, is_active: boolean) =>
+  adminRequest<TeamUser>(`/admin/team/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active }),
+  });
 
 export const listBookings = (from: ISODate, to: ISODate, statuses?: BookingStatus[]) =>
   adminRequest<AdminBooking[]>(

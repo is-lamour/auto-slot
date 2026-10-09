@@ -121,3 +121,20 @@ class BookingCreated(BookingPublic):
     """Ответ на создание: единственный момент, когда клиенту отдаётся секрет ссылки на талон."""
 
     manage_token: str
+
+
+class BranchPublic(BaseModel):
+    """Карточка филиала на витрине сети: только текст, без картинок (они весят сотни КБ)."""
+
+    name: str
+    slug: str
+    address: str
+    city: str
+    phone: str
+    online_booking: bool
+
+
+class CompanyPublic(BaseModel):
+    name: str
+    slug: str
+    branches: list[BranchPublic]

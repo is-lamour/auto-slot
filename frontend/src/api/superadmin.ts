@@ -1,4 +1,9 @@
 import type {
+  InviteCreated,
+  SuperadminCompany,
+  SuperadminCompanyDetail,
+  SuperadminCompanyInput,
+  SuperadminCompanyPatch,
   SuperadminLoginLink,
   SuperadminOrgCreated,
   SuperadminOrgInput,
@@ -6,6 +11,8 @@ import type {
   SuperadminOrgListItem,
   SuperadminOrgPatch,
   SuperadminOrgUpdated,
+  SuperadminOwnerInviteInput,
+  TeamUser,
 } from "@/types";
 import { ApiError, request } from "./client";
 
@@ -48,3 +55,22 @@ export const getOrganizationLinks = (slug: string) => authed<SuperadminOrgLinks>
 
 export const createLoginLink = (slug: string) =>
   authed<SuperadminLoginLink>(`${orgPath(slug)}/login-link`, { method: "POST" });
+
+export const listCompanies = () => authed<SuperadminCompany[]>("/companies");
+
+export const createCompany = (payload: SuperadminCompanyInput) =>
+  authed<SuperadminCompany>("/companies", { method: "POST", body: JSON.stringify(payload) });
+
+export const updateCompany = (id: string, patch: SuperadminCompanyPatch) =>
+  authed<SuperadminCompany>(`/companies/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+
+export const getCompanyDetail = (id: string) => authed<SuperadminCompanyDetail>(`/companies/${encodeURIComponent(id)}`);
+
+/** Ссылка-приглашение владельца: всей сети (company_id) или одного СТО (organization_id). Показывается один раз. */
+export const createOwnerInvite = (payload: SuperadminOwnerInviteInput) =>
+  authed<InviteCreated>("/invites", { method: "POST", body: JSON.stringify(payload) });
+
+export const revokeInvite = (id: string) => authed<void>(`/invites/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const setUserActive = (id: string, is_active: boolean) =>
+  authed<TeamUser>(`/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ is_active }) });

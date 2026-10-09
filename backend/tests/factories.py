@@ -6,7 +6,19 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Booking, BookingStatus, Organization, ScheduleRule, Service, WorkBay
+from app.core.security import hash_password
+from app.models import (
+    Booking,
+    BookingStatus,
+    Company,
+    Organization,
+    ScheduleRule,
+    Service,
+    User,
+    UserRole,
+    WorkBay,
+)
+from app.services.auth_service import token_for_user
 from app.services.booking_service import service_snapshot
 
 ALMATY = ZoneInfo("Asia/Almaty")
@@ -130,3 +142,50 @@ def booking_payload(world: World, day: dt.date, hhmm: str, *, service: Service |
         "car_brand_model": "Toyota Camry 70, 2021",
         **over,
     }
+
+
+# ───────────────────────────── сети, сотрудники ─────────────────────────────
+
+PASSWORD = "correct-horse-1"
+_user_phone_seq = itertools.count(1)
+
+
+async def make_company(session: AsyncSession, *, name: str = "Denso Service", slug: str | None = "denso") -> Company:
+    company = Company(name=name, slug=slug)
+    session.add(company)
+    await session.commit()
+    return company
+
+
+async def make_user(
+    session: AsyncSession,
+    *,
+    role: UserRole = UserRole.OWNER,
+    org: Organization | None = None,
+    company: Company | None = None,
+    phone: str | None = None,
+    password: str = PASSWORD,
+    full_name: str = "Айбек Тестов",
+    is_active: bool = True,
+) -> User:
+    """Сотрудник. org задан — доступ к одному СТО; только company (роль OWNER) — ко всей сети."""
+    user = User(
+        phone=phone or f"+7702{next(_user_phone_seq):07d}",
+        password_hash=hash_password(password),
+        full_name=full_name,
+        company_id=company.id if company else (org.company_id if org else None),
+        organization_id=org.id if org else None,
+        role=role,
+        is_active=is_active,
+    )
+    session.add(user)
+    await session.commit()
+    return user
+
+
+def user_headers(user: User, branch: Organization | None = None) -> dict[str, str]:
+    token, _ = token_for_user(user)
+    headers = {"Authorization": f"Bearer {token}"}
+    if branch is not None:
+        headers["X-Organization-Id"] = str(branch.id)
+    return headers

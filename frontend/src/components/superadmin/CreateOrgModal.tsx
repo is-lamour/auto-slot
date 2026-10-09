@@ -11,7 +11,7 @@ import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For, type Cou
 import { regionForCountry } from "@/lib/regions";
 import { isValidSlug, slugify, SLUG_MAX, SLUG_MIN } from "@/lib/slugify";
 import { TIMEZONE_GROUPS } from "@/lib/timezones";
-import type { SuperadminOrgCreated } from "@/types";
+import type { SuperadminCompany, SuperadminOrgCreated } from "@/types";
 import { describeError } from "./shared";
 
 type FormErrors = Partial<Record<"name" | "slug" | "phone" | "address" | "city", string>>;
@@ -19,9 +19,14 @@ type FormErrors = Partial<Record<"name" | "slug" | "phone" | "address" | "city",
 interface Props {
   onClose: () => void;
   onCreated: (org: SuperadminOrgCreated, phone: string) => void;
+  /** Сети для выбора филиала; пусто — поле «Сеть» не показывается */
+  companies?: SuperadminCompany[];
+  /** Сеть, выбранная заранее (создание филиала из карточки сети) */
+  defaultCompanyId?: string;
 }
 
-export function CreateOrgModal({ onClose, onCreated }: Props) {
+export function CreateOrgModal({ onClose, onCreated, companies = [], defaultCompanyId = "" }: Props) {
+  const [companyId, setCompanyId] = useState(defaultCompanyId);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -71,6 +76,7 @@ export function CreateOrgModal({ onClose, onCreated }: Props) {
         city: city.trim(),
         currency,
         timezone,
+        ...(companyId ? { company_id: companyId } : {}),
       });
       onCreated(org, phone);
     } catch (err) {
@@ -223,6 +229,26 @@ export function CreateOrgModal({ onClose, onCreated }: Props) {
             )}
           </Field>
         </div>
+        {companies.length > 0 && (
+          <Field label="Сеть" aside="Необязательно" hint="Филиал сети. Без сети — одиночное СТО.">
+            {({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                className={inputClass()}
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+              >
+                <option value="">Без сети</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
         {formError && <Alert>{formError}</Alert>}
       </form>
     </Modal>

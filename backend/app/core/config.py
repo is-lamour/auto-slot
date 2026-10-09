@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     # Откуда открывается фронтенд админки: ссылка в боте = <admin_base_url>/admin/auth?token=...
     admin_base_url: str = "http://localhost:5173"
 
+    # --- Вход по паролю и приглашения -----------------------------------------
+    invite_ttl_hours: int = 48
+    # Стоимость bcrypt. В тестах понижается (BCRYPT_ROUNDS=4), в проде оставить 12
+    bcrypt_rounds: int = 12
+
     # --- Superadmin API (создание СТО): Bearer-ключ; не задан — эндпоинты отвечают 404 ----
     # (в dev с ALLOW_DEV_SUPERADMIN=true без ключа подставляется DEV_SUPERADMIN_KEY, см. effective_superadmin_key)
     superadmin_api_key: SecretStr | None = None

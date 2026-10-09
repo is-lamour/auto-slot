@@ -84,6 +84,8 @@ function mockApi(...routes: Route_[]): Call[] {
         const res = r(call);
         if (res) return res;
       }
+      // Список сетей панель запрашивает всегда; для тестов СТО он пуст
+      if (call.method === "GET" && call.path === "/companies") return json(200, []);
       return json(500, { detail: `unexpected ${call.method} ${call.path}` });
     }),
   );
@@ -287,7 +289,8 @@ describe("вход суперадмина", () => {
   });
 
   it("сессия кончилась посреди работы (401 на действии) — уводит на вход", async () => {
-    mockApi(listRoute(), () => unauthorized());
+    // список сетей отвечает, а на действие (вход в панель) сессия уже кончилась
+    mockApi(listRoute(), (c) => (c.path === "/companies" ? json(200, []) : unauthorized()));
     vi.spyOn(window, "open").mockReturnValue(null);
     const u = setup();
     await screen.findByRole("table");
@@ -634,7 +637,7 @@ describe("«Новое СТО»", () => {
       body: { name: "Нур Авто", slug: "nur-avto", phone: "+77011234567", address: "Алматы, ул. Абая, 1", city: "Алматы" },
     });
     expect(calls.some((c) => c.path.endsWith("/links"))).toBe(false);
-    await waitFor(() => expect(calls.filter((c) => c.method === "GET")).toHaveLength(2)); // список перезагружен
+    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.path === "/organizations")).toHaveLength(2)); // список перезагружен
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 

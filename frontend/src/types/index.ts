@@ -263,6 +263,8 @@ export interface SuperadminOrgInput {
   /** Не указаны — сервер подставит по коду страны телефона */
   currency?: CurrencyCode;
   timezone?: string;
+  /** Сеть, в которую входит филиал; без поля — одиночное СТО */
+  company_id?: string;
 }
 
 export interface SuperadminOrgCreated {
@@ -293,6 +295,9 @@ export interface SuperadminOrgListItem {
   is_active: boolean;
   telegram_linked: boolean;
   created_at: string;
+  /** Старый ответ без поля — одиночное СТО */
+  company_id?: string | null;
+  company_name?: string | null;
 }
 
 /** PATCH /superadmin/organizations/{id}: присылаются только изменённые поля. */
@@ -304,6 +309,8 @@ export interface SuperadminOrgPatch {
   phone?: string;
   timezone?: string;
   is_active?: boolean;
+  /** null — сделать одиночным СТО */
+  company_id?: string | null;
 }
 
 export interface SuperadminOrgUpdated extends SuperadminOrgListItem {
@@ -318,4 +325,139 @@ export interface SuperadminOrgLinks {
   booking_url: string;
   bind_url: string | null;
   bind_group_url: string | null;
+}
+
+/* ── Роли, сети, команда и приглашения (см. backend/app/schemas/admin.py, team.py, superadmin.py) ── */
+
+export type UserRole = "OWNER" | "MANAGER" | "MASTER";
+
+export interface BranchRef {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface AdminUserRef {
+  id: string;
+  full_name: string;
+  phone: string;
+  role: UserRole;
+}
+
+/** GET /admin/auth/me: активный филиал + кто вошёл. Поля сверх AdminOrganization необязательны: старый ответ их не содержит. */
+export interface AdminMe extends AdminOrganization {
+  role?: UserRole;
+  /** null — вход по ссылке из Telegram (сотрудника в БД нет, права владельца СТО) */
+  user?: AdminUserRef | null;
+  company?: { id: string; name: string } | null;
+  branches?: BranchRef[];
+}
+
+export interface TeamUser {
+  id: string;
+  full_name: string;
+  phone: string;
+  role: UserRole;
+  is_active: boolean;
+  company_id: string | null;
+  organization_id: string | null;
+  /** null — владелец всей сети */
+  organization_name: string | null;
+  created_at: string;
+}
+
+export interface TeamInvite {
+  id: string;
+  role: UserRole;
+  company_id: string | null;
+  organization_id: string | null;
+  organization_name: string | null;
+  phone: string | null;
+  full_name: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface TeamResponse {
+  users: TeamUser[];
+  invites: TeamInvite[];
+}
+
+export interface TeamInviteInput {
+  role: Exclude<UserRole, "OWNER">;
+  organization_id: string;
+  /** E.164; задан — зарегистрироваться можно только с этим номером */
+  phone?: string;
+  full_name?: string;
+}
+
+export interface InviteCreated {
+  id: string;
+  invite_url: string;
+  expires_at: string;
+}
+
+export interface InvitePreview {
+  company_name: string | null;
+  organization_name: string | null;
+  role: UserRole;
+  phone: string | null;
+  full_name: string | null;
+}
+
+export interface InviteAcceptInput {
+  token: string;
+  full_name?: string;
+  phone?: string;
+  password: string;
+}
+
+export interface BranchPublic {
+  name: string;
+  slug: string;
+  address: string;
+  city: string;
+  phone: string;
+  online_booking: boolean;
+}
+
+/** GET /public-companies/{slug}: витрина сети */
+export interface CompanyPublic {
+  name: string;
+  slug: string;
+  branches: BranchPublic[];
+}
+
+export interface SuperadminCompany {
+  id: string;
+  name: string;
+  slug: string | null;
+  /** null — slug не задан, витрины нет */
+  booking_url: string | null;
+  branches_count: number;
+  created_at: string;
+}
+
+export interface SuperadminCompanyDetail extends SuperadminCompany {
+  branches: SuperadminOrgListItem[];
+  users: TeamUser[];
+  invites: TeamInvite[];
+}
+
+export interface SuperadminCompanyInput {
+  name: string;
+  slug?: string;
+}
+
+export interface SuperadminCompanyPatch {
+  name?: string;
+  /** null — убрать витрину сети */
+  slug?: string | null;
+}
+
+export interface SuperadminOwnerInviteInput {
+  company_id?: string;
+  organization_id?: string;
+  phone?: string;
+  full_name?: string;
 }

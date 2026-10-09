@@ -1,23 +1,26 @@
-import { LogIn, LogOut, Pencil, Plus, RotateCw, Search } from "lucide-react";
+import { LogIn, LogOut, Pencil, Plus, RotateCw, Search, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/client";
-import { createLoginLink, listOrganizations, logout, SUPERADMIN_UNAUTHORIZED } from "@/api/superadmin";
+import { createLoginLink, listCompanies, listOrganizations, logout, SUPERADMIN_UNAUTHORIZED } from "@/api/superadmin";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { CompaniesSection } from "@/components/superadmin/CompaniesSection";
 import { CreateOrgModal } from "@/components/superadmin/CreateOrgModal";
 import { EditOrgModal } from "@/components/superadmin/EditOrgModal";
 import { LinksModal } from "@/components/superadmin/LinksModal";
+import { OwnerInviteModal } from "@/components/superadmin/OwnerInviteModal";
 import { CopyButton, describeError, useClosedPage } from "@/components/superadmin/shared";
 import { cn } from "@/lib/cn";
 import { formatPhoneDisplay } from "@/lib/format";
-import type { SuperadminOrgCreated, SuperadminOrgListItem, SuperadminOrgUpdated } from "@/types";
+import type { SuperadminCompany, SuperadminOrgCreated, SuperadminOrgListItem, SuperadminOrgUpdated } from "@/types";
 
 type Modal =
-  | { kind: "create" }
+  | { kind: "create"; companyId?: string }
   | { kind: "edit"; org: SuperadminOrgListItem }
+  | { kind: "invite"; org: SuperadminOrgListItem }
   | {
       kind: "links";
       org: { slug: string; name: string; phone: string };
@@ -67,6 +70,8 @@ const needsLogin = (err: unknown) =>
 export default function SuperadminPage() {
   const navigate = useNavigate();
   const [orgs, setOrgs] = useState<SuperadminOrgListItem[] | null>(null);
+  const [companies, setCompanies] = useState<SuperadminCompany[]>([]);
+  const [tab, setTab] = useState<"orgs" | "companies">("orgs");
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -84,6 +89,12 @@ export default function SuperadminPage() {
     setListError(null);
     try {
       setOrgs(await listOrganizations());
+      // Сети нужны для выбора в окнах СТО и для вкладки «Сети»; без них панель СТО работает как раньше
+      try {
+        setCompanies(await listCompanies());
+      } catch {
+        setCompanies([]);
+      }
     } catch (err) {
       setOrgs(null);
       if (needsLogin(err)) navigate(LOGIN, { replace: true });
@@ -164,7 +175,7 @@ export default function SuperadminPage() {
           <p className="text-sm text-muted-foreground">Все подключённые СТО. Страница не для клиентов.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {orgs && (
+          {orgs && tab === "orgs" && (
             <Button size="md" onClick={() => setModal({ kind: "create" })}>
               <Plus className="size-4" aria-hidden />
               Новое СТО
@@ -176,6 +187,32 @@ export default function SuperadminPage() {
           </Button>
         </div>
       </header>
+
+      {orgs && (
+        <div role="tablist" aria-label="Раздел" className="flex gap-1 border-b border-border">
+          {(
+            [
+              ["orgs", "СТО"],
+              ["companies", "Сети"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={cn(
+                "-mb-px h-11 border-b-2 px-4 text-sm font-medium transition-colors",
+                tab === id ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+              {id === "companies" && companies.length > 0 && ` (${companies.length})`}
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading && !orgs && (
         <div aria-busy="true" aria-label="Загружаем СТО" className="space-y-3">
@@ -218,7 +255,19 @@ export default function SuperadminPage() {
         </Alert>
       )}
 
-      {orgs && (
+      {orgs && tab === "companies" && (
+        <CompaniesSection
+          companies={companies}
+          orgs={orgs}
+          onChanged={() => void load()}
+          onCreateBranch={(companyId) => {
+            setTab("orgs");
+            setModal({ kind: "create", companyId });
+          }}
+        />
+      )}
+
+      {orgs && tab === "orgs" && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
@@ -279,6 +328,9 @@ export default function SuperadminPage() {
                       <td className="block text-base font-semibold sm:table-cell sm:px-4 sm:py-3 sm:text-sm">
                         {o.name}
                         {!o.is_active && <InactiveBadge />}
+                        {o.company_name && (
+                          <span className="block text-xs font-normal text-muted-foreground">Сеть: {o.company_name}</span>
+                        )}
                       </td>
                       <td className="block text-muted-foreground sm:table-cell sm:whitespace-nowrap sm:px-4 sm:py-3">
                         <code>{o.slug}</code>
@@ -330,6 +382,16 @@ export default function SuperadminPage() {
                             <Pencil className="size-4" aria-hidden />
                             Редактировать
                           </Button>
+                          <Button
+                            variant="outline"
+                            size="md"
+                            className="sm:whitespace-nowrap"
+                            aria-label={`Пригласить владельца СТО: ${o.name}`}
+                            onClick={() => setModal({ kind: "invite", org: o })}
+                          >
+                            <UserPlus className="size-4" aria-hidden />
+                            Владелец
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -345,8 +407,22 @@ export default function SuperadminPage() {
         </section>
       )}
 
-      {modal?.kind === "create" && <CreateOrgModal onClose={closeModal} onCreated={onCreated} />}
-      {modal?.kind === "edit" && <EditOrgModal org={modal.org} onClose={closeModal} onSaved={onSaved} />}
+      {modal?.kind === "create" && (
+        <CreateOrgModal onClose={closeModal} onCreated={onCreated} companies={companies} defaultCompanyId={modal.companyId} />
+      )}
+      {modal?.kind === "edit" && (
+        <EditOrgModal org={modal.org} companies={companies} onClose={closeModal} onSaved={onSaved} />
+      )}
+      {modal?.kind === "invite" && (
+        <OwnerInviteModal
+          target={{
+            organizationId: modal.org.id,
+            organizationName: modal.org.name,
+            companyId: modal.org.company_id ?? undefined,
+          }}
+          onClose={closeModal}
+        />
+      )}
       {modal?.kind === "links" && (
         <LinksModal
           slug={modal.org.slug}

@@ -1,0 +1,128 @@
+"""Команда: сотрудники и приглашения. Один набор функций для кабинета владельца и суперадминки.
+
+Зона владельца: владелец сети — вся его сеть, остальные владельцы (и вход через Telegram) — одно СТО.
+Чужие записи неотличимы от несуществующих (404), как и везде в /admin/*.
+"""
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Select, delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import AdminPrincipal
+from app.core.errors import Forbidden, NotFound
+from app.models import Invite, Organization, User, UserRole
+from app.schemas.team import InviteOut, TeamOut, UserOut
+from app.services import auth_service
+
+
+def user_out(user: User, org_names: dict[uuid.UUID, str]) -> UserOut:
+    return UserOut(
+        id=user.id,
+        full_name=user.full_name,
+        phone=user.phone,
+        role=user.role,
+        is_active=user.is_active,
+        company_id=user.company_id,
+        organization_id=user.organization_id,
+        organization_name=org_names.get(user.organization_id) if user.organization_id else None,
+        created_at=user.created_at,
+    )
+
+
+def invite_out(invite: Invite, org_names: dict[uuid.UUID, str]) -> InviteOut:
+    return InviteOut(
+        id=invite.id,
+        role=invite.role,
+        company_id=invite.company_id,
+        organization_id=invite.organization_id,
+        organization_name=org_names.get(invite.organization_id) if invite.organization_id else None,
+        phone=invite.phone,
+        full_name=invite.full_name,
+        expires_at=invite.expires_at,
+        created_at=invite.created_at,
+    )
+
+
+async def org_names(session: AsyncSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    rows = await session.execute(select(Organization.id, Organization.name).where(Organization.id.in_(wanted)))
+    return {row.id: row.name for row in rows}
+
+
+def _live_invites(query: Select, now: datetime) -> Select:
+    return query.where(Invite.used_at.is_(None), Invite.expires_at > now)
+
+
+def _scope(model: type[User] | type[Invite], principal: AdminPrincipal):
+    if principal.company_wide:
+        return model.company_id == principal.company_id
+    return model.organization_id == principal.org.id
+
+
+async def list_team(session: AsyncSession, principal: AdminPrincipal, *, now: datetime | None = None) -> TeamOut:
+    now = now or datetime.now(timezone.utc)
+    users = list(
+        await session.scalars(
+            select(User).where(_scope(User, principal)).order_by(User.is_active.desc(), User.full_name)
+        )
+    )
+    invites = list(
+        await session.scalars(
+            _live_invites(select(Invite).where(_scope(Invite, principal)), now).order_by(Invite.created_at.desc())
+        )
+    )
+    names = await org_names(session, {u.organization_id for u in users} | {i.organization_id for i in invites})
+    return TeamOut(users=[user_out(u, names) for u in users], invites=[invite_out(i, names) for i in invites])
+
+
+async def create_invite(
+    session: AsyncSession,
+    principal: AdminPrincipal,
+    *,
+    role: UserRole,
+    organization_id: uuid.UUID,
+    phone: str | None,
+    full_name: str | None,
+) -> tuple[Invite, str]:
+    # Только в филиалы из своей зоны; чужой организации «не существует»
+    if organization_id not in principal.branch_ids:
+        raise NotFound("Филиал не найден")
+    org = await session.get(Organization, organization_id)
+    if org is None:
+        raise NotFound("Филиал не найден")
+    return await auth_service.issue_invite(
+        session,
+        role=role,
+        company_id=org.company_id,
+        organization_id=org.id,
+        phone=phone,
+        full_name=full_name,
+    )
+
+
+async def revoke_invite(session: AsyncSession, principal: AdminPrincipal, invite_id: uuid.UUID) -> None:
+    invite = await session.scalar(
+        select(Invite).where(Invite.id == invite_id, Invite.used_at.is_(None), _scope(Invite, principal))
+    )
+    if invite is None:
+        raise NotFound("Приглашение не найдено")
+    await session.execute(delete(Invite).where(Invite.id == invite.id))
+
+
+async def set_user_active(
+    session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID, is_active: bool
+) -> User:
+    user = await session.scalar(select(User).where(User.id == user_id, _scope(User, principal)))
+    if user is None:
+        raise NotFound("Сотрудник не найден")
+    if principal.user is not None and user.id == principal.user.id:
+        raise Forbidden("Нельзя отключить самого себя")
+    if user.role == UserRole.OWNER:
+        raise Forbidden("Владельца отключает только администратор платформы")
+    user.is_active = is_active
+    await session.flush()
+    return user

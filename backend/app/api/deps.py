@@ -1,27 +1,143 @@
-from fastapi import Depends
+import uuid
+from dataclasses import dataclass
+
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
-from app.core.errors import Unauthorized
-from app.core.security import decode_access_token
-from app.models import Organization
+from app.core.errors import Forbidden, Unauthorized
+from app.core.security import decode_session
+from app.models import Organization, User, UserRole
 
 # auto_error=False: отсутствие заголовка превращаем в наш 401 с единым форматом ошибки
-_bearer = HTTPBearer(auto_error=False, description="JWT из POST /admin/auth/verify-magic-link")
+_bearer = HTTPBearer(auto_error=False, description="JWT из POST /admin/auth/login или /admin/auth/verify-magic-link")
+
+SESSION_INVALID = "Сессия недействительна или истекла"
+FORBIDDEN_BRANCH_CODE = "forbidden_branch"
 
 
-async def get_current_admin(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    session: AsyncSession = Depends(get_session),
-) -> Organization:
-    """СТО, от имени которого работает админ. Весь /admin/* скоупится только по ней."""
-    if credentials is None:
-        raise Unauthorized("Требуется вход")
-    org_id = decode_access_token(credentials.credentials)
+class ForbiddenBranch(Forbidden):
+    code = FORBIDDEN_BRANCH_CODE
+
+
+class RoleForbidden(Forbidden):
+    code = "role_forbidden"
+
+
+@dataclass
+class AdminPrincipal:
+    """Кто делает запрос и в контексте какого филиала.
+
+    user is None — сессия по ссылке из Telegram: она не привязана к сотруднику и даёт права владельца
+    своего СТО (как до появления ролей).
+    """
+
+    org: Organization  # активный филиал: весь /admin/* скоупится только по нему
+    role: UserRole
+    user: User | None
+    company_id: uuid.UUID | None
+    branch_ids: list[uuid.UUID]  # филиалы, доступные пользователю (активные)
+
+    @property
+    def company_wide(self) -> bool:
+        """Владелец сети: видит все её филиалы и может переключаться между ними."""
+        return self.user is not None and self.user.organization_id is None
+
+
+def _parse_branch(raw: str | None) -> uuid.UUID | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError:
+        raise ForbiddenBranch("Филиал недоступен") from None
+
+
+async def _legacy_principal(session: AsyncSession, org_id: uuid.UUID) -> AdminPrincipal:
     org = await session.get(Organization, org_id)
     # Чат отвязан = доступ отозван: JWT остаётся «живым» до exp, но не пускает
     # Отключённое суперадмином СТО тоже не пускаем, даже с ещё живым JWT
     if org is None or org.telegram_chat_id is None or not org.is_active:
-        raise Unauthorized("Сессия недействительна или истекла")
-    return org
+        raise Unauthorized(SESSION_INVALID)
+    return AdminPrincipal(
+        org=org, role=UserRole.OWNER, user=None, company_id=org.company_id, branch_ids=[org.id]
+    )
+
+
+async def _user_principal(
+    session: AsyncSession, user_id: uuid.UUID, requested: uuid.UUID | None
+) -> AdminPrincipal:
+    user = await session.get(User, user_id)
+    # Уволенный сотрудник теряет доступ немедленно, даже с неистёкшим JWT
+    if user is None or not user.is_active:
+        raise Unauthorized(SESSION_INVALID)
+
+    if user.organization_id is not None:
+        org = await session.get(Organization, user.organization_id)
+        if org is None or not org.is_active:
+            raise Unauthorized(SESSION_INVALID)
+        return AdminPrincipal(
+            org=org, role=user.role, user=user, company_id=org.company_id, branch_ids=[org.id]
+        )
+
+    # Владелец всей сети: филиалы берём из БД, а не из токена — привязка СТО к сети может поменяться
+    branches = list(
+        await session.scalars(
+            select(Organization)
+            .where(Organization.company_id == user.company_id, Organization.is_active.is_(True))
+            .order_by(Organization.created_at, Organization.name)
+        )
+    )
+    if not branches:
+        raise Forbidden("В сети нет доступных филиалов")
+    if requested is None:
+        org = branches[0]
+    else:
+        org = next((b for b in branches if b.id == requested), None)
+        if org is None:
+            raise ForbiddenBranch("Филиал недоступен")
+    return AdminPrincipal(
+        org=org, role=user.role, user=user, company_id=user.company_id, branch_ids=[b.id for b in branches]
+    )
+
+
+async def get_principal(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    session: AsyncSession = Depends(get_session),
+    x_organization_id: str | None = Header(
+        default=None,
+        description="Активный филиал. Учитывается только у владельца сети; остальным переключаться некуда, "
+        "заголовок игнорируется",
+    ),
+) -> AdminPrincipal:
+    if credentials is None:
+        raise Unauthorized("Требуется вход")
+    claims = decode_session(credentials.credentials)
+    if claims.is_user:
+        return await _user_principal(session, claims.subject_id, _parse_branch(x_organization_id))
+    return await _legacy_principal(session, claims.subject_id)
+
+
+async def get_current_admin(principal: AdminPrincipal = Depends(get_principal)) -> Organization:
+    """СТО (активный филиал), от имени которого работает админ. Весь /admin/* скоупится только по ней."""
+    return principal.org
+
+
+def require_role(*roles: UserRole):
+    """Зависимость: пускает только перечисленные роли (остальным 403 role_forbidden)."""
+    allowed = frozenset(roles)
+
+    async def dependency(principal: AdminPrincipal = Depends(get_principal)) -> AdminPrincipal:
+        if principal.role not in allowed:
+            raise RoleForbidden("Недостаточно прав для этого действия")
+        return principal
+
+    return dependency
+
+
+# Матрица прав (см. SYSTEM_CONTEXT.md): записи — все роли; услуги/посты/график — OWNER и MANAGER;
+# профиль и настройки СТО, команда — только OWNER
+require_staff_manager = require_role(UserRole.OWNER, UserRole.MANAGER)
+require_owner = require_role(UserRole.OWNER)

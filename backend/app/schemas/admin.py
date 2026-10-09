@@ -6,7 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.phone import normalize_phone
 from app.core.regions import Currency
-from app.models import BookingSource, BookingStatus
+from app.core.security import PASSWORD_MAX_BYTES, PASSWORD_MIN
+from app.models import BookingSource, BookingStatus, UserRole
 
 
 class MagicLinkVerify(BaseModel):
@@ -29,6 +30,80 @@ class AdminOrganization(BaseModel):
     slug: str
     timezone: str
     currency: Currency
+
+
+class BranchRef(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+
+
+class AdminUserRef(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    phone: str
+    role: UserRole
+
+
+class CompanyRef(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class AdminMe(AdminOrganization):
+    """GET /admin/auth/me: активный филиал + кто вошёл и какие филиалы ему доступны."""
+
+    role: UserRole
+    user: AdminUserRef | None = Field(description="null — вход по ссылке из Telegram (без сотрудника в БД)")
+    company: CompanyRef | None
+    branches: list[BranchRef] = Field(description="Филиалы, между которыми можно переключаться")
+
+
+def validate_password(value: str) -> str:
+    if len(value) < PASSWORD_MIN:
+        raise ValueError(f"Пароль не короче {PASSWORD_MIN} символов")
+    if len(value.encode()) > PASSWORD_MAX_BYTES:
+        raise ValueError(f"Пароль слишком длинный (не более {PASSWORD_MAX_BYTES} байт)")
+    return value
+
+
+class LoginRequest(BaseModel):
+    phone: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class InviteToken(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
+class InvitePreview(BaseModel):
+    """Что видит человек на странице приглашения до регистрации."""
+
+    company_name: str | None
+    organization_name: str | None
+    role: UserRole
+    phone: str | None = Field(description="Задан — зарегистрироваться можно только с этим номером")
+    full_name: str | None
+
+
+class InviteAccept(InviteToken):
+    full_name: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=40)
+    password: str
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _name(cls, v: object) -> object:
+        return (re.sub(r"\s+", " ", v).strip() or None) if isinstance(v, str) else v
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _phone(cls, v: object) -> object:
+        if isinstance(v, str):
+            return normalize_phone(v) if v.strip() else None
+        return v
+
+    _password = field_validator("password")(validate_password)
 
 
 class _Ref(BaseModel):

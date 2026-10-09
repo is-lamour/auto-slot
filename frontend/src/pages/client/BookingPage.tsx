@@ -1,6 +1,6 @@
 import { ArrowLeft, Loader2, Phone, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { createBooking, invalidateSlots } from "@/api/public";
 import { BottomBar } from "@/components/booking/BottomBar";
@@ -105,10 +105,17 @@ function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
   );
 }
 
-export default function BookingPage() {
+interface BookingPageProps {
+  /** Что показать вместо «Такого СТО нет», если адрес не принадлежит СТО (витрина сети) */
+  notFoundFallback?: ReactNode;
+}
+
+export default function BookingPage({ notFoundFallback }: BookingPageProps = {}) {
   const { slug = "" } = useParams();
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
+  // Пришли с витрины сети — над шагами показываем возврат к выбору филиала
+  const fromCompany = (useLocation().state as { fromCompany?: string } | null)?.fromCompany;
   const { state, reload } = useOrganization(slug);
 
   const [service, setService] = useState<ServicePublic | null>(null);
@@ -259,9 +266,16 @@ export default function BookingPage() {
   };
 
   // ── рендер ────────────────────────────────────────────────────────────────
+  if (notFoundFallback && state.status === "error" && state.error.status === 404) return <>{notFoundFallback}</>;
+
   return (
     <div style={rootStyle} className="client-ui min-h-dvh">
       <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4">
+        {fromCompany && step === "service" && (
+          <Link to={`/b/${encodeURIComponent(fromCompany)}`} className="pt-4 text-sm font-medium text-muted-foreground hover:text-foreground">
+            ← {t.company.back}
+          </Link>
+        )}
         {state.status === "loading" && (
           <>
             <OrgHeaderSkeleton />

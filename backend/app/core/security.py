@@ -4,8 +4,10 @@ import hashlib
 import hmac
 import secrets
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+import bcrypt
 import jwt
 
 from app.core.config import get_settings
@@ -77,12 +79,74 @@ def create_access_token(organization_id: uuid.UUID, now: datetime | None = None)
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM), int(ttl.total_seconds())
 
 
-def decode_access_token(token: str) -> uuid.UUID:
-    """organization_id из токена; любая проблема с токеном — Unauthorized."""
+@dataclass(frozen=True)
+class SessionClaims:
+    """Содержимое JWT мастера. subject_id — id пользователя (is_user) либо id СТО (вход через Telegram)."""
+
+    subject_id: uuid.UUID
+    is_user: bool
+
+
+def create_user_token(
+    user_id: uuid.UUID,
+    *,
+    role: str,
+    company_id: uuid.UUID | None,
+    organization_id: uuid.UUID | None,
+    now: datetime | None = None,
+) -> tuple[str, int]:
+    """JWT сотрудника (v=2). role/company_id/organization_id — подсказка клиенту: сервер перечитывает их из БД
+    на каждом запросе, поэтому увольнение и смена роли действуют сразу. Возвращает (jwt, expires_in_seconds)."""
+    now = now or datetime.now(timezone.utc)
+    ttl = timedelta(hours=get_settings().admin_session_hours)
+    payload = {
+        "sub": str(user_id),
+        "aud": AUDIENCE,
+        "v": 2,
+        "role": role,
+        "company_id": str(company_id) if company_id else None,
+        "organization_id": str(organization_id) if organization_id else None,
+        "iat": now,
+        "exp": now + ttl,
+    }
+    return jwt.encode(payload, _secret(), algorithm=ALGORITHM), int(ttl.total_seconds())
+
+
+def decode_session(token: str) -> SessionClaims:
+    """Подпись, срок, аудитория; любая проблема с токеном — Unauthorized."""
     try:
         payload = jwt.decode(
             token, _secret(), algorithms=[ALGORITHM], audience=AUDIENCE, options={"require": ["exp", "sub"]}
         )
-        return uuid.UUID(payload["sub"])
+        return SessionClaims(subject_id=uuid.UUID(payload["sub"]), is_user=payload.get("v") == 2)
     except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise Unauthorized("Сессия недействительна или истекла") from exc
+
+
+# ───────────────────────────── пароли ─────────────────────────────
+
+PASSWORD_MIN = 8
+PASSWORD_MAX_BYTES = 72  # предел bcrypt: больше он молча обрезает
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=get_settings().bcrypt_rounds)).decode()
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    try:
+        return bcrypt.checkpw(password.encode()[:PASSWORD_MAX_BYTES], password_hash.encode())
+    except ValueError:
+        return False
+
+
+_dummy_hash: str | None = None
+
+
+def burn_password_check(password: str) -> None:
+    """Для неизвестного номера тратим столько же времени, сколько на реальный хэш: по скорости ответа
+    нельзя понять, зарегистрирован ли номер."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password("autoslot-dummy-password")
+    verify_password(password, _dummy_hash)

@@ -1,13 +1,14 @@
+import uuid
 from datetime import datetime, time, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, NotFound, ReservedSlug, SlugAlreadyExists
 from app.core.regions import DEFAULT_CURRENCY, DEFAULT_TIMEZONE
 from app.core.slug import RESERVED_SLUGS
-from app.models import ACTIVE_STATUSES, Booking, Organization, ScheduleRule, WorkBay
+from app.models import ACTIVE_STATUSES, Booking, Company, Organization, ScheduleRule, User, WorkBay
 from app.models.organization import new_bind_token
 from app.schemas.superadmin import OrganizationPatch
 
@@ -30,6 +31,39 @@ async def get_public_by_slug(session: AsyncSession, slug: str) -> Organization:
 def ensure_slug_allowed(slug: str) -> None:
     if slug in RESERVED_SLUGS:
         raise ReservedSlug(f"Адрес «{slug}» зарезервирован для служебных страниц. Выберите другой")
+
+
+async def lock_slug_namespace(session: AsyncSession) -> None:
+    """Адреса СТО и сетей делят один путь /b/<slug>, а UNIQUE на две таблицы не поставить:
+    проверку «свободен ли адрес» и запись под этой блокировкой выполняет один запрос за раз."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('autoslot:slugs'))"))
+
+
+async def ensure_slug_free(
+    session: AsyncSession,
+    slug: str,
+    *,
+    exclude_org_id: uuid.UUID | None = None,
+    exclude_company_id: uuid.UUID | None = None,
+) -> None:
+    """Адрес не занят ни СТО, ни сетью (кроме исключённых — для правки самого себя)."""
+    org_q = select(Organization.id).where(Organization.slug == slug)
+    if exclude_org_id is not None:
+        org_q = org_q.where(Organization.id != exclude_org_id)
+    if await session.scalar(org_q) is not None:
+        raise SlugAlreadyExists("Такой адрес уже занят другим СТО")
+    company_q = select(Company.id).where(Company.slug == slug)
+    if exclude_company_id is not None:
+        company_q = company_q.where(Company.id != exclude_company_id)
+    if await session.scalar(company_q) is not None:
+        raise SlugAlreadyExists("Такой адрес уже занят сетью СТО")
+
+
+async def get_company(session: AsyncSession, company_id: uuid.UUID) -> Company:
+    company = await session.get(Company, company_id)
+    if company is None:
+        raise NotFound("Сеть не найдена")
+    return company
 
 
 async def ensure_timezone_change_allowed(
@@ -62,13 +96,12 @@ async def update_organization(
     new_slug = changes.get("slug")
     if new_slug is not None and new_slug != org.slug:
         ensure_slug_allowed(new_slug)
-        taken = await session.scalar(
-            select(Organization.id).where(Organization.slug == new_slug, Organization.id != org.id)
-        )
-        if taken is not None:
-            raise SlugAlreadyExists("Такой адрес уже занят другим СТО")
+        await lock_slug_namespace(session)
+        await ensure_slug_free(session, new_slug, exclude_org_id=org.id)
     if changes.get("timezone", org.timezone) != org.timezone:
         await ensure_timezone_change_allowed(session, org, now=now)
+    if changes.get("company_id") is not None:
+        await get_company(session, changes["company_id"])
 
     for field, value in changes.items():
         setattr(org, field, value)
@@ -77,6 +110,12 @@ async def update_organization(
     except IntegrityError:  # параллельный запрос успел занять slug между проверкой и записью
         await session.rollback()
         raise SlugAlreadyExists("Такой адрес уже занят другим СТО") from None
+    if "company_id" in changes:
+        # Сотрудники конкретного СТО следуют за ним; владельцы всей сети (organization_id NULL) не затрагиваются
+        await session.execute(
+            update(User).where(User.organization_id == org.id).values(company_id=org.company_id)
+        )
+        await session.flush()
     return org
 
 
@@ -157,16 +196,23 @@ async def create_organization(
     city: str,
     currency: str = DEFAULT_CURRENCY,
     timezone: str = DEFAULT_TIMEZONE,
+    company_id: uuid.UUID | None = None,
 ) -> Organization:
     """Новое СТО с минимальной настройкой, чтобы владельцу оставалось только завести прайс:
     пост «Пост 1» и график Пн–Сб 09:00–18:00, воскресенье выходной. Услуг нет.
     """
     ensure_slug_allowed(slug)
+    await lock_slug_namespace(session)
     if await session.scalar(select(Organization.id).where(Organization.slug == slug)) is not None:
         raise Conflict("СТО с таким slug уже существует")
+    if await session.scalar(select(Company.id).where(Company.slug == slug)) is not None:
+        raise Conflict("Адрес уже занят сетью СТО")
+    if company_id is not None:
+        await get_company(session, company_id)
 
     org = Organization(
-        name=name, slug=slug, phone=phone, address=address, city=city, currency=currency, timezone=timezone
+        name=name, slug=slug, phone=phone, address=address, city=city, currency=currency, timezone=timezone,
+        company_id=company_id,
     )
     session.add(org)
     try:

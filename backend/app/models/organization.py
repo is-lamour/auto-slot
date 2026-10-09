@@ -92,6 +92,11 @@ class Organization(Base):
     # Отключает СТО целиком: виджет и публичное API дают 404, вход в админку закрыт. Данные не удаляются
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
 
+    # Сеть, к которой относится филиал. NULL — одиночное СТО (прежнее поведение)
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="SET NULL"), index=True
+    )
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -1,11 +1,14 @@
-"""Админ-эндпоинты настройки СТО: посты, услуги, профиль/тема, расписание."""
+"""Админ-эндпоинты настройки СТО: посты, услуги, профиль/тема, расписание.
+
+Права: список постов и услуг читают все роли (сетка записей и Quick Booking мастера без них не работают),
+изменения постов, услуг и графика — OWNER и MANAGER, профиль и настройки — только OWNER."""
 
 import uuid
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_owner, require_staff_manager
 from app.core.database import get_session
 from app.models import Organization
 from app.schemas.admin_config import (
@@ -38,7 +41,7 @@ async def list_work_bays(
     return [BayOut.model_validate(b) for b in await admin_service.list_bays(session, org)]
 
 
-@router.post("/work-bays", response_model=BayOut, status_code=201, summary="Добавить пост")
+@router.post("/work-bays", response_model=BayOut, status_code=201, summary="Добавить пост", dependencies=[Depends(require_staff_manager)])
 async def create_work_bay(
     payload: BayCreate,
     org: Organization = Depends(get_current_admin),
@@ -53,6 +56,7 @@ async def create_work_bay(
     "/work-bays/{bay_id}",
     response_model=BayOut,
     summary="Переименовать / изменить порядок / отключить пост",
+    dependencies=[Depends(require_staff_manager)],
     responses={409: {"description": "Пост с активными будущими записями нельзя отключить (code=bay_has_active_bookings)"}},
 )
 async def update_work_bay(
@@ -76,7 +80,7 @@ async def list_services(
     return [ServiceOut.model_validate(s) for s in await admin_service.list_services(session, org)]
 
 
-@router.post("/services", response_model=ServiceOut, status_code=201, summary="Добавить услугу")
+@router.post("/services", response_model=ServiceOut, status_code=201, summary="Добавить услугу", dependencies=[Depends(require_staff_manager)])
 async def create_service(
     payload: ServiceCreate,
     org: Organization = Depends(get_current_admin),
@@ -88,7 +92,10 @@ async def create_service(
 
 
 @router.patch(
-    "/services/{service_id}", response_model=ServiceOut, summary="Изменить услугу / скрыть (is_active=false)"
+    "/services/{service_id}",
+    response_model=ServiceOut,
+    summary="Изменить услугу / скрыть (is_active=false)",
+    dependencies=[Depends(require_staff_manager)],
 )
 async def update_service(
     service_id: uuid.UUID,
@@ -132,7 +139,9 @@ def _to_organization_out(org: Organization) -> OrganizationOut:
     )
 
 
-@router.get("/organization", response_model=OrganizationOut, summary="Профиль, настройки записи и оформление")
+@router.get(
+    "/organization", response_model=OrganizationOut, summary="Профиль, настройки записи и оформление", dependencies=[Depends(require_owner)]
+)
 async def get_organization(
     org: Organization = Depends(get_current_admin), session: AsyncSession = Depends(get_session)
 ) -> OrganizationOut:
@@ -140,7 +149,9 @@ async def get_organization(
     return _to_organization_out(org)
 
 
-@router.patch("/organization", response_model=OrganizationOut, summary="Изменить профиль / настройки / тему")
+@router.patch(
+    "/organization", response_model=OrganizationOut, summary="Изменить профиль / настройки / тему", dependencies=[Depends(require_owner)]
+)
 async def update_organization(
     payload: OrganizationUpdate,
     org: Organization = Depends(get_current_admin),
@@ -163,7 +174,9 @@ async def _schedule_out(session: AsyncSession, org: Organization) -> ScheduleOut
     )
 
 
-@router.get("/schedule", response_model=ScheduleOut, summary="Недельный график и будущие исключения")
+@router.get(
+    "/schedule", response_model=ScheduleOut, summary="Недельный график и будущие исключения", dependencies=[Depends(require_staff_manager)]
+)
 async def get_schedule(
     org: Organization = Depends(get_current_admin), session: AsyncSession = Depends(get_session)
 ) -> ScheduleOut:
@@ -174,6 +187,7 @@ async def get_schedule(
     "/schedule",
     response_model=ScheduleOut,
     summary="Заменить недельный график целиком (7 дней; несколько окон в день = перерыв)",
+    dependencies=[Depends(require_staff_manager)],
 )
 async def replace_schedule(
     payload: ScheduleUpdate,
@@ -190,6 +204,7 @@ async def replace_schedule(
     response_model=ExceptionOut,
     status_code=201,
     summary="Выходной или разовая рабочая смена на дату",
+    dependencies=[Depends(require_staff_manager)],
 )
 async def create_schedule_exception(
     payload: ExceptionCreate,
@@ -201,7 +216,9 @@ async def create_schedule_exception(
     return ExceptionOut.model_validate(exception)
 
 
-@router.delete("/schedule/exceptions/{exception_id}", status_code=204, summary="Удалить исключение")
+@router.delete(
+    "/schedule/exceptions/{exception_id}", status_code=204, summary="Удалить исключение", dependencies=[Depends(require_staff_manager)]
+)
 async def delete_schedule_exception(
     exception_id: uuid.UUID,
     org: Organization = Depends(get_current_admin),

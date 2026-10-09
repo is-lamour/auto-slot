@@ -1,0 +1,305 @@
+import { UserPlus } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { createTeamInvite, getTeam, revokeTeamInvite, setTeamUserActive } from "@/api/admin";
+import { ApiError } from "@/api/client";
+import { Modal } from "@/components/admin/Modal";
+import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
+import { CopyButton } from "@/components/superadmin/shared";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Field, Input, inputClass } from "@/components/ui/Field";
+import { PhoneInput } from "@/components/ui/PhoneInput";
+import { ta } from "@/lib/adminStrings";
+import { formatPhoneDisplay } from "@/lib/format";
+import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
+import { useResource } from "@/lib/useResource";
+import type { BranchRef, InviteCreated, TeamInvite, TeamUser, UserRole } from "@/types";
+import { useAdminSession } from "./AdminLayout";
+
+const t = ta.team;
+
+const formatUntil = (iso: string) =>
+  new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+function InviteForm({
+  branches,
+  onClose,
+  onCreated,
+}: {
+  branches: BranchRef[];
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [role, setRole] = useState<Exclude<UserRole, "OWNER">>("MASTER");
+  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
+  const [name, setName] = useState("");
+  const [country, setCountry] = useState<CountryId>(DEFAULT_COUNTRY);
+  const [digits, setDigits] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<InviteCreated | null>(null);
+
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    setFormError(null);
+    // Телефон необязателен, но если начали вводить — он должен быть полным
+    if (digits && !isCompletePhoneFor(country, digits)) return setPhoneError(t.errors.phone);
+    setPhoneError(null);
+    setBusy(true);
+    try {
+      const res = await createTeamInvite({
+        role,
+        organization_id: branchId,
+        ...(digits ? { phone: toE164For(country, digits) } : {}),
+        ...(name.trim() ? { full_name: name.trim() } : {}),
+      });
+      setCreated(res);
+      onCreated();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "phone_already_registered") setPhoneError(err.message);
+      else setFormError(err instanceof ApiError ? err.message : t.actionFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (created) {
+    return (
+      <Modal
+        title={t.linkTitle}
+        onClose={onClose}
+        footer={
+          <Button className="w-full" onClick={onClose}>
+            {t.done}
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">{t.linkText}</p>
+          <code className="block break-all rounded-lg bg-muted px-3 py-2 text-sm">{created.invite_url}</code>
+          <CopyButton text={created.invite_url} />
+          <p className="text-sm text-muted-foreground">{t.expires(formatUntil(created.expires_at))}</p>
+        </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title={t.inviteTitle}
+      onClose={onClose}
+      footer={
+        <Button type="submit" form="invite-form" className="w-full" disabled={busy || !branchId}>
+          {busy ? t.creating : t.create}
+        </Button>
+      }
+    >
+      <form id="invite-form" onSubmit={submit} noValidate className="space-y-4">
+        <Field label={t.role}>
+          {({ id }) => (
+            <select id={id} className={inputClass()} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
+              <option value="MANAGER">{ta.roles.MANAGER}</option>
+              <option value="MASTER">{ta.roles.MASTER}</option>
+            </select>
+          )}
+        </Field>
+        <Field label={t.branch}>
+          {({ id }) => (
+            <select id={id} className={inputClass()} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label={t.name} aside={ta.common.optional} hint={t.nameHint}>
+          {({ id, describedBy }) => (
+            <Input id={id} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} aria-describedby={describedBy} />
+          )}
+        </Field>
+        <Field label={t.phone} aside={ta.common.optional} hint={t.phoneHint} error={phoneError ?? undefined}>
+          {({ id, describedBy, invalid }) => (
+            <PhoneInput
+              id={id}
+              country={country}
+              digits={digits}
+              onChange={(v) => {
+                setCountry(v.country);
+                setDigits(v.digits);
+              }}
+              invalid={invalid}
+              describedBy={describedBy}
+            />
+          )}
+        </Field>
+        {formError && <Alert>{formError}</Alert>}
+      </form>
+    </Modal>
+  );
+}
+
+function UserRow({
+  user,
+  isSelf,
+  busy,
+  confirming,
+  onAsk,
+  onCancel,
+  onSet,
+}: {
+  user: TeamUser;
+  isSelf: boolean;
+  busy: boolean;
+  confirming: boolean;
+  onAsk: () => void;
+  onCancel: () => void;
+  onSet: (active: boolean) => void;
+}) {
+  return (
+    <li className={`rounded-lg border border-border bg-surface p-3.5 ${user.is_active ? "" : "opacity-80"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate font-medium">
+            {user.full_name}
+            {isSelf && <span className="ml-2 text-sm font-normal text-muted-foreground">({t.you})</span>}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {ta.roles[user.role]} · {user.organization_name ?? t.wholeNetwork} · {formatPhoneDisplay(user.phone)}
+          </p>
+          {!user.is_active && <p className="text-sm text-danger">{t.inactive}</p>}
+        </div>
+        {user.role !== "OWNER" && !isSelf && (
+          <div className="shrink-0">
+            {!user.is_active ? (
+              <Button size="md" variant="outline" disabled={busy} onClick={() => onSet(true)}>
+                {t.restore}
+              </Button>
+            ) : confirming ? null : (
+              <Button size="md" variant="ghost" onClick={onAsk}>
+                {t.dismiss}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {confirming && (
+        <div className="mt-3 space-y-2 border-t border-border pt-3">
+          <p className="text-sm font-medium">{t.dismissAsk(user.full_name)}</p>
+          <div className="flex gap-2">
+            <Button size="md" variant="outline" disabled={busy} onClick={() => onSet(false)}>
+              {ta.actions.yes}
+            </Button>
+            <Button size="md" variant="ghost" onClick={onCancel}>
+              {ta.actions.no}
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function InviteRow({ invite, busy, onRevoke }: { invite: TeamInvite; busy: boolean; onRevoke: () => void }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface p-3.5">
+      <div className="min-w-0">
+        <p className="truncate font-medium">
+          {invite.full_name ?? ta.roles[invite.role]}
+          {invite.full_name && <span className="font-normal text-muted-foreground"> · {ta.roles[invite.role]}</span>}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {invite.organization_name ?? t.wholeNetwork}
+          {invite.phone && ` · ${formatPhoneDisplay(invite.phone)}`} · {t.expires(formatUntil(invite.expires_at))}
+        </p>
+      </div>
+      <Button size="md" variant="ghost" disabled={busy} onClick={onRevoke}>
+        {t.revoke}
+      </Button>
+    </li>
+  );
+}
+
+/** Команда: сотрудники, приглашения, увольнение. Раздел только для владельца (RequireRole в App). */
+export default function TeamPage() {
+  const session = useAdminSession();
+  const { state, reload } = useResource(getTeam);
+  const [inviting, setInviting] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setConfirmId(null);
+    setPageError(null);
+    try {
+      await action();
+      reload();
+    } catch (err) {
+      setPageError(`${t.actionFailed}: ${err instanceof ApiError ? err.message : ""}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title={t.title}
+        action={
+          <Button size="md" onClick={() => setInviting(true)}>
+            <UserPlus className="size-4" aria-hidden />
+            {t.invite}
+          </Button>
+        }
+      />
+      {pageError && (
+        <div className="mb-3">
+          <Alert>{pageError}</Alert>
+        </div>
+      )}
+      <ResourceGate state={state} onRetry={reload}>
+        {({ users, invites }) => (
+          <div className="space-y-6">
+            <section aria-label={t.users} className="space-y-2">
+              {users.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border p-6 text-center">
+                  <p className="font-medium">{t.empty}</p>
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {users.map((u) => (
+                    <UserRow
+                      key={u.id}
+                      user={u}
+                      isSelf={u.id === session.userId}
+                      busy={busy}
+                      confirming={confirmId === u.id}
+                      onAsk={() => setConfirmId(u.id)}
+                      onCancel={() => setConfirmId(null)}
+                      onSet={(active) => void run(() => setTeamUserActive(u.id, active))}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+            {invites.length > 0 && (
+              <section aria-label={t.invites} className="space-y-2">
+                <h2 className="text-sm font-medium text-muted-foreground">{t.invites}</h2>
+                <ul className="space-y-2">
+                  {invites.map((i) => (
+                    <InviteRow key={i.id} invite={i} busy={busy} onRevoke={() => void run(() => revokeTeamInvite(i.id))} />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
+      </ResourceGate>
+      {inviting && <InviteForm branches={session.branches} onClose={() => setInviting(false)} onCreated={reload} />}
+    </>
+  );
+}

@@ -12,6 +12,7 @@ from app.core.phone import normalize_phone
 from app.core.regions import ALLOWED_TIMEZONES, Currency, region_for_phone
 from app.core.slug import SLUG_MAX, SLUG_MIN, check_slug_format
 from app.schemas.admin_config import PartialUpdate
+from app.schemas.team import InviteOut, UserOut
 
 
 def _squash(v: object) -> object:
@@ -36,6 +37,7 @@ class OrganizationCreate(BaseModel):
     city: str = Field(min_length=2, max_length=80)
     currency: Currency | None = Field(default=None, description="Не указана — по коду страны телефона")
     timezone: str | None = Field(default=None, description="Не указан — по коду страны телефона")
+    company_id: uuid.UUID | None = Field(default=None, description="Сеть, в которую входит филиал; null — одиночное СТО")
 
     _clean = field_validator("name", "address", "city", mode="before")(_squash)
 
@@ -80,6 +82,7 @@ class OrganizationPatch(PartialUpdate):
     phone: str | None = None
     timezone: str | None = None
     is_active: bool | None = Field(default=None, description="false — виджет и вход мастера закрыты, данные целы")
+    company_id: uuid.UUID | None = Field(default=None, description="Привязать к сети; явный null — сделать одиночным СТО")
 
     _clean = field_validator("name", "address", mode="before")(_squash)
 
@@ -120,6 +123,8 @@ class OrganizationListItem(BaseModel):
     is_active: bool = Field(description="false — СТО отключено: виджет и вход мастера закрыты")
     telegram_linked: bool = Field(description="Бот привязан к чату (группе или личке)")
     created_at: datetime
+    company_id: uuid.UUID | None = None
+    company_name: str | None = None
 
 
 class OrganizationUpdated(OrganizationListItem):
@@ -152,3 +157,72 @@ class OrganizationCreated(BaseModel):
     bind_group_url: str | None = Field(
         description="https://t.me/<bot>?startgroup=<bind_token> — привязка группы (Telegram предложит выбрать группу)"
     )
+
+
+# ───────────────────────────── сети (companies) ─────────────────────────────
+
+
+def _company_slug_lower(v: object) -> object:
+    if isinstance(v, str):
+        return v.strip().lower() or None
+    return v
+
+
+class CompanyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=200)
+    slug: str | None = Field(
+        default=None, description="Адрес витрины сети /b/<slug>; без него у филиалов только прямые ссылки"
+    )
+
+    _clean = field_validator("name", mode="before")(_squash)
+    _slug_lower = field_validator("slug", mode="before")(_company_slug_lower)
+
+    @field_validator("slug")
+    @classmethod
+    def _slug_format(cls, v: str | None) -> str | None:
+        return check_slug_format(v) if v is not None else v
+
+
+class CompanyPatch(PartialUpdate):
+    """slug строгий, как у СТО; явный null снимает витрину сети."""
+
+    non_nullable = ("name",)
+
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    slug: str | None = None
+
+    _clean = field_validator("name", mode="before")(_squash)
+
+    @field_validator("slug")
+    @classmethod
+    def _slug_format(cls, v: str | None) -> str | None:
+        return check_slug_format(v) if v is not None else v
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Укажите хотя бы одно поле для изменения")
+        return self
+
+
+class CompanyListItem(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str | None
+    booking_url: str | None = Field(description="Витрина сети; null, если slug не задан")
+    branches_count: int
+    created_at: datetime
+
+
+class CompanyDetail(CompanyListItem):
+    branches: list[OrganizationListItem]
+    users: list[UserOut]
+    invites: list[InviteOut]
+
+
+class UserPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_active: bool

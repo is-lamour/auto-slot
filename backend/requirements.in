@@ -8,3 +8,4 @@ pydantic-settings>=2.6
 aiogram>=3.13,<4
 tzdata
 pyjwt>=2.9
+bcrypt>=4.2,<6
