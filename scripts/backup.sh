@@ -14,6 +14,9 @@
 # Локальный дамп лежит нешифрованным (права 600): им откатывают обновление. В S3 уходит только шифрованная копия.
 # Код возврата не 0 = полноценного бэкапа НЕТ: строка «ОШИБКА» в backup.log и алерт в Telegram.
 #
+# Локальный режим: пока BACKUP_S3_REMOTE пуст, дамп остаётся только на сервере (с той же ротацией) — это строка
+# «WARN» в backup.log и код 0. Если хранилище задано, но выгрузка не удалась, — это по-прежнему ошибка.
+#
 # Метки, начинающиеся с «pre-» (pre-update, pre-restore) — страховочные дампы перед операцией: им достаточно
 # локального файла, сбой выгрузки в S3 для них — предупреждение, а не ошибка.
 set -euo pipefail
@@ -27,7 +30,7 @@ REMOTE="$(env_get BACKUP_S3_REMOTE)"; REMOTE="${REMOTE%/}"
 PASSPHRASE="$(env_get BACKUP_PASSPHRASE)"
 LABEL="${1:-}"
 
-mkdir -p "$BACKUP_DIR"
+ensure_backup_dir
 STAMP="$(date +%F_%H%M%S)"
 FINAL="$BACKUP_DIR/autoslot-${STAMP}${LABEL:+-$LABEL}.dump"
 TMP="$FINAL.partial"
@@ -80,7 +83,12 @@ upload() {
 }
 
 OFFSITE="выгружен в $REMOTE"
-if ! REASON="$(upload 2>&1)"; then
+if [ -z "$REMOTE" ] && [[ "$LABEL" != pre-* ]]; then
+  # Локальный режим: хранилище ещё не подключено. Это не сбой бэкапа, поэтому без алерта и с кодом 0;
+  # о том, что копий вне сервера нет, раз в неделю напоминает restore-drill.sh
+  say "WARN: BACKUP_S3_REMOTE не задан — копия только на этом сервере, при его потере бэкапа не будет"
+  OFFSITE="только локально"
+elif ! REASON="$(upload 2>&1)"; then
   rm -f "$ENCRYPTED"
   REASON="$(echo "$REASON" | tail -n 1)"
   case "$LABEL" in

@@ -34,7 +34,7 @@ done
 [[ "$SOURCE" == /* ]] || SOURCE="$CALLER_PWD/$SOURCE"
 [ -f "$SOURCE" ] || { echo "Файл не найден: $SOURCE" >&2; exit 2; }
 
-mkdir -p "$BACKUP_DIR"
+ensure_backup_dir
 DECRYPTED=""
 cleanup() { [ -z "$DECRYPTED" ] || rm -f "$DECRYPTED"; }
 trap cleanup EXIT

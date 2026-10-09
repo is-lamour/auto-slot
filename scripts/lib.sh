@@ -33,7 +33,6 @@ db_sh() { dc exec -T db sh -c "$1" < /dev/null; }
 db_sh_in() { dc exec -T db sh -c "$1"; }
 
 say() {
-  mkdir -p "$BACKUP_DIR"
   echo "$(date '+%F %T') $*" | tee -a "$LOG"
 }
 
@@ -53,6 +52,25 @@ alert() {
       --data-urlencode "text=🚨 AutoSlot ($(hostname)): $*" \
     || echo "$(date '+%F %T') алерт в Telegram не доставлен" >> "$LOG"
   return 0
+}
+
+# Каталог бэкапов существует и доступен на запись — иначе точная команда и выход. Под /opt обычный пользователь
+# создать его не может, а звать sudo самим нельзя: в cron он спросит пароль и повиснет.
+ensure_backup_dir() {
+  mkdir -p "$BACKUP_DIR" 2>/dev/null || true
+  if [ -d "$BACKUP_DIR" ] && [ -w "$BACKUP_DIR" ] && [ -x "$BACKUP_DIR" ]; then
+    return 0
+  fi
+  local user group
+  user="$(id -un)"
+  group="$(id -gn)"
+  {
+    echo "ОШИБКА: каталога бэкапов $BACKUP_DIR нет или он недоступен на запись пользователю $user."
+    echo "Выполните один раз и повторите запуск:"
+    echo "  sudo mkdir -p $BACKUP_DIR && sudo chown $user:$group $BACKUP_DIR && sudo chmod 700 $BACKUP_DIR"
+  } >&2
+  alert "каталог бэкапов $BACKUP_DIR недоступен пользователю $user — бэкапы не выполняются" 2>/dev/null
+  exit 1
 }
 
 # Сервисы, которые держат соединения с БД. В dev-compose части из них нет — останавливаем только существующие.

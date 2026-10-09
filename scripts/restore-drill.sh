@@ -7,6 +7,8 @@
 # Проверяет заодно свежесть бэкапа: если последний дамп старше BACKUP_MAX_AGE_HOURS (по умолчанию 36),
 # значит ежедневный бэкап перестал выполняться — это ошибка с алертом, даже если сам дамп исправен.
 # Код возврата не 0 = восстановиться из бэкапа сейчас НЕЛЬЗЯ: строка в backup.log и алерт в Telegram.
+# Пока BACKUP_S3_REMOTE не задан, успешная проверка локального дампа дополнительно шлёт напоминание:
+# копий вне сервера нет.
 set -euo pipefail
 
 source "$(dirname "$0")/lib.sh"
@@ -22,7 +24,7 @@ MAX_AGE_HOURS="$(env_get BACKUP_MAX_AGE_HOURS)"; MAX_AGE_HOURS="${MAX_AGE_HOURS:
 REMOTE="$(env_get BACKUP_S3_REMOTE)"; REMOTE="${REMOTE%/}"
 DRILL_DB="autoslot_restore_check"
 
-mkdir -p "$BACKUP_DIR"
+ensure_backup_dir
 WORK="$(mktemp -d "$BACKUP_DIR/.drill-XXXXXX")"
 chmod 700 "$WORK"
 
@@ -83,3 +85,10 @@ USERS="$(query 'select count(*) from users')"
 
 trap - ERR
 say "OK: учебное восстановление из $ORIGIN (возраст $AGE_HOURS ч, Alembic $VERSION, СТО: $ORGS, записей: $BOOKINGS, сотрудников: $USERS)"
+
+# Локальный режим (S3 не настроен): дамп исправен, но лежит на одном диске с базой. Напоминаем об этом здесь,
+# раз в неделю из cron, а не ежедневным алертом из backup.sh — ежедневный быстро перестали бы читать.
+if [ -z "$REMOTE" ]; then
+  say "WARN: копий бэкапа вне сервера нет (не задан BACKUP_S3_REMOTE) — при потере сервера база не восстановится"
+  alert "напоминание: бэкапы БД лежат только на самом сервере. Настройте S3 (DEPLOY.md, раздел 7) и BACKUP_S3_REMOTE"
+fi

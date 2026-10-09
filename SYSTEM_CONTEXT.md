@@ -463,3 +463,29 @@ Run as root on a clean server; copied there with `scp` (the repo cannot be clone
 
 ### Next step
 Wait for the domain delegation and create the A records → `scp` + two runs of `bootstrap_server.sh` → fill the Telegram and S3 values as `deploy` → `preflight.sh` without `[FAIL]` → `DEPLOY.md` from section 3. Still open: SSH hardening (`PasswordAuthentication no`, `PermitRootLogin no`) once key login as `deploy` is confirmed.
+
+## 26. PRODUCTION IS LIVE; backups work without S3 (local mode), backup directory check (2026-10-09)
+
+**Metrics:** backend pytest **803**, frontend vitest **437**, Playwright E2E **14** — all untouched (only `scripts/*.sh` and docs changed, suites not re-run). **No migration** (head stays `0015`), no endpoints, no new environment variables or flags.
+
+### Production status
+- **Reported by the owner (not checked by the assistant):** the server was installed with `scripts/bootstrap_server.sh` (so the script is now proven on a real Ubuntu 24.04 VPS); the project and cron run as user `deploy`; the stack was started with `docker compose up -d --build`, all services healthy; a test STO was created through `/superadmin` and its booking page works; `install-cron.sh` is installed; `/opt/autoslot-backups` exists and belongs to `deploy`.
+- **Checked from outside on 2026-10-09:** `https://autoslot.kz/health` → 200 `{"status":"ok"}` from `89.207.253.46` with a valid certificate, HSTS and `X-Request-Id`; `/docs` → 404; `https://www.autoslot.kz/` → 301 to `https://autoslot.kz/`. The A records resolve through Cloudflare (1.1.1.1), Quad9 and Yandex DNS.
+- **Open DNS issue:** Google Public DNS (8.8.8.8 / 8.8.4.4) still answered **NXDOMAIN** for `autoslot.kz` and `www` at the time of the commit — presumably a cached negative answer from before the delegation (not confirmed). Recheck; if it persists, use Google's "Flush Cache" page and check the NS records at the registrar.
+- **Not done yet:** S3 storage for off-site copies (postponed until a Kazakh provider — PS.kz / Hoster.kz — is connected; backups are local only), external `/health` monitoring, SSH hardening (`PasswordAuthentication no`, `PermitRootLogin no`). Not reported: whether the Telegram alert chat received the preflight test message.
+
+### Scripts
+- **`lib.sh` — `ensure_backup_dir`** (new): tries `mkdir -p`, then requires the directory to exist and be writable. Otherwise prints the exact fix (`sudo mkdir -p … && sudo chown <user>:<group> … && sudo chmod 700 …`), sends an alert and exits 1. No automatic `sudo` (it would ask for a password under cron). Used by `backup.sh`, `restore.sh`, `restore-drill.sh`, `install-cron.sh` instead of a bare `mkdir -p`; `say` no longer creates the directory. Reason: on the server `install-cron.sh` died with `mkdir: cannot create directory '/opt/autoslot-backups': Permission denied`.
+- **`backup.sh` — local mode:** with an empty `BACKUP_S3_REMOTE` a regular backup keeps the local dump, rotates as before (`BACKUP_KEEP_DAYS`, default stays 14), logs `WARN: BACKUP_S3_REMOTE не задан…` followed by `OK: … только локально`, **exit 0, no alert**. Unchanged: a configured remote whose upload fails is still `ОШИБКА` + alert + exit 1; `pre-*` dumps keep their old wording.
+- **`restore-drill.sh`:** after a successful drill with an empty `BACKUP_S3_REMOTE` it logs a `WARN` and sends a Telegram reminder that no off-site copies exist (weekly through cron; also on a manual run). `--from-s3` without a remote still fails.
+- **`install-cron.sh`:** the Sunday line is `restore-drill.sh --from-s3` only when `BACKUP_S3_REMOTE` is set, otherwise the local drill; prints a notice. **Re-run it after S3 is configured** (and once on the server after this update: the cron installed earlier still has `--from-s3`, which fails every Sunday without a remote).
+
+### Docs
+`DEPLOY.md`: status block at the top; the manual path creates `/opt/autoslot-backups`; section 7 describes the local mode, the S3 setup with `rclone config create` and the directory ownership rule.
+
+### Verified locally (Git Bash against the dev Postgres container; Linux container for permissions)
+`bash -n` for all scripts. `backup.sh` without a remote: exit 0, WARN + OK, a 20-day-old dump rotated away; `pre-update` without a remote: exit 0; remote set but unusable: exit 1 with `ОШИБКА` (rclone is not installed on the laptop, so this exercised the failure branch, not a real upload). `restore-drill.sh` local without a remote: OK + WARN, exit 0; `--from-s3` without a remote: exit 1. `ensure_backup_dir` as a non-root user: missing directory under `/opt` and a root-owned directory → message + exit 1; after `chown` → passes. `install-cron.sh` with a stub `crontab`: both modes, repeat run without duplicates, `--remove` keeps foreign lines.
+**NOT verified:** the Telegram reminder itself (no alert chat in the dev `.env`), a real S3 upload, the changed scripts on the production server.
+
+### Next step
+On the server: `git pull`, re-run `install-cron.sh`. Then connect S3 at a Kazakh provider (`DEPLOY.md`, section 7), add the external `/health` monitor, harden SSH, recheck Google DNS.
