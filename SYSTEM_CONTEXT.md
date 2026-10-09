@@ -489,3 +489,26 @@ Wait for the domain delegation and create the A records → `scp` + two runs of 
 
 ### Next step
 On the server: `git pull`, re-run `install-cron.sh`. Then connect S3 at a Kazakh provider (`DEPLOY.md`, section 7), add the external `/health` monitor, harden SSH, recheck Google DNS.
+
+## 27. Deployment completed: production verified after the update and a reboot (2026-10-09)
+
+**Metrics:** backend pytest **803**, frontend vitest **437**, Playwright E2E **14** — untouched (documentation only). No code, migration, endpoint or environment changes.
+
+### Status: the deployment stage is closed
+**Reported by the owner (run on the server as `deploy`):**
+- The server was rebooted after kernel updates; the containers came back by themselves and are healthy (`restart: unless-stopped` works across a reboot).
+- `git pull --ff-only` brought commit `b2d341d`.
+- `install-cron.sh` installed the schedule: backup at 03:30, restore drill at 04:30 on Sundays (local drill, no S3 yet).
+- `backup.sh` in local mode: exit 0, a 35 KB dump saved with rotation.
+- `restore-drill.sh` restored the dump into the temporary database: 1 STO, Alembic `0015`.
+
+**Checked from outside by the assistant:** `https://autoslot.kz/health` → 200 from `89.207.253.46` with a valid certificate. Google Public DNS now resolves `autoslot.kz` to `89.207.253.46`, but **still answered NXDOMAIN for `www.autoslot.kz`** (other resolvers are fine; presumably the remaining negative cache — recheck).
+
+This closes the "NOT verified (only possible on the real VPS)" list of section 24 for: Let's Encrypt issuance, the full stack on the server, `bootstrap_server.sh`, `preflight.sh`, cron installation, `backup.sh` and the local restore drill. **Still not confirmed on production:** delivery of Telegram alerts and of the weekly "no off-site copies" reminder to the alert chat, a real booking going through the production bot (card with buttons, `/login`), any S3 upload.
+
+### Roadmap after the deployment
+1. **Operations debt (before the first real STO):** S3 storage at a Kazakh provider + `restore-drill.sh --from-s3` + re-run `install-cron.sh`; external `/health` monitor (UptimeRobot / Better Stack); SSH hardening (key login as `deploy`, then `PasswordAuthentication no`, `PermitRootLogin no`); confirm alert delivery; recheck `www` in Google DNS; all `.env` secrets in a password manager.
+2. **End-to-end check on production with the real bot:** bind the owner's Telegram, a booking from a phone, confirm / reject, `/login` into the admin panel, the group binding (`bind_group_url`) — never verified against a live bot.
+3. **Pilot:** the first real STO, using `docs/MANUAL_FOR_FOUNDER.md` and `docs/MANUAL_FOR_AUTO_SERVICE.md`; collect feedback.
+4. **Product backlog:** the top-5 of `docs/PRODUCT_AUDIT.md`, then the "Not in this sprint" lists of sections 20–22 (password change / reset, hiding client phones in Telegram, audit log).
+5. **Technical debt** (section 24, "Still open"): master JWT in `localStorage` not revoked by a password change, login lockout of a known phone, bind token stored in plaintext, Caddy image as root and no container memory limits, Playwright not in CI, image build on the server.
