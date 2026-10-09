@@ -22,10 +22,10 @@ from app.core.security import (
     burn_password_check,
     create_user_token,
     derive_invite_token,
-    hash_password,
+    hash_password_async,
     hash_token,
     new_magic_token,
-    verify_password,
+    verify_password_async,
 )
 from app.models import AdminLoginToken, Company, Invite, Organization, User, UserRole
 from app.schemas.admin import InvitePreview
@@ -207,7 +207,7 @@ async def login_with_password(session: AsyncSession, phone: str, password: str) 
     try:
         normalized = normalize_phone(phone)
     except ValueError:
-        burn_password_check(password)
+        await burn_password_check(password)
         raise Unauthorized(INVALID_CREDENTIALS) from None
 
     limiter = _failed_logins()
@@ -219,9 +219,9 @@ async def login_with_password(session: AsyncSession, phone: str, password: str) 
     user = await session.scalar(select(User).where(User.phone == normalized))
     ok = False
     if user is None:
-        burn_password_check(password)
+        await burn_password_check(password)
     else:
-        ok = verify_password(password, user.password_hash)
+        ok = await verify_password_async(password, user.password_hash)
     if not ok or user is None or not await user_can_login(session, user):
         if enforce:
             limiter.hit(normalized)
@@ -359,7 +359,7 @@ async def accept_invite(
         existing = await session.get(User, invite.user_id)
         if existing is None or not existing.is_active:
             raise InvalidInvite(INVALID_INVITE)
-        existing.password_hash = hash_password(password)
+        existing.password_hash = await hash_password_async(password)
         invite.used_at = now
         await session.flush()
         return existing
@@ -380,7 +380,7 @@ async def accept_invite(
 
     user = User(
         phone=phone,
-        password_hash=hash_password(password),
+        password_hash=await hash_password_async(password),
         full_name=name,
         # Сеть берём у СТО на момент регистрации: приглашение могло быть выдано до привязки СТО к сети
         company_id=org.company_id if org is not None else invite.company_id,

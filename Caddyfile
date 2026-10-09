@@ -1,6 +1,13 @@
 # Домен берётся из переменной окружения DOMAIN (см. docker-compose.prod.yml).
 # Для публичного домена Caddy сам получает и продлевает сертификат Let's Encrypt:
-# нужны открытые 80/443 и A-запись домена на этот сервер.
+# нужны открытые 80/443 и A-записи домена и www.<домен> на этот сервер.
+
+# www → основной домен. Без A-записи для www сертификат на него не выпустится (ошибки в логе Caddy),
+# основной сайт при этом работает как обычно.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
 {$DOMAIN} {
 	root * /srv
 	encode zstd gzip
@@ -19,6 +26,10 @@
 			}
 		}
 	}
+
+	# Идентификатор запроса: он же уходит в backend (X-Request-Id), в его логи, в ответ 500 и в алерт Telegram —
+	# по нему строка этого лога сходится с трассировкой ошибки
+	log_append request_id {http.request.uuid}
 
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -46,7 +57,10 @@
 		request_body {
 			max_size 2MB
 		}
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			# Заменяет заголовок, присланный клиентом: backend доверяет ему только потому, что его ставит Caddy
+			header_up X-Request-Id {http.request.uuid}
+		}
 	}
 
 	# Файлы сборки с хешем в имени — кэшируем на год

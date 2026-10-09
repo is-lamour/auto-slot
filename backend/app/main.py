@@ -14,10 +14,12 @@ from app.bot.setup import create_bot, dp, register_commands
 from app.core import database
 from app.core.config import get_settings
 from app.core.errors import DomainError
-from app.services import booking_service
+from app.core.logging import setup_logging
+from app.core.request_context import RequestContextMiddleware
+from app.services import alert_service, booking_service
 from app.services.telegram_service import telegram
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+setup_logging(get_settings().effective_log_format)
 log = logging.getLogger("autoslot")
 
 
@@ -39,8 +41,10 @@ async def _expiry_worker(interval: int) -> None:
                 log.info("Expired %d pending booking(s)", len(ids))
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             log.exception("Expiry worker iteration failed")
+            # Молча стоящий воркер = недосланные уведомления и «вечные» pending-записи
+            alert_service.alert_error("сбой фонового воркера", exc)
         await asyncio.sleep(interval)
 
 
@@ -136,6 +140,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             expiry_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await expiry_task
+        await alert_service.drain()  # алерты шлёт бот — дожидаемся их до закрытия его сессии
         await _stop_telegram(app)
         await database.engine.dispose()
 
@@ -146,6 +151,8 @@ def create_app() -> FastAPI:
     docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.app_env == "prod" else {}
     app = FastAPI(title="AutoSlot KZ API", version="0.1.0", lifespan=lifespan, **docs)
 
+    # Добавлен раньше CORS = стоит внутри него: ответ 500 тоже получает CORS-заголовки
+    app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     # у мобильных операторов за одним адресом сидят тысячи абонентов
     booking_daily_limit_per_org: int = 80
 
+    # --- Логи и алерты ---------------------------------------------------
+    # json — одна JSON-строка на событие (prod), text — обычный текст (dev). Не задано — по APP_ENV
+    log_format: Literal["json", "text"] | None = None
+    # Технический чат Telegram для алертов (ошибки 500, сбой воркера, сбой бэкапа). Пусто — только логи.
+    # Бот должен иметь право писать в этот чат: в личке ему нажали Start, в группу его добавили
+    alert_telegram_chat_id: int | None = None
+
     # --- Фоновые задачи ---------------------------------------------------
     expiry_worker_enabled: bool = True
     expiry_interval_seconds: int = 60
@@ -92,6 +99,10 @@ class Settings(BaseSettings):
         ):
             return SecretStr(DEV_SUPERADMIN_KEY)
         return None
+
+    @property
+    def effective_log_format(self) -> str:
+        return self.log_format or ("json" if self.app_env == "prod" else "text")
 
     @property
     def telegram_enabled(self) -> bool:

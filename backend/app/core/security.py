@@ -8,6 +8,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+import anyio
+import anyio.to_thread
 import bcrypt
 import jwt
 
@@ -164,13 +166,36 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+# bcrypt с cost 12 занимает сотни миллисекунд CPU. В обработчиках запросов он идёт только через *_async:
+# в отдельном потоке, иначе единственный event loop стоял бы на каждом входе (записи клиентов и вебхук тоже).
+# Свой лимит потоков: поток логинов не должен занять все ядра и общий пул anyio
+PASSWORD_HASH_CONCURRENCY = 4
+_hash_limiter: anyio.CapacityLimiter | None = None
+
+
+def _password_limiter() -> anyio.CapacityLimiter:
+    # Создаём лениво: лимитер привязывается к работающему event loop
+    global _hash_limiter
+    if _hash_limiter is None:
+        _hash_limiter = anyio.CapacityLimiter(PASSWORD_HASH_CONCURRENCY)
+    return _hash_limiter
+
+
+async def hash_password_async(password: str) -> str:
+    return await anyio.to_thread.run_sync(hash_password, password, limiter=_password_limiter())
+
+
+async def verify_password_async(password: str, password_hash: str) -> bool:
+    return await anyio.to_thread.run_sync(verify_password, password, password_hash, limiter=_password_limiter())
+
+
 _dummy_hash: str | None = None
 
 
-def burn_password_check(password: str) -> None:
+async def burn_password_check(password: str) -> None:
     """Для неизвестного номера тратим столько же времени, сколько на реальный хэш: по скорости ответа
     нельзя понять, зарегистрирован ли номер."""
     global _dummy_hash
     if _dummy_hash is None:
-        _dummy_hash = hash_password("autoslot-dummy-password")
-    verify_password(password, _dummy_hash)
+        _dummy_hash = await hash_password_async("autoslot-dummy-password")
+    await verify_password_async(password, _dummy_hash)

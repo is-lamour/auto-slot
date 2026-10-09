@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Общие функции скриптов эксплуатации (backup / restore / restore-drill / update / preflight).
+# Подключается через `source`; сам по себе ничего не делает.
+
+# Каталог, из которого скрипт запустили: относительно него заданы пути в его аргументах
+CALLER_PWD="$PWD"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+ENV_FILE="${ENV_FILE:-.env}"
+
+# Значение настройки: переменная окружения важнее строки KEY=value из .env.
+# .env не подключаем через `source`: в нём могут быть значения, которые shell истолкует по-своему.
+env_get() {
+  local name="$1" value="${!1-}"
+  if [ -n "$value" ]; then
+    printf '%s' "$value"
+    return 0
+  fi
+  [ -f "$ENV_FILE" ] || return 0
+  sed -n "s/^${name}=//p" "$ENV_FILE" | tail -n 1 | tr -d '\r' \
+    | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+}
+
+BACKUP_DIR="$(env_get BACKUP_DIR)"
+BACKUP_DIR="${BACKUP_DIR:-/opt/autoslot-backups}"
+LOG="$BACKUP_DIR/backup.log"
+
+dc() { docker compose "$@"; }
+
+# Команда shell внутри контейнера db (имя БД и пользователя она берёт из его окружения).
+# db_sh не читает stdin — иначе `docker compose exec` забрал бы себе ввод самого скрипта; db_sh_in читает (дамп).
+db_sh() { dc exec -T db sh -c "$1" < /dev/null; }
+db_sh_in() { dc exec -T db sh -c "$1"; }
+
+say() {
+  mkdir -p "$BACKUP_DIR"
+  echo "$(date '+%F %T') $*" | tee -a "$LOG"
+}
+
+# Алерт в технический чат Telegram (TELEGRAM_BOT_TOKEN + ALERT_TELEGRAM_CHAT_ID). Никогда не завершает скрипт
+# ошибкой: недоставленный алерт — строка в логе. Токен уходит в curl через stdin, а не аргументом:
+# аргументы процесса видны всем пользователям сервера в `ps`.
+alert() {
+  local token chat
+  token="$(env_get TELEGRAM_BOT_TOKEN)"
+  chat="$(env_get ALERT_TELEGRAM_CHAT_ID)"
+  if [ -z "$token" ] || [ -z "$chat" ]; then
+    return 0
+  fi
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" \
+    | curl -fsS -m 20 -o /dev/null -K - \
+      --data-urlencode "chat_id=$chat" \
+      --data-urlencode "text=🚨 AutoSlot ($(hostname)): $*" \
+    || echo "$(date '+%F %T') алерт в Telegram не доставлен" >> "$LOG"
+  return 0
+}
+
+# Сервисы, которые держат соединения с БД. В dev-compose части из них нет — останавливаем только существующие.
+stop_app_services() {
+  local service
+  for service in caddy backend; do
+    if dc config --services 2>/dev/null | grep -qx "$service"; then
+      dc stop "$service"
+    fi
+  done
+}
+
+# Расшифровка копии из S3: пароль из BACKUP_PASSPHRASE передаётся через отдельный дескриптор, не аргументом
+gpg_decrypt() {
+  local src="$1" dst="$2" pass
+  pass="$(env_get BACKUP_PASSPHRASE)"
+  [ -n "$pass" ] || { echo "не задан BACKUP_PASSPHRASE" >&2; return 1; }
+  gpg --batch --yes --quiet --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 \
+    --decrypt --output "$dst" "$src" 3<<<"$pass"
+}
+
+# Дамп читается pg_restore и содержит данные таблицы записей
+# (grep без -q: ранний выход grep оборвал бы pg_restore по SIGPIPE, а с pipefail это выглядело бы ошибкой)
+dump_is_valid() {
+  dc exec -T db pg_restore --list < "$1" | grep 'TABLE DATA public bookings' > /dev/null
+}

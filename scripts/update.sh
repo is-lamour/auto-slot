@@ -6,18 +6,35 @@
 # Без успешного дампа обновление не начинается: миграции меняют схему, откатываться будем из него.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/lib.sh"
 
 PREV="$(git rev-parse --short HEAD)"
 
 bash scripts/backup.sh pre-update
+DUMP="$(find "$BACKUP_DIR" -maxdepth 1 -name 'autoslot-*-pre-update.dump' | sort | tail -n 1)"
+
+rollback_hint() {
+  echo "Откат к состоянию до обновления (подробности — «Откат после неудачного обновления» в DEPLOY.md):"
+  echo "  git checkout $PREV && bash scripts/restore.sh $DUMP && docker compose up -d --build"
+}
+
+on_error() {
+  trap - ERR
+  echo
+  echo "ОШИБКА: обновление не завершилось (строка $1). Логи: docker compose logs migrate backend"
+  rollback_hint
+  alert "обновление $PREV -> $(git rev-parse --short HEAD) не завершилось, нужен разбор или откат"
+  exit 1
+}
+trap 'on_error $LINENO' ERR
 
 git pull --ff-only
 docker compose up -d --build
 docker image prune -f
 
+trap - ERR
 echo
 docker compose ps
 echo
-echo "Обновлено: $PREV -> $(git rev-parse --short HEAD)."
-echo "Если что-то пошло не так — см. «Откат после неудачного обновления» в DEPLOY.md (прежний коммит: $PREV)."
+echo "Обновлено: $PREV -> $(git rev-parse --short HEAD). Проверьте сайт (DEPLOY.md, раздел «Проверка»)."
+rollback_hint

@@ -4,17 +4,31 @@
 
 ## 0. Что нужно заранее
 
-- VPS с Ubuntu и root/sudo-доступом, публичный IP.
-- Домен, у которого **A-запись указывает на IP сервера** (иначе сертификат не выпустится).
-- Бот от [@BotFather](https://t.me/BotFather): токен и username.
+- VPS с Ubuntu 24.04 и root/sudo-доступом, публичный IP, **от 2 vCPU и 2 ГБ памяти** (лучше 4 ГБ: фронтенд собирается на самом сервере).
+- **Сервер и хранилище бэкапов — в Казахстане** (PS.kz, Cloud24 и т. п.): в базе лежат телефоны клиентов, это персональные данные, и зона `.kz` тоже требует размещения в стране. Актуальные требования уточните у регистратора.
+- Домен, у которого **A-записи `домен` и `www.домен` указывают на IP сервера** (иначе сертификат не выпустится). `www` нужен только для редиректа на основной адрес.
+- Бот от [@BotFather](https://t.me/BotFather): токен и username. Для прода — отдельный бот, не тот, что в разработке.
+- S3-совместимое хранилище (бакет + ключи доступа) для копий бэкапа вне сервера.
+- Чат Telegram для технических алертов: ваш личный чат с ботом или отдельная группа, куда добавлен бот.
 
 ## 1. Docker
 
 ```bash
-sudo apt-get update && sudo apt-get install -y ca-certificates curl git ufw
+sudo apt-get update && sudo apt-get install -y ca-certificates curl git ufw rclone gnupg fail2ban unattended-upgrades
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker $USER && newgrp docker      # docker без sudo
 sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw allow 443/udp && sudo ufw enable
+```
+
+Сервер смотрит в интернет, поэтому сразу:
+
+- **SSH только по ключу.** Работайте под обычным пользователем с sudo, не под root. Когда вход по ключу проверен, в `/etc/ssh/sshd_config` поставьте `PasswordAuthentication no` и `PermitRootLogin no`, затем `sudo systemctl restart ssh`. Текущую сессию не закрывайте, пока не убедитесь, что новая открывается.
+- **Обновления безопасности:** `sudo dpkg-reconfigure -plow unattended-upgrades`. `fail2ban` после установки уже защищает SSH от перебора.
+- **Swap**, если памяти меньше 4 ГБ (без него сборка фронтенда может упасть):
+
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
 ## 2. Код и настройки
@@ -31,9 +45,23 @@ cp .env.prod.example .env && chmod 600 .env
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
 echo "JWT_SECRET=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=')"
 echo "TELEGRAM_WEBHOOK_SECRET=$(openssl rand -hex 32)"
+echo "SUPERADMIN_API_KEY=$(openssl rand -hex 32)"
+echo "BACKUP_PASSPHRASE=$(openssl rand -base64 32)"
 ```
 
-Впишите результаты, `DOMAIN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`. Без обязательных значений compose откажется стартовать и скажет, чего не хватает.
+Впишите результаты, `DOMAIN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `ALERT_TELEGRAM_CHAT_ID`. Без обязательных значений compose откажется стартовать и скажет, чего не хватает.
+
+**Все секреты из `.env` сохраните в менеджере паролей.** Особенно `BACKUP_PASSPHRASE`: если сервер потерян, без этого пароля копии из S3 не расшифровать.
+
+Хранилище бэкапов: `rclone config` → новый remote типа `s3` (провайдер `Other`, ключи и endpoint — из панели хостинга), назовите его, например, `autoslot-s3`. В `.env`: `BACKUP_S3_REMOTE=autoslot-s3:<бакет>/db`. Проверка: `rclone lsf autoslot-s3:<бакет>`.
+
+### Проверка сервера перед запуском
+
+```bash
+bash scripts/preflight.sh
+```
+
+Скрипт ничего не меняет. Он проверяет то, что иначе выяснится уже после запуска: доступен ли с этого сервера `api.telegram.org` (если нет — бот работать не будет, нужен другой хостинг) и Let's Encrypt, принят ли токен бота, указывают ли A-записи домена и `www` на этот сервер, свободны ли порты 80/443, хватает ли памяти и диска, доступно ли хранилище бэкапов. В чат алертов он шлёт тестовое сообщение — убедитесь, что оно пришло. Строки `[FAIL]` нужно исправить до запуска, `[WARN]` — прочитать.
 
 ## 3. Запуск
 
@@ -88,6 +116,9 @@ curl -sS -X POST https://<домен>/api/v1/superadmin/organizations \
 curl -fsS https://ВАШ-ДОМЕН/health                                    # {"status":"ok"}
 curl -sI https://ВАШ-ДОМЕН/docs | head -1                              # HTTP/2 404 (документация закрыта: и в Caddy, и в самом backend при APP_ENV=prod)
 curl -s "https://api.telegram.org/bot<ТОКЕН>/getWebhookInfo"           # url=https://ВАШ-ДОМЕН/api/v1/webhooks/telegram, без last_error_message
+curl -sI https://www.ВАШ-ДОМЕН/ | grep -i '^location'                   # location: https://ВАШ-ДОМЕН/
+curl -sI https://ВАШ-ДОМЕН/health | grep -i x-request-id                # идентификатор запроса есть в каждом ответе
+docker compose logs --tail 5 backend                                    # строки в JSON, без адресов запросов
 ```
 
 - `https://ВАШ-ДОМЕН/b/my-sto` — виджет записи.
@@ -100,77 +131,96 @@ curl -s "https://api.telegram.org/bot<ТОКЕН>/getWebhookInfo"           # ur
 cd /opt/autoslot && bash scripts/update.sh
 ```
 
-Скрипт делает по порядку: дамп БД (`scripts/backup.sh pre-update`) → `git pull --ff-only` → `docker compose up -d --build` (миграции накатит сервис `migrate`) → `docker image prune -f`. Если дамп не получился, обновление **не начинается**. В конце печатается прежний коммит — он нужен для отката.
+Скрипт делает по порядку: дамп БД (`scripts/backup.sh pre-update`) → `git pull --ff-only` → `docker compose up -d --build` (миграции накатит сервис `migrate`) → `docker image prune -f`. Если дамп не получился, обновление **не начинается**. В конце (и при сбое тоже) печатается готовая команда отката с прежним коммитом и именем дампа; при сбое уходит алерт в Telegram.
 
 ### Откат после неудачного обновления
 
-Миграция упала или после обновления что-то сломалось:
+Миграция упала или после обновления что-то сломалось — выполните команду, которую напечатал `update.sh`:
 
 ```bash
 cd /opt/autoslot
-docker compose stop backend caddy
-git checkout <ПРЕЖНИЙ_КОММИТ>                       # его напечатал update.sh
-# вернуть БД к состоянию до обновления:
-docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
-  < /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ-pre-update.dump
-docker compose up -d --build
+git checkout <ПРЕЖНИЙ_КОММИТ> && bash scripts/restore.sh /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ-pre-update.dump && docker compose up -d --build
 ```
+
+`restore.sh` останавливает backend и caddy, снимает страховочный дамп текущего состояния, разворачивает дамп в **новую** базу и только после успешной проверки заменяет ею боевую (подробности — в разделе 7). Вернуться на свежий код потом: `git checkout main && bash scripts/update.sh`.
 
 Записи, созданные между обновлением и откатом, при этом теряются — поэтому обновляйтесь в тихое время и сразу проверяйте раздел 5.
 
+> Не восстанавливайте дамп командой `pg_restore --clean` в существующую базу. Она удаляет только то, что есть в дампе: таблицы более новой миграции остаются, а версия Alembic откатывается, и следующее обновление падает на «already exists».
+
 ## 7. Бэкапы PostgreSQL
 
-Бэкап делает `scripts/backup.sh`: дамп (формат custom) пишется во временный файл и становится бэкапом только после проверок — `pg_dump` завершился без ошибки, файл не меньше 10 КБ, `pg_restore --list` читает его и видит таблицу `bookings`. Старые дампы (по умолчанию старше 14 дней) удаляются **только после** успешного нового. При любой ошибке — код возврата не 0 и строка `ОШИБКА` в `/opt/autoslot-backups/backup.log`.
+Бэкап делает `scripts/backup.sh`:
+
+1. Дамп (формат custom) пишется во временный файл и проверяется: `pg_dump` завершился без ошибки, файл не меньше 10 КБ, `pg_restore --list` читает его и видит таблицу `bookings`.
+2. Копия шифруется (`gpg`, AES-256, пароль `BACKUP_PASSPHRASE`) и выгружается через `rclone` в `BACKUP_S3_REMOTE`; скрипт сверяет, что файл появился в хранилище и того же размера.
+3. Старые файлы удаляются **только после** успешного нового: локальные дампы старше 14 дней, копии в S3 старше 30 дней.
+
+Локальный дамп лежит нешифрованным с правами 600 — им откатывают обновление. В S3 уходит только шифрованная копия. При любой ошибке — код возврата не 0, строка `ОШИБКА` в `/opt/autoslot-backups/backup.log` и **алерт в Telegram**. Бэкап без копии в S3 считается ошибкой (исключение — страховочные дампы `pre-update` и `pre-restore`: им достаточно локального файла).
 
 ```bash
 cd /opt/autoslot && bash scripts/backup.sh          # вручную
 tail -3 /opt/autoslot-backups/backup.log             # последняя строка должна начинаться с OK
 ```
 
-Ежедневно в 03:30 — `crontab -e` (пользователь должен входить в группу `docker`):
-
-```cron
-30 3 * * * cd /opt/autoslot && bash scripts/backup.sh >/dev/null 2>>/opt/autoslot-backups/cron-errors.log
-```
-
-Настройки (переменные окружения перед командой): `BACKUP_DIR` (куда складывать), `BACKUP_KEEP_DAYS` (сколько хранить), `BACKUP_MIN_BYTES` (минимальный размер дампа).
-
-**Копия вне сервера — обязательно.** Дамп на том же диске не спасёт при потере VPS. Минимум — раз в сутки забирать свежий файл на другой хост или в облако, например с вашего компьютера:
+Расписание — одной командой (пользователь должен входить в группу `docker`; повторный запуск дублей не создаёт):
 
 ```bash
-rsync -av --include='autoslot-*.dump' --exclude='*' user@СЕРВЕР:/opt/autoslot-backups/ ./autoslot-backups/
+bash scripts/install-cron.sh
 ```
 
-(или `rclone copy /opt/autoslot-backups remote:autoslot-backups --include 'autoslot-*.dump'` в том же cron после бэкапа). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
+Она ставит в `crontab` ежедневный бэкап в 03:30 и учебное восстановление из S3 по воскресеньям в 04:30 (время — по часам сервера). Убрать: `bash scripts/install-cron.sh --remove`.
+
+Настройки — в `.env`: `BACKUP_S3_REMOTE`, `BACKUP_PASSPHRASE`, `BACKUP_S3_KEEP_DAYS` (30), `BACKUP_KEEP_DAYS` (14), `BACKUP_DIR`, `BACKUP_MIN_BYTES`, `BACKUP_MAX_AGE_HOURS` (36, см. ниже). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
+
+### Учебное восстановление
+
+Бэкап, из которого ни разу не восстанавливались, — не бэкап. `scripts/restore-drill.sh` разворачивает последний дамп в отдельную базу, проверяет версию Alembic и наличие данных и удаляет её; боевую БД не трогает.
+
+```bash
+bash scripts/restore-drill.sh            # последний локальный дамп
+bash scripts/restore-drill.sh --from-s3  # скачать последнюю копию из S3, расшифровать и развернуть — вся цепочка
+```
+
+Скрипт заодно проверяет свежесть: если последнему бэкапу больше 36 часов, значит ежедневный бэкап перестал выполняться — это ошибка с алертом. **Выполните оба варианта один раз до запуска**; дальше вариант `--from-s3` раз в неделю запускает cron.
 
 ### Восстановление
 
-В существующую БД; текущие данные будут **заменены** содержимым дампа:
+Из локального дампа или из копии в S3 (скачайте её: `rclone copy autoslot-s3:<бакет>/db/<файл>.dump.gpg .`):
 
 ```bash
-docker compose stop backend caddy
-docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
-  < /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ.dump
-docker compose up -d
+bash scripts/restore.sh /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ.dump
+bash scripts/restore.sh ./autoslot-ДАТА_ВРЕМЯ.dump.gpg        # копия из S3: расшифрует сам, нужен BACKUP_PASSPHRASE в .env
+docker compose up -d --build
 ```
 
-**Учебное восстановление — один раз до запуска и после каждого крупного обновления.** Проверяет, что дамп действительно разворачивается, не трогая боевую БД:
+Что делает скрипт: проверяет дамп → просит подтвердить (ввести имя базы; `--yes` — без вопроса) → останавливает backend и caddy → снимает страховочный дамп текущей базы (`…-pre-restore.dump`) → разворачивает дамп в новую базу → проверяет её → заменяет ею боевую. Сбой на любом шаге до замены оставляет текущую базу нетронутой. Сервисы обратно он не запускает: в конце печатает версию схемы в базе и в коде и подсказывает, можно ли сразу делать `docker compose up -d --build` (если код не старше дампа, недостающие миграции накатятся сами).
+
+Если текущая база повреждена и не дампится, добавьте `--no-safety-dump`.
+
+**Сервер потерян целиком.** Новый VPS → разделы 1–2 (тот же `.env` из менеджера паролей, тот же `BACKUP_PASSPHRASE`) → `docker compose up -d --build` → скачать последнюю копию из S3 → `bash scripts/restore.sh <файл>.dump.gpg` → `docker compose up -d` → `bash scripts/install-cron.sh`. Сертификат Caddy выпустит заново, вебхук Telegram backend поставит сам.
+
+## 8. Мониторинг, логи и алерты
+
+- **Внешний мониторинг — обязательно, настраивается снаружи.** В UptimeRobot или Better Stack добавьте проверку `https://ВАШ-ДОМЕН/health` раз в 1–5 минут с ожиданием ответа 200 и текста `"status":"ok"` (эндпоинт ходит в базу, так что ловит и её падение). Оповещение — в Telegram или на почту. Алерты самого backend не заменяют его: упавший сервер о себе не сообщит.
+- **Алерты в Telegram** (`ALERT_TELEGRAM_CHAT_ID`) приходят при необработанной ошибке backend (ответ 500), сбое обработки апдейта Telegram, сбое фонового воркера, сбое бэкапа, учебного восстановления или обновления. В сообщении — метод и путь запроса, тип ошибки, место в коде и `request_id`; текста ошибки, тела запроса и телефонов там нет. Одна и та же ошибка приходит не чаще раза в 10 минут, со счётчиком пропущенных повторов.
+- **Разбор ошибки по `request_id`.** Идентификатор запроса выдаёт Caddy; он есть в заголовке ответа `X-Request-Id`, в теле ответа 500, в алерте, в access-логе Caddy и в логах backend:
 
 ```bash
-DUMP=$(ls -t /opt/autoslot-backups/autoslot-*.dump | head -1)
-docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" restore_check'
-docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d restore_check --no-owner' < "$DUMP"
-docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d restore_check -c "select count(*) from bookings; select count(*) from organizations;"'
-docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
+docker compose logs --since 24h backend | grep <request_id>     # запись с полной трассировкой
+docker compose logs --since 24h caddy   | grep <request_id>     # сам запрос: адрес, статус, время, IP
 ```
+
+- **Формат логов.** Backend в проде пишет по одной JSON-строке на событие (`ts`, `level`, `logger`, `msg`, `request_id`, `exc`). HTTP-запросы пишет только Caddy, тоже в JSON; токены входа и талонов в адресах заменены на `***`. Ротация — Docker'ом, 5 файлов по 10 МБ на сервис.
+- **Вебхук Telegram** на сбой обработчика отвечает 200 (и шлёт алерт): иначе Telegram повторял бы один и тот же апдейт и задерживал остальные. Цена — такое нажатие кнопки в боте теряется, мастеру нужно нажать ещё раз.
 
 ## Полезное
 
 - Сертификаты лежат в томе `caddy_data` — не удаляйте его (`docker compose down` без `-v` безопасен; `down -v` сотрёт и БД, и сертификаты).
 - Webhook ставится бэкендом при каждом старте; сменили домен или токен — просто `docker compose up -d`.
 - Ограничения запросов хранятся в памяти одного процесса backend: не масштабируйте backend на несколько реплик без переноса лимитов в Caddy/Redis.
-- Логи: `docker compose logs --since 1h backend`. Перезапуск: `docker compose restart backend`.
-- Логи контейнеров ротируются Docker'ом (5 файлов по 10 МБ на сервис, см. `x-logging` в compose). HTTP-запросы пишет Caddy в JSON (`docker compose logs caddy`); токены входа и талонов в адресах заменены на `***`. У backend access-лог отключён, остаются ошибки и события приложения.
+- Логи: `docker compose logs --since 1h backend`. Перезапуск: `docker compose restart backend`. Формат и разбор ошибок — раздел 8.
+- Вход по паролю хэшируется в отдельных потоках (не больше 4 одновременно) и не останавливает остальные запросы.
 - Запросы к API больше 2 МБ Caddy отклоняет с кодом 413 (лимит `request_body` в `Caddyfile`).
 - Уведомление о записи, не дошедшее до Telegram (сбой сети, лимит 429, рестарт), досылается автоматически раз в минуту в течение суток; таймер авто-отклонения pending стартует с доставки. Вебхук при сбое на старте переустанавливается сам — в логах backend должно появиться `Telegram webhook set`.
 - Суточный лимит записей из виджета: `BOOKING_DAILY_LIMIT_PER_ORG` (80 на одно СТО, по БД). Суточного лимита по IP нет (за одним адресом мобильного оператора — тысячи абонентов); переменная `BOOKING_DAILY_LIMIT_PER_IP` больше не используется, её можно убрать из `.env`. Кроме того: не больше 10 запросов на запись в минуту с одного IP и не больше 2 активных записей на один номер телефона в одном СТО. Слоты виджет берёт неделями одним запросом (`GET /public/<slug>/slots/range`, 60 запросов/мин с IP).
