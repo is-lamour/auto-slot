@@ -512,3 +512,34 @@ This closes the "NOT verified (only possible on the real VPS)" list of section 2
 3. **Pilot:** the first real STO, using `docs/MANUAL_FOR_FOUNDER.md` and `docs/MANUAL_FOR_AUTO_SERVICE.md`; collect feedback.
 4. **Product backlog:** the top-5 of `docs/PRODUCT_AUDIT.md`, then the "Not in this sprint" lists of sections 20–22 (password change / reset, hiding client phones in Telegram, audit log).
 5. **Technical debt** (section 24, "Still open"): master JWT in `localStorage` not revoked by a password change, login lockout of a known phone, bind token stored in plaintext, Caddy image as root and no container memory limits, Playwright not in CI, image build on the server.
+
+## 28. Protected development pipeline: branches + Pull Requests, ruff in CI, one-command local check (2026-10-09)
+
+**Metrics:** backend pytest **803**, frontend vitest **437** — both re-run locally and green; Playwright E2E **14** — not re-run (needs the running stack). **No migration** (head stays `0015`), no endpoints, no new environment variables or flags. Branch: `chore/setup-ci-pipeline`.
+
+### Process (new rule; `CONTRIBUTING.md`, new, in Russian)
+- `main` = what runs on `autoslot.kz`. No direct commits to `main`: every change goes through a branch `feature/*`, `fix/*` or `chore/*` cut from a fresh `main`, then a Pull Request, merged only with a green CI.
+- Before every commit: `bash scripts/check.sh` (PowerShell: `.\scripts\check.ps1`). The Pre-commit Context Gate (section 17) stays in force.
+- Production update after a merge: `cd /opt/autoslot && bash scripts/update.sh` (dump first, rollback command printed). Manual fallback without the safety dump: `git pull --ff-only && docker compose up -d --build`.
+
+### CI (`.github/workflows/ci.yml`)
+- **Triggers unchanged on purpose:** `pull_request` into `main` and `push` to `main`. A push to `feature/*` / `fix/*` / `chore/*` without an open PR does **not** start CI — decision of the owner to save GitHub Actions minutes (private repo, Free plan); the branch is checked locally instead.
+- **New step in the `backend` job:** `python -m ruff check .` before `pytest`. Full list of checks now: `backend` — ruff, pytest on `postgres:16-alpine` (Python 3.12); `frontend` — `npm run typecheck` (tsc), `npm test` (vitest), `npm run build` (Node 24); `scripts` — `bash -n scripts/*.sh`.
+
+### Linter (new)
+- `backend/ruff.toml`: `target-version = "py312"`, `line-length = 120`, rules `E4, E7, E9, F` (syntax, imports, unused names). `ruff format` is **not** adopted (it would rewrite 91 of 107 files); the wider rule set gave 171 findings — a possible separate PR.
+- `backend/requirements-dev.txt`: `ruff==0.16.10` (same version locally and in CI).
+- Five findings fixed, no behaviour change: unused imports in `app/api/v1/endpoints/admin.py`, `alembic/versions/0001_initial.py`, `tests/test_companies.py`, `tests/test_public_api.py`; unused variable in `tests/test_groups_and_superadmin.py`.
+
+### Local check (new)
+- `scripts/check.sh [--backend|--frontend]`: ruff → pytest → typecheck → vitest → build → `bash -n` of the scripts; stops at the first failure. Finds `backend/.venv` (Windows or POSIX layout) and, when `npm` is not in `PATH`, the portable Node under `%LOCALAPPDATA%\node-portable`. `TEST_DATABASE_URL` defaults to the local test container on `127.0.0.1:15432` (section 5); if the port is closed the script prints the `docker` commands and exits 1 instead of showing hundreds of failed tests.
+- `scripts/check.ps1`: thin PowerShell wrapper; runs `check.sh` in the Git for Windows bash (located next to `git.exe`, because a bare `bash` may be WSL) and returns its exit code.
+- `README.md`: pointer to the command and to `CONTRIBUTING.md`.
+
+### Verified / NOT verified
+- Verified locally: `bash scripts/check.sh` — exit 0 (ruff clean, 803 pytest, typecheck, 437 vitest, build, `bash -n`); `check.ps1 --backend` — exit 0; an unknown flag — exit 2.
+- **NOT verified:** the workflow run on GitHub with the new ruff step (`gh` is not installed on the work laptop; look at the Actions tab of the PR). `check.sh` on Linux / macOS and its "database unreachable" / "no venv" branches were not exercised.
+- Known gap (existed before): on Windows `pip install -r requirements-dev.txt` fails on `uvloop` (Linux-only pin in `requirements.txt`), so ruff was installed into the venv separately.
+
+### Still to do by the owner
+Branch protection for `main` in GitHub (Settings → Branches → Add branch protection rule: require a pull request, require the status checks of the CI jobs). On the Free plan a private repository does not enforce such rules — until the plan or the visibility changes the rule above is a team agreement, not a technical lock.

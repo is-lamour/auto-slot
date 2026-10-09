@@ -159,7 +159,7 @@ async def test_one_user_is_owner_of_one_org_only(session):
 
 
 async def test_login_in_group_never_issues_a_link(session):
-    w = await make_world(session, chat_id=GROUP, owner_telegram_id=OWNER)
+    await make_world(session, chat_id=GROUP, owner_telegram_id=OWNER)
     msg = FakeGroupMessage()
 
     await handlers.cmd_login(msg)

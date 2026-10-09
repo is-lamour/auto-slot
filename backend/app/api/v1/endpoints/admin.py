@@ -10,7 +10,7 @@ from app.core.database import get_session
 from app.core.errors import InvalidRequest
 from app.core.permissions import BOOKINGS_READ, BOOKINGS_WRITE, CLIENTS_VIEW_PHONE, STATUS_PERMISSION
 from app.core.phone import mask_phone
-from app.models import Booking, BookingStatus, Organization
+from app.models import Booking, BookingStatus
 from app.schemas.admin import AdminBooking, BayRef, BookingStatusUpdate, QuickBookingCreate, ServiceRef
 from app.services import booking_service
 from app.services.telegram_service import telegram

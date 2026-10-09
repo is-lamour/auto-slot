@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.slug import RESERVED_SLUGS
-from app.models import Company, Organization, UserRole
+from app.models import Organization, UserRole
 from tests.factories import make_company, make_user, make_world, user_headers
 
 SUPER_KEY = "k" * 40

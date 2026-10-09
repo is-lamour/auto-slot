@@ -3,7 +3,7 @@ import datetime as dt
 from sqlalchemy import select
 
 from app.models import Booking, BookingStatus, ScheduleException, Service
-from tests.factories import booking_payload, make_booking, make_world, next_weekday
+from tests.factories import booking_payload, make_world, next_weekday
 
 TUESDAY = next_weekday(1)
 SUNDAY = next_weekday(6)

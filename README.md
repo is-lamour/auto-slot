@@ -38,6 +38,9 @@ uvicorn app.main:app --reload
 
 ## Тесты
 
+Все проверки одной командой перед коммитом: `bash scripts/check.sh` (PowerShell: `.\scripts\check.ps1`).
+Порядок работы с ветками и Pull Request — в [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Тесты идут на **реальном PostgreSQL** (иначе EXCLUDE-констрейнт не проверить):
 
 ```bash

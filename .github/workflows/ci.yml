@@ -1,7 +1,11 @@
 name: CI
 
-# Backend: pytest на PostgreSQL 16. Frontend: typecheck, vitest, сборка.
+# Backend: ruff + pytest на PostgreSQL 16. Frontend: typecheck, vitest, сборка.
 # Playwright E2E сюда не входит (нужен поднятый стек) — запускается локально: `npx playwright test`.
+# Те же шаги локально: `bash scripts/check.sh` (PowerShell: `.\scripts\check.ps1`).
+#
+# Триггеры: PR в main и push в main. На push в feature/*, fix/*, chore/* без PR CI не запускается
+# намеренно — экономим минуты Actions (приватный репозиторий); до PR ветку проверяют локально.
 on:
   push:
     branches: [main]
@@ -17,7 +21,7 @@ permissions:
 
 jobs:
   backend:
-    name: Backend (pytest)
+    name: Backend (ruff, pytest)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -50,6 +54,7 @@ jobs:
             backend/requirements.txt
             backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - run: python -m ruff check .
       - run: python -m pytest -q
 
   frontend:
