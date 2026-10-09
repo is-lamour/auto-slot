@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { PRESET_MASTER, roleForPermissions } from "@/lib/adminAccess";
+import { useToast } from "@/components/ui/Toast";
+import { describeError } from "@/lib/errors";
 import { ta } from "@/lib/adminStrings";
 import { formatPhoneDisplay } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
@@ -62,7 +64,7 @@ function EditForm({
       title={`${t.editTitle}: ${user.full_name}`}
       onClose={onClose}
       footer={
-        <Button type="submit" form="edit-user-form" className="w-full" disabled={busy}>
+        <Button type="submit" form="edit-user-form" className="w-full" loading={busy}>
           {busy ? ta.common.saving : t.save}
         </Button>
       }
@@ -312,16 +314,18 @@ export default function TeamPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  const toast = useToast();
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, success?: string) {
     setBusy(true);
     setConfirmId(null);
     setPageError(null);
     try {
       await action();
       reload();
+      if (success) toast.success(success);
     } catch (err) {
-      setPageError(`${t.actionFailed}: ${err instanceof ApiError ? err.message : ""}`);
+      setPageError(`${t.actionFailed}: ${err instanceof ApiError ? describeError(err) : ""}`);
     } finally {
       setBusy(false);
     }
@@ -362,7 +366,12 @@ export default function TeamPage() {
                       confirming={confirmId === u.id}
                       onAsk={() => setConfirmId(u.id)}
                       onCancel={() => setConfirmId(null)}
-                      onSet={(active) => void run(() => updateTeamUser(u.id, { is_active: active }))}
+                      onSet={(active) =>
+                        void run(
+                          () => updateTeamUser(u.id, { is_active: active }),
+                          active ? `${u.full_name} восстановлен` : `${u.full_name} уволен`,
+                        )
+                      }
                       onEdit={() => setEditing(u)}
                     />
                   ))}
@@ -374,7 +383,7 @@ export default function TeamPage() {
                 <h2 className="text-sm font-medium text-muted-foreground">{t.invites}</h2>
                 <ul className="space-y-2">
                   {invites.map((i) => (
-                    <InviteRow key={i.id} invite={i} busy={busy} onRevoke={() => void run(() => revokeTeamInvite(i.id))} />
+                    <InviteRow key={i.id} invite={i} busy={busy} onRevoke={() => void run(() => revokeTeamInvite(i.id), "Приглашение отозвано")} />
                   ))}
                 </ul>
               </section>
@@ -387,11 +396,17 @@ export default function TeamPage() {
           branches={session.branches}
           allowed={session.permissions}
           onClose={() => setInviting(false)}
-          onCreated={reload}
+          onCreated={() => {
+            reload();
+            toast.success("Приглашение создано");
+          }}
         />
       )}
       {editing && (
-        <EditForm user={editing} allowed={session.permissions} onClose={() => setEditing(null)} onSaved={reload} />
+        <EditForm user={editing} allowed={session.permissions} onClose={() => setEditing(null)} onSaved={() => {
+            reload();
+            toast.success("Изменения сохранены");
+          }} />
       )}
     </>
   );

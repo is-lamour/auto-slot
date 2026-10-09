@@ -97,7 +97,7 @@ export function CreateOrgModal({ onClose, onCreated, companies = [], defaultComp
       title="Новое СТО"
       onClose={onClose}
       footer={
-        <Button type="submit" form="create-org-form" disabled={busy} className="w-full">
+        <Button type="submit" form="create-org-form" loading={busy} className="w-full">
           {busy ? "Создаём…" : "Создать СТО"}
         </Button>
       }

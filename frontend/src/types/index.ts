@@ -337,6 +337,14 @@ export interface SuperadminOrgPatch {
   company_id?: string | null;
 }
 
+/** Последствия удаления СТО для окна подтверждения */
+export interface SuperadminOrgDeletionImpact {
+  bookings_total: number;
+  bookings_upcoming_active: number;
+  staff: number;
+  invites: number;
+}
+
 export interface SuperadminOrgUpdated extends SuperadminOrgListItem {
   booking_url: string;
 }

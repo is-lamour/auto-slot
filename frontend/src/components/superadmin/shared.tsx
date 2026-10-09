@@ -1,22 +1,13 @@
 import { Check, Copy, MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError } from "@/api/client";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
 import { ownerMessage, whatsappLink } from "@/lib/superadminMessage";
 import { copyText } from "@/lib/tickets";
 import type { SuperadminOrgLinks } from "@/types";
 
-export const API_DISABLED = "Вход суперадмина выключен: на сервере не задан SUPERADMIN_API_KEY";
-
-/** Понятное сообщение по ответу API. «Not Found» — суперадминка выключена (иначе 404 несёт своё сообщение). */
-export function describeError(err: unknown): string {
-  if (!(err instanceof ApiError)) return "Что-то пошло не так. Повторите попытку";
-  if (err.status === 401) return "Сессия закончилась. Войдите заново";
-  if (err.status === 404 && err.message === "Not Found") return API_DISABLED;
-  if (err.status === 429) return `Слишком много попыток. Повторите через ${err.retryAfter ?? 60} с`;
-  return err.message;
-}
+export { API_DISABLED, describeError } from "@/lib/errors";
 
 /** Закрытая страница: свой заголовок вкладки и запрет индексации поисковиками. */
 export function useClosedPage(title: string) {
@@ -34,15 +25,33 @@ export function useClosedPage(title: string) {
   }, [title]);
 }
 
-export function CopyButton({ text, label = "Копировать" }: { text: string; label?: string }) {
+export function CopyButton({
+  text,
+  label = "Копировать",
+  copiedMessage = "Скопировано",
+}: {
+  text: string;
+  label?: string;
+  /** Текст тоста после успешного копирования */
+  copiedMessage?: string;
+}) {
   const [state, setState] = useState<"idle" | "done" | "fail">("idle");
+  const toast = useToast();
   useEffect(() => {
     if (state === "idle") return;
     const id = setTimeout(() => setState("idle"), 2000);
     return () => clearTimeout(id);
   }, [state]);
+
+  async function copy() {
+    const ok = await copyText(text);
+    setState(ok ? "done" : "fail");
+    if (ok) toast.success(copiedMessage);
+    else toast.error("Не удалось скопировать. Выделите текст и скопируйте вручную");
+  }
+
   return (
-    <Button variant="outline" size="md" onClick={async () => setState((await copyText(text)) ? "done" : "fail")}>
+    <Button variant="outline" size="md" onClick={() => void copy()}>
       {state === "done" ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
       {state === "done" ? "Скопировано" : state === "fail" ? "Не удалось" : label}
     </Button>
@@ -56,7 +65,7 @@ export function LinkRow({ title, hint, url }: { title: string; hint: string; url
       {url ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <code className="min-w-0 flex-1 break-all rounded-lg bg-muted px-3 py-2 text-sm">{url}</code>
-          <CopyButton text={url} />
+          <CopyButton text={url} copiedMessage="Ссылка скопирована" />
         </div>
       ) : (
         <Alert tone="info">Ссылка недоступна: на сервере не задан TELEGRAM_BOT_USERNAME.</Alert>
@@ -98,7 +107,7 @@ export function LinksContent({ links, phone }: { links: SuperadminOrgLinks; phon
           {message}
         </pre>
         <div className="flex flex-wrap gap-2">
-          <CopyButton text={message} label="Копировать сообщение" />
+          <CopyButton text={message} label="Копировать сообщение" copiedMessage="Сообщение скопировано" />
           <a
             href={whatsappLink(phone, message)}
             target="_blank"

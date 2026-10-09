@@ -1,16 +1,19 @@
+import logging
 import uuid
 from datetime import datetime, time, timezone
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import Conflict, NotFound, ReservedSlug, SlugAlreadyExists
 from app.core.regions import DEFAULT_CURRENCY, DEFAULT_TIMEZONE
 from app.core.slug import RESERVED_SLUGS
-from app.models import ACTIVE_STATUSES, Booking, Company, Organization, ScheduleRule, User, WorkBay
+from app.models import ACTIVE_STATUSES, Booking, Company, Invite, Organization, ScheduleRule, User, WorkBay
 from app.models.organization import new_bind_token
-from app.schemas.superadmin import OrganizationPatch
+from app.schemas.superadmin import OrganizationDeletionImpact, OrganizationPatch
+
+log = logging.getLogger(__name__)
 
 
 async def get_by_slug(session: AsyncSession, slug: str) -> Organization:
@@ -227,3 +230,41 @@ async def create_organization(
     session.add(ScheduleRule(organization_id=org.id, day_of_week=6, start_time=time(0), end_time=time(0), is_day_off=True))
     await session.flush()
     return org
+
+
+async def deletion_impact(session: AsyncSession, org: Organization) -> OrganizationDeletionImpact:
+    """Сколько данных исчезнет вместе с СТО (для окна подтверждения)."""
+    now = datetime.now(timezone.utc)
+    total, upcoming = (
+        await session.execute(
+            select(
+                func.count(),
+                func.count().filter(Booking.status.in_(ACTIVE_STATUSES), Booking.end_time > now),
+            ).where(Booking.organization_id == org.id)
+        )
+    ).one()
+    staff = await session.scalar(select(func.count()).select_from(User).where(User.organization_id == org.id))
+    invites = await session.scalar(
+        select(func.count()).select_from(Invite).where(Invite.organization_id == org.id, Invite.used_at.is_(None))
+    )
+    return OrganizationDeletionImpact(
+        bookings_total=total, bookings_upcoming_active=upcoming, staff=staff or 0, invites=invites or 0
+    )
+
+
+async def delete_organization(session: AsyncSession, org: Organization) -> None:
+    """Жёсткое удаление СТО. Записи, посты, услуги, график и токены входа уходят каскадом БД; сотрудников
+    и приглашения этого СТО каскад не покрывает (FK без ON DELETE) — их удаляем явно. Владельцы всей сети
+    (organization_id IS NULL) остаются. Освобождаются slug, Telegram-чат и телефоны сотрудников."""
+    impact = await deletion_impact(session, org)
+    staff_ids = select(User.id).where(User.organization_id == org.id)
+    await session.execute(delete(Invite).where(Invite.organization_id == org.id))
+    await session.execute(delete(Invite).where(Invite.user_id.in_(staff_ids)))
+    await session.execute(delete(User).where(User.organization_id == org.id))
+    await session.execute(delete(Organization).where(Organization.id == org.id))
+    await session.flush()
+    session.expunge_all()
+    log.warning(
+        "Superadmin deleted organization: id=%s slug=%s bookings=%s (upcoming active %s) staff=%s invites=%s",
+        org.id, org.slug, impact.bookings_total, impact.bookings_upcoming_active, impact.staff, impact.invites,
+    )

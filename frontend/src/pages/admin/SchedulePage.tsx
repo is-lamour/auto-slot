@@ -263,7 +263,7 @@ function Exceptions({ initial, today }: { initial: ScheduleException[]; today: s
         <Field label={x.reason} aside={ta.common.optional}>
           {({ id }) => <Input id={id} maxLength={200} placeholder={x.reasonPlaceholder} value={reason} onChange={(e) => setReason(e.target.value)} />}
         </Field>
-        <Button type="submit" variant="outline" className="w-full" disabled={busy}>
+        <Button type="submit" variant="outline" className="w-full" loading={busy}>
           {busy ? x.adding : x.add}
         </Button>
       </form>

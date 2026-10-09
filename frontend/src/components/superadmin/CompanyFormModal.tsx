@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { isReservedSlug, isValidSlug, slugify, SLUG_MAX, SLUG_MIN } from "@/lib/slugify";
 import type { SuperadminCompany, SuperadminCompanyPatch } from "@/types";
+import { DangerZone } from "./DangerZone";
 import { describeError } from "./shared";
 
 type FormErrors = Partial<Record<"name" | "slug", string>>;
@@ -16,10 +17,12 @@ interface Props {
   company?: SuperadminCompany;
   onClose: () => void;
   onSaved: (company: SuperadminCompany) => void;
+  /** Открыть окно удаления сети (только при правке) */
+  onRequestDelete?: () => void;
 }
 
 /** Создание и правка сети. slug необязателен: с ним работает витрина /b/<slug> со списком филиалов. */
-export function CompanyFormModal({ company, onClose, onSaved }: Props) {
+export function CompanyFormModal({ company, onClose, onSaved, onRequestDelete }: Props) {
   const [name, setName] = useState(company?.name ?? "");
   const [slug, setSlug] = useState(company?.slug ?? "");
   const [errors, setErrors] = useState<FormErrors>({});
@@ -76,7 +79,7 @@ export function CompanyFormModal({ company, onClose, onSaved }: Props) {
       title={company ? `Редактировать сеть: ${company.name}` : "Новая сеть"}
       onClose={onClose}
       footer={
-        <Button type="submit" form="company-form" disabled={busy} className="w-full">
+        <Button type="submit" form="company-form" loading={busy} className="w-full">
           {busy ? "Сохраняем…" : company ? "Сохранить" : "Создать сеть"}
         </Button>
       }
@@ -132,6 +135,19 @@ export function CompanyFormModal({ company, onClose, onSaved }: Props) {
         )}
         {formError && <Alert>{formError}</Alert>}
       </form>
+      {company && onRequestDelete && (
+        <DangerZone
+          title="Удалить сеть"
+          description="Сеть удаляется вместе с аккаунтом владельца и приглашениями. Филиалы при этом не удаляются: сначала их нужно отвязать или удалить."
+          buttonLabel="Удалить сеть…"
+          onClick={onRequestDelete}
+          disabledReason={
+            company.branches_count > 0
+              ? `Сначала отвяжите или удалите филиалы этой сети (сейчас: ${company.branches_count}).`
+              : undefined
+          }
+        />
+      )}
     </Modal>
   );
 }

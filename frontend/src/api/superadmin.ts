@@ -7,6 +7,7 @@ import type {
   SuperadminCompanyPatch,
   SuperadminLoginLink,
   SuperadminOrgCreated,
+  SuperadminOrgDeletionImpact,
   SuperadminOrgInput,
   SuperadminOrgLinks,
   SuperadminOrgListItem,
@@ -52,6 +53,14 @@ export const createOrganization = (payload: SuperadminOrgInput) =>
 export const updateOrganization = (id: string, patch: SuperadminOrgPatch) =>
   authed<SuperadminOrgUpdated>(`/organizations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
 
+/** Что исчезнет вместе с СТО: записи (в том числе предстоящие), сотрудники, приглашения. */
+export const getOrgDeletionImpact = (id: string) =>
+  authed<SuperadminOrgDeletionImpact>(`/organizations/${encodeURIComponent(id)}/deletion-impact`);
+
+/** Жёсткое удаление СТО со всеми данными. Необратимо. */
+export const deleteOrganization = (id: string) =>
+  authed<void>(`/organizations/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const getOrganizationLinks = (slug: string) => authed<SuperadminOrgLinks>(`${orgPath(slug)}/links`);
 
 export const createLoginLink = (slug: string) =>
@@ -64,6 +73,9 @@ export const createCompany = (payload: SuperadminCompanyInput) =>
 
 export const updateCompany = (id: string, patch: SuperadminCompanyPatch) =>
   authed<SuperadminCompany>(`/companies/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+
+/** Удаление сети без филиалов (409 company_has_branches, пока филиалы есть) вместе с её владельцами. */
+export const deleteCompany = (id: string) => authed<void>(`/companies/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const getCompanyDetail = (id: string) => authed<SuperadminCompanyDetail>(`/companies/${encodeURIComponent(id)}`);
 

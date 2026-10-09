@@ -7,6 +7,8 @@ import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
+import { useToast } from "@/components/ui/Toast";
+import { describeError } from "@/lib/errors";
 import { ta } from "@/lib/adminStrings";
 import { useResource } from "@/lib/useResource";
 import type { AdminBay } from "@/types";
@@ -31,7 +33,7 @@ function BayForm({ bay, onClose, onSaved }: { bay: AdminBay | null; onClose: () 
     } catch (err) {
       const apiErr = err as ApiError;
       if (apiErr.fieldErrors?.name) setError(apiErr.fieldErrors.name);
-      else setFormError(`${ta.common.saveFailed}: ${apiErr.message}`);
+      else setFormError(`${ta.common.saveFailed}: ${describeError(err)}`);
       setBusy(false);
     }
   };
@@ -41,7 +43,7 @@ function BayForm({ bay, onClose, onSaved }: { bay: AdminBay | null; onClose: () 
       title={bay ? t.renameTitle : t.addTitle}
       onClose={onClose}
       footer={
-        <Button type="submit" form="bay-form" className="w-full" disabled={busy}>
+        <Button type="submit" form="bay-form" className="w-full" loading={busy}>
           {busy ? ta.common.saving : ta.common.save}
         </Button>
       }
@@ -83,6 +85,7 @@ export default function BaysPage() {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pageError, setPageError] = useState<string | null>(null);
+  const toast = useToast();
 
   const upsert = (b: AdminBay) =>
     setData((list) => sortBays(list.some((x) => x.id === b.id) ? list.map((x) => (x.id === b.id ? b : x)) : [...list, b]));
@@ -101,9 +104,10 @@ export default function BaysPage() {
     setRowError(bay.id, null);
     try {
       upsert(await updateBay(bay.id, { is_active }));
+      toast.success(is_active ? `Пост «${bay.name}» включён` : `Пост «${bay.name}» отключён`);
     } catch (err) {
       const apiErr = err as ApiError;
-      setRowError(bay.id, apiErr.status === 409 ? t.hasBookings : `${ta.common.saveFailed}: ${apiErr.message}`);
+      setRowError(bay.id, apiErr.status === 409 ? t.hasBookings : `${ta.common.saveFailed}: ${describeError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -122,7 +126,7 @@ export default function BaysPage() {
     try {
       for (const { b, order } of changed) await updateBay(b.id, { sort_order: order });
     } catch (err) {
-      setPageError(`${ta.common.saveFailed}: ${(err as ApiError).message}`);
+      setPageError(`${ta.common.saveFailed}: ${describeError(err)}`);
     } finally {
       setBusy(false);
       reload();
@@ -234,6 +238,7 @@ export default function BaysPage() {
           onClose={() => setEditing(null)}
           onSaved={(b) => {
             upsert(b);
+            toast.success(editing === "new" ? `Пост «${b.name}» добавлен` : "Изменения сохранены");
             setEditing(null);
           }}
         />

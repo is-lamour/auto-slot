@@ -13,9 +13,12 @@ import { Modal } from "@/components/admin/Modal";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
 import { ta } from "@/lib/adminStrings";
 import { formatPhoneDisplay } from "@/lib/format";
 import type { SuperadminCompany, SuperadminCompanyDetail, SuperadminOrgListItem } from "@/types";
+import { DangerZone } from "./DangerZone";
 import { InviteLinkModal } from "./InviteLinkModal";
 import { CopyButton, describeError } from "./shared";
 
@@ -28,15 +31,26 @@ interface Props {
   onChanged: () => void;
   onInviteOwner: () => void;
   onCreateBranch: () => void;
+  /** Открыть окно удаления сети (оно подменяет это окно) */
+  onRequestDelete?: () => void;
 }
 
 /** Сеть целиком: витрина, филиалы, сотрудники и приглашения. Здесь суперадмин управляет составом сети. */
-export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInviteOwner, onCreateBranch }: Props) {
+export function CompanyDetailModal({
+  company,
+  orgs,
+  onClose,
+  onChanged,
+  onInviteOwner,
+  onCreateBranch,
+  onRequestDelete,
+}: Props) {
   const [detail, setDetail] = useState<SuperadminCompanyDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attachId, setAttachId] = useState("");
   const [link, setLink] = useState<{ title: string; url: string; expiresAt: string; note?: string } | null>(null);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -51,13 +65,15 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
     void load();
   }, [load]);
 
-  async function run(action: () => Promise<unknown>) {
+  /** success — текст тоста после удачного действия */
+  async function run(action: () => Promise<unknown>, success?: string) {
     setBusy(true);
     setError(null);
     try {
       await action();
       await load();
       onChanged();
+      if (success) toast.success(success);
     } catch (err) {
       setError(describeError(err));
     } finally {
@@ -71,7 +87,13 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
     <Modal title={`Сеть: ${company.name}`} onClose={onClose}>
       <div className="space-y-6">
         {error && <Alert>{error}</Alert>}
-        {!detail && !error && <p className="text-sm text-muted-foreground">Загружаем…</p>}
+        {!detail && !error && (
+          <div aria-busy="true" aria-label="Загружаем сеть" className="space-y-3">
+            <Skeleton className="h-10" />
+            <Skeleton className="h-24" />
+            <Skeleton className="h-24" />
+          </div>
+        )}
 
         {detail && (
           <>
@@ -110,7 +132,7 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                         variant="ghost"
                         disabled={busy}
                         aria-label={`Убрать из сети: ${b.name}`}
-                        onClick={() => void run(() => updateOrganization(b.id, { company_id: null }))}
+                        onClick={() => void run(() => updateOrganization(b.id, { company_id: null }), `Филиал «${b.name}» отвязан от сети`)}
                       >
                         Убрать из сети
                       </Button>
@@ -141,7 +163,7 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                       void run(async () => {
                         await updateOrganization(attachId, { company_id: company.id });
                         setAttachId("");
-                      })
+                      }, "СТО привязано к сети")
                     }
                   >
                     Привязать
@@ -185,7 +207,7 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                                   expiresAt: res.expires_at,
                                   note: "По ссылке сотрудник задаст новый пароль; имя, номер и права останутся прежними.",
                                 });
-                              })
+                              }, "Ссылка для возврата доступа создана")
                             }
                           >
                             Вернуть доступ
@@ -196,7 +218,12 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                           variant="ghost"
                           disabled={busy}
                           aria-label={`${u.is_active ? "Отключить" : "Включить"}: ${u.full_name}`}
-                          onClick={() => void run(() => setUserActive(u.id, !u.is_active))}
+                          onClick={() =>
+                            void run(
+                              () => setUserActive(u.id, !u.is_active),
+                              u.is_active ? `${u.full_name} отключён` : `${u.full_name} включён`,
+                            )
+                          }
                         >
                           {u.is_active ? "Отключить" : "Включить"}
                         </Button>
@@ -246,12 +273,17 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                                 expiresAt: res.expires_at,
                                 note: "Прежняя ссылка отозвана.",
                               });
-                            })
+                            }, "Приглашение перевыпущено")
                           }
                         >
                           Перевыпустить
                         </Button>
-                        <Button size="md" variant="ghost" disabled={busy} onClick={() => void run(() => revokeInvite(i.id))}>
+                        <Button
+                          size="md"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void run(() => revokeInvite(i.id), "Приглашение отозвано")}
+                        >
                           Отозвать
                         </Button>
                       </span>
@@ -259,6 +291,20 @@ export function CompanyDetailModal({ company, orgs, onClose, onChanged, onInvite
                   ))}
                 </ul>
               </section>
+            )}
+
+            {onRequestDelete && (
+              <DangerZone
+                title="Удалить сеть"
+                description="Сеть удаляется вместе с аккаунтом владельца и приглашениями. Филиалы при этом не удаляются: сначала их нужно отвязать или удалить."
+                buttonLabel="Удалить сеть…"
+                onClick={onRequestDelete}
+                disabledReason={
+                  detail.branches.length > 0
+                    ? `Сначала отвяжите или удалите филиалы этой сети (сейчас: ${detail.branches.length}).`
+                    : undefined
+                }
+              />
             )}
           </>
         )}

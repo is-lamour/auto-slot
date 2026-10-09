@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { RequireRole } from "@/components/admin/RequireRole";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { ToastProvider } from "@/components/ui/Toast";
 import InviteAcceptPage from "@/pages/InviteAcceptPage";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/NotFound";
@@ -24,6 +25,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ErrorBoundary>
+        <ToastProvider>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/b/:slug" element={<BookingEntry />} />
@@ -46,6 +48,7 @@ export default function App() {
           <Route path="/superadmin" element={<SuperadminPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </ToastProvider>
       </ErrorBoundary>
     </BrowserRouter>
   );

@@ -99,7 +99,7 @@ export default function LoginPage() {
           )}
         </Field>
         {formError && <Alert>{formError}</Alert>}
-        <Button type="submit" disabled={busy} className="w-full">
+        <Button type="submit" loading={busy} className="w-full">
           {busy ? ta.login.submitting : ta.login.submit}
         </Button>
       </form>

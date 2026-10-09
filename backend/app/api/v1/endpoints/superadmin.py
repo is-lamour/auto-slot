@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.errors import Conflict, NotFound, Unauthorized
-from app.core.rate_limit import rate_limit
+from app.core.rate_limit import failure_guard, rate_limit
 from app.core.security import create_superadmin_token, is_valid_superadmin_token
 from app.models import Company, Invite, Organization, User
 from app.schemas.superadmin import (
@@ -23,6 +23,7 @@ from app.schemas.superadmin import (
     InviteLink,
     OrganizationCreate,
     OrganizationCreated,
+    OrganizationDeletionImpact,
     OrganizationLinks,
     OrganizationListItem,
     OrganizationLoginLink,
@@ -72,6 +73,26 @@ async def require_superadmin(
         raise Unauthorized("Требуется вход")
 
 
+# Авторизованный суперадмин не ограничен: сессия и ключ уже защищают. Считаются только отказы (неверный ключ,
+# чужая или истёкшая cookie) — на них и стоит лимит против подбора ключа
+_auth_failures = failure_guard(
+    "superadmin_auth_failed", limit=20, window_seconds=60, message="Слишком много неудачных попыток. Попробуйте чуть позже"
+)
+
+
+async def superadmin_access(
+    request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)
+) -> None:
+    """require_superadmin + лимит на неудачные попытки. Исчерпанный лимит проверяется до ключа."""
+    _configured_key()  # API выключено — 404 раньше любых счётчиков
+    _auth_failures.check(request)
+    try:
+        await require_superadmin(request, credentials)
+    except Unauthorized:
+        _auth_failures.record(request)
+        raise
+
+
 # ───────────────────────────── веб-вход: ключ → cookie ─────────────────────────────
 
 auth_router = APIRouter(prefix="/superadmin/auth", tags=["superadmin"])
@@ -108,7 +129,7 @@ async def login(payload: SuperadminLogin) -> Response:
     "/session",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Проверка сессии: 204 — вход выполнен, 401 — нужен вход",
-    dependencies=[Depends(rate_limit("superadmin", limit=20, window_seconds=60)), Depends(require_superadmin)],
+    dependencies=[Depends(superadmin_access)],
 )
 async def session_status() -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -139,8 +160,8 @@ def _links(org: Organization) -> OrganizationLinks:
 router = APIRouter(
     prefix="/superadmin",
     tags=["superadmin"],
-    # Лимит стоит до проверки ключа: перебор ключа упирается в 429
-    dependencies=[Depends(rate_limit("superadmin", limit=20, window_seconds=60)), Depends(require_superadmin)],
+    # Лимит только на неудачные попытки и стоит до проверки ключа: перебор ключа упирается в 429
+    dependencies=[Depends(superadmin_access)],
 )
 
 
@@ -207,6 +228,35 @@ async def update_organization(
     await session.refresh(org)
     companies = await company_service.company_names(session)
     return OrganizationUpdated(**_list_item(org, companies).model_dump(), booking_url=_links(org).booking_url)
+
+
+async def _get_org(session: AsyncSession, org_id: uuid.UUID) -> Organization:
+    org = await session.get(Organization, org_id)
+    if org is None:
+        raise NotFound("СТО не найдено")
+    return org
+
+
+@router.get(
+    "/organizations/{org_id}/deletion-impact",
+    response_model=OrganizationDeletionImpact,
+    summary="Что исчезнет при удалении СТО: записи (в том числе предстоящие), сотрудники, приглашения",
+)
+async def organization_deletion_impact(
+    org_id: uuid.UUID, session: AsyncSession = Depends(get_session)
+) -> OrganizationDeletionImpact:
+    return await organization_service.deletion_impact(session, await _get_org(session, org_id))
+
+
+@router.delete(
+    "/organizations/{org_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить СТО навсегда: записи, посты, услуги, график, сотрудники и приглашения; slug и чат освобождаются",
+)
+async def delete_organization(org_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Response:
+    await organization_service.delete_organization(session, await _get_org(session, org_id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -340,6 +390,18 @@ async def update_company(
     await session.commit()
     owners = await company_service.owner_statuses(session, [company.id])
     return _company_item(company, await company_service.branch_counts(session), owners.get(company.id))
+
+
+@router.delete(
+    "/companies/{company_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить сеть без филиалов вместе с её владельцами и приглашениями",
+    responses={409: {"description": "К сети привязаны СТО (code=company_has_branches)"}},
+)
+async def delete_company(company_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Response:
+    await company_service.delete_company(session, await company_service.get_company(session, company_id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ───────────────────────────── приглашения владельцев и пользователи ─────────────────────────────

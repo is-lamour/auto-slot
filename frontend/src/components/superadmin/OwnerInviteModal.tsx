@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { useToast } from "@/components/ui/Toast";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For, type CountryId } from "@/lib/phone";
 import type { InviteCreated } from "@/types";
 import { CopyButton, describeError } from "./shared";
@@ -34,6 +35,7 @@ export function OwnerInviteModal({ target, onClose, onCreated }: { target: Invit
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<InviteCreated | null>(null);
+  const toast = useToast();
 
   const title = target.organizationName
     ? `Владелец СТО «${target.organizationName}»`
@@ -53,6 +55,7 @@ export function OwnerInviteModal({ target, onClose, onCreated }: { target: Invit
         ...(name.trim() ? { full_name: name.trim() } : {}),
       });
       setCreated(res);
+      toast.success("Приглашение создано");
       onCreated?.();
     } catch (err) {
       if (err instanceof ApiError && err.code === "phone_already_registered") setPhoneError(err.message);
@@ -79,7 +82,7 @@ export function OwnerInviteModal({ target, onClose, onCreated }: { target: Invit
             Повторно показать её нельзя — при необходимости создайте новую.
           </p>
           <code className="block break-all rounded-lg bg-muted px-3 py-2 text-sm">{created.invite_url}</code>
-          <CopyButton text={created.invite_url} label="Копировать ссылку" />
+          <CopyButton text={created.invite_url} label="Копировать ссылку" copiedMessage="Ссылка скопирована" />
         </div>
       </Modal>
     );
@@ -90,7 +93,7 @@ export function OwnerInviteModal({ target, onClose, onCreated }: { target: Invit
       title={title}
       onClose={onClose}
       footer={
-        <Button type="submit" form="owner-invite-form" disabled={busy} className="w-full">
+        <Button type="submit" form="owner-invite-form" loading={busy} className="w-full">
           {busy ? "Создаём…" : "Создать ссылку"}
         </Button>
       }

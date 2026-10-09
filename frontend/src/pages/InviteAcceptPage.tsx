@@ -220,7 +220,7 @@ export default function InviteAcceptPage() {
         </Field>
 
         {formError && <Alert>{formError}</Alert>}
-        <Button type="submit" disabled={busy} className="w-full">
+        <Button type="submit" loading={busy} className="w-full">
           {busy ? ta.invite.submitting : reset ? ta.invite.resetSubmit : ta.invite.submit}
         </Button>
       </form>

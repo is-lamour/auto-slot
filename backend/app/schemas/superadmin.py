@@ -242,3 +242,12 @@ class UserPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     is_active: bool
+
+
+class OrganizationDeletionImpact(BaseModel):
+    """Что исчезнет вместе с СТО: показывается в окне подтверждения удаления."""
+
+    bookings_total: int
+    bookings_upcoming_active: int = Field(description="Ожидающие и подтверждённые записи, которые ещё не закончились")
+    staff: int
+    invites: int

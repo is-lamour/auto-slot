@@ -70,6 +70,36 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+class FailureGuard:
+    """Лимит только на НЕУДАЧНЫЕ попытки с одного IP: успешные запросы счётчик не растят.
+
+    check() стоит до проверки учётных данных (исчерпанный лимит отвечает 429, даже если ключ верный — иначе
+    подбор не остановить), record() вызывают, когда проверка не прошла."""
+
+    def __init__(self, name: str, limit: int, window_seconds: int, message: str) -> None:
+        self.name = name
+        self.message = message
+        self._limiter = _limiters.setdefault(name, SlidingWindowLimiter(limit, window_seconds))
+
+    def _key(self, request: Request) -> str:
+        return f"{self.name}:{client_ip(request)}"
+
+    def check(self, request: Request) -> None:
+        if not get_settings().rate_limit_enabled:
+            return
+        retry_after = self._limiter.peek(self._key(request))
+        if retry_after is not None:
+            raise RateLimited(self.message, retry_after)
+
+    def record(self, request: Request) -> None:
+        if get_settings().rate_limit_enabled:
+            self._limiter.hit(self._key(request))
+
+
+def failure_guard(name: str, limit: int, window_seconds: int, message: str) -> FailureGuard:
+    return FailureGuard(name, limit, window_seconds, message)
+
+
 def rate_limit(name: str, limit: int, window_seconds: int):
     """Фабрика FastAPI-зависимости: не более `limit` запросов за окно с одного IP."""
     limiter = _limiters.setdefault(name, SlidingWindowLimiter(limit, window_seconds))

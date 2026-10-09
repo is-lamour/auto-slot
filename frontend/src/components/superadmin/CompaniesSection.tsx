@@ -3,10 +3,12 @@ import { useState } from "react";
 import { createResetInvite, getInviteLink, loginAsOwner, reissueInvite } from "@/api/superadmin";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
 import { formatPhoneDisplay } from "@/lib/format";
 import type { SuperadminCompany, SuperadminOrgListItem } from "@/types";
 import { CompanyDetailModal } from "./CompanyDetailModal";
 import { CompanyFormModal } from "./CompanyFormModal";
+import { DeleteCompanyModal } from "./DeleteCompanyModal";
 import { InviteLinkModal } from "./InviteLinkModal";
 import { OwnerInviteModal } from "./OwnerInviteModal";
 import { describeError } from "./shared";
@@ -15,7 +17,8 @@ type Modal =
   | { kind: "create" }
   | { kind: "edit"; company: SuperadminCompany }
   | { kind: "detail"; company: SuperadminCompany }
-  | { kind: "invite"; company: SuperadminCompany };
+  | { kind: "invite"; company: SuperadminCompany }
+  | { kind: "delete"; company: SuperadminCompany };
 
 interface Props {
   companies: SuperadminCompany[];
@@ -33,6 +36,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const close = () => setModal(null);
+  const toast = useToast();
 
   async function act(key: string, action: () => Promise<void>) {
     setBusy(key);
@@ -88,6 +92,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
         expiresAt: res.expires_at,
         note: "Прежняя ссылка отозвана.",
       });
+      toast.success("Приглашение перевыпущено");
       onChanged();
     });
 
@@ -100,6 +105,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
         expiresAt: res.expires_at,
         note: "По ссылке владелец задаст новый пароль; имя, номер и права останутся прежними.",
       });
+      toast.success("Ссылка для возврата доступа создана");
       onChanged();
     });
 
@@ -138,7 +144,8 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
                     <Button
                       size="md"
                       aria-label={`Войти в панель: ${c.name}`}
-                      disabled={busy === `enter:${c.id}` || c.branches_count === 0}
+                      loading={busy === `enter:${c.id}`}
+                      disabled={c.branches_count === 0}
                       title={c.branches_count === 0 ? "В сети нет филиалов" : undefined}
                       onClick={() => enterAsOwner(c)}
                     >
@@ -149,7 +156,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
                       size="md"
                       variant="outline"
                       aria-label={`Перевыпустить доступ: ${c.name}`}
-                      disabled={busy === `reset:${c.id}`}
+                      loading={busy === `reset:${c.id}`}
                       onClick={() => void resetAccess(c, c.owner!.user_id!)}
                     >
                       <RefreshCw className="size-4" aria-hidden />
@@ -162,7 +169,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
                     <Button
                       size="md"
                       aria-label={`Скопировать ссылку приглашения: ${c.name}`}
-                      disabled={busy === `link:${c.id}`}
+                      loading={busy === `link:${c.id}`}
                       onClick={() => void showInviteLink(c, c.owner!.invite_id!)}
                     >
                       <Link2 className="size-4" aria-hidden />
@@ -172,7 +179,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
                       size="md"
                       variant="outline"
                       aria-label={`Перевыпустить приглашение: ${c.name}`}
-                      disabled={busy === `reissue:${c.id}`}
+                      loading={busy === `reissue:${c.id}`}
                       onClick={() => void reissue(c, c.owner!.invite_id!)}
                     >
                       <RefreshCw className="size-4" aria-hidden />
@@ -205,6 +212,7 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
         <CompanyFormModal
           onClose={close}
           onSaved={(company) => {
+            toast.success(`Сеть «${company.name}» создана`);
             onChanged();
             setModal({ kind: "detail", company });
           }}
@@ -214,10 +222,12 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
         <CompanyFormModal
           company={modal.company}
           onClose={close}
-          onSaved={() => {
+          onSaved={(company) => {
+            toast.success(`Сеть «${company.name}» сохранена`);
             onChanged();
             close();
           }}
+          onRequestDelete={() => setModal({ kind: "delete", company: modal.company })}
         />
       )}
       {modal?.kind === "detail" && (
@@ -227,9 +237,21 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
           onClose={close}
           onChanged={onChanged}
           onInviteOwner={() => setModal({ kind: "invite", company: modal.company })}
+          onRequestDelete={() => setModal({ kind: "delete", company: modal.company })}
           onCreateBranch={() => {
             close();
             onCreateBranch(modal.company.id);
+          }}
+        />
+      )}
+      {modal?.kind === "delete" && (
+        <DeleteCompanyModal
+          company={modal.company}
+          onClose={close}
+          onDeleted={() => {
+            toast.success(`Сеть «${modal.company.name}» удалена`);
+            onChanged();
+            close();
           }}
         />
       )}

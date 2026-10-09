@@ -64,7 +64,7 @@ export function ServiceForm({
       title={service ? t.editTitle : t.addTitle}
       onClose={onClose}
       footer={
-        <Button type="submit" form="service-form" className="w-full" disabled={busy}>
+        <Button type="submit" form="service-form" className="w-full" loading={busy}>
           {busy ? ta.common.saving : ta.common.save}
         </Button>
       }

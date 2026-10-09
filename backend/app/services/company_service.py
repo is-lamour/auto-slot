@@ -4,11 +4,11 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import Conflict, InvalidRequest, NotFound, SlugAlreadyExists
+from app.core.errors import CompanyHasBranches, Conflict, InvalidRequest, NotFound, SlugAlreadyExists
 from app.core.security import derive_invite_token, hash_token
 from app.models import Company, Invite, Organization, User, UserRole
 from app.schemas.superadmin import CompanyPatch, OwnerStatus
@@ -51,6 +51,26 @@ async def update_company(session: AsyncSession, company: Company, data: CompanyP
 
 async def get_company(session: AsyncSession, company_id: uuid.UUID) -> Company:
     return await organization_service.get_company(session, company_id)
+
+
+async def delete_company(session: AsyncSession, company: Company) -> None:
+    """Удаляет сеть без филиалов вместе с её владельцами (организации нет — аккаунты и приглашения не нужны).
+    Пока к сети привязано хоть одно СТО — 409: отвязать или удалить филиалы нужно явно."""
+    branches = await session.scalar(
+        select(func.count()).select_from(Organization).where(Organization.company_id == company.id)
+    )
+    if branches:
+        raise CompanyHasBranches("Сначала отвяжите или удалите филиалы этой сети")
+    owner_ids = select(User.id).where(User.company_id == company.id, User.organization_id.is_(None))
+    await session.execute(delete(Invite).where(Invite.company_id == company.id))
+    await session.execute(delete(Invite).where(Invite.user_id.in_(owner_ids)))
+    await session.execute(delete(User).where(User.company_id == company.id, User.organization_id.is_(None)))
+    # Сотрудник СТО, у которого осталась «чужая» ссылка на сеть (СТО уже вне сети), просто теряет её
+    await session.execute(update(User).where(User.company_id == company.id).values(company_id=None))
+    await session.execute(delete(Company).where(Company.id == company.id))
+    await session.flush()
+    session.expunge_all()
+    log.warning("Superadmin deleted company: id=%s name=%s", company.id, company.name)
 
 
 async def branch_counts(session: AsyncSession) -> dict[uuid.UUID, int]:

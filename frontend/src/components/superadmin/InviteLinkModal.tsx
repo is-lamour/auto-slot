@@ -34,7 +34,7 @@ export function InviteLinkModal({
           {note ?? "Отправьте ссылку в мессенджере."} Ссылка одноразовая и действует до {formatUntil(expiresAt)}.
         </p>
         <code className="block break-all rounded-lg bg-muted px-3 py-2 text-sm">{url}</code>
-        <CopyButton text={url} label="Копировать ссылку" />
+        <CopyButton text={url} label="Копировать ссылку" copiedMessage="Ссылка скопирована" />
       </div>
     </Modal>
   );

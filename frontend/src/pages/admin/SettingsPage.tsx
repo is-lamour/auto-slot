@@ -467,7 +467,7 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
         {noChanges && <Alert tone="info">{t.noChanges}</Alert>}
         {saved && <Alert tone="info">{ta.common.saved}</Alert>}
         {saved && tzChanged && <Alert tone="info">{t.timezoneChanged}</Alert>}
-        <Button type="submit" className="w-full" disabled={busy}>
+        <Button type="submit" className="w-full" loading={busy}>
           {busy ? ta.common.saving : ta.common.save}
         </Button>
       </form>

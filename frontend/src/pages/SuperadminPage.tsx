@@ -7,8 +7,11 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Spinner } from "@/components/ui/Spinner";
+import { useToast } from "@/components/ui/Toast";
 import { CompaniesSection } from "@/components/superadmin/CompaniesSection";
 import { CreateOrgModal } from "@/components/superadmin/CreateOrgModal";
+import { DeleteOrgModal } from "@/components/superadmin/DeleteOrgModal";
 import { EditOrgModal } from "@/components/superadmin/EditOrgModal";
 import { LinksModal } from "@/components/superadmin/LinksModal";
 import { OwnerInviteModal } from "@/components/superadmin/OwnerInviteModal";
@@ -21,6 +24,7 @@ type Modal =
   | { kind: "create"; companyId?: string }
   | { kind: "edit"; org: SuperadminOrgListItem }
   | { kind: "invite"; org: SuperadminOrgListItem }
+  | { kind: "delete"; org: SuperadminOrgListItem }
   | {
       kind: "links";
       org: { slug: string; name: string; phone: string };
@@ -69,6 +73,7 @@ const needsLogin = (err: unknown) =>
 
 export default function SuperadminPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [orgs, setOrgs] = useState<SuperadminOrgListItem[] | null>(null);
   const [companies, setCompanies] = useState<SuperadminCompany[]>([]);
   const [tab, setTab] = useState<"orgs" | "companies">("orgs");
@@ -148,11 +153,13 @@ export default function SuperadminPage() {
   }
 
   function onCreated(org: SuperadminOrgCreated, phone: string) {
+    toast.success(`СТО «${org.name}» создано`);
     setModal({ kind: "links", org: { slug: org.slug, name: org.name, phone }, created: org });
     void load();
   }
 
   function onSaved(org: SuperadminOrgUpdated, slugChanged: boolean) {
+    toast.success(`СТО «${org.name}» сохранено`);
     // Строку обновляем сразу, не дожидаясь перезагрузки списка
     setOrgs((rows) => rows && rows.map((o) => (o.id === org.id ? { ...o, ...org } : o)));
     setModal(
@@ -160,6 +167,14 @@ export default function SuperadminPage() {
         ? { kind: "links", org: { slug: org.slug, name: org.name, phone: org.phone }, slugChanged: true }
         : null,
     );
+    void load();
+  }
+
+  function onDeleted(org: SuperadminOrgListItem) {
+    toast.success(`СТО «${org.name}» удалено`);
+    // Строка пропадает сразу, не дожидаясь перезагрузки списка
+    setOrgs((rows) => rows && rows.filter((o) => o.id !== org.id));
+    setModal(null);
     void load();
   }
 
@@ -189,7 +204,8 @@ export default function SuperadminPage() {
       </header>
 
       {orgs && (
-        <div role="tablist" aria-label="Раздел" className="flex gap-1 border-b border-border">
+        <div className="flex items-end justify-between gap-3 border-b border-border">
+        <div role="tablist" aria-label="Раздел" className="flex gap-1">
           {(
             [
               ["orgs", "СТО"],
@@ -211,6 +227,15 @@ export default function SuperadminPage() {
               {id === "companies" && companies.length > 0 && ` (${companies.length})`}
             </button>
           ))}
+        </div>
+        <span role="status" className="mb-3 flex min-h-4 items-center gap-1.5 text-xs text-muted-foreground">
+          {loading && (
+            <>
+              <Spinner className="size-3.5" />
+              Обновляем…
+            </>
+          )}
+        </span>
         </div>
       )}
 
@@ -250,7 +275,7 @@ export default function SuperadminPage() {
             >
               Открыть панель
             </a>
-            <CopyButton text={fallback.url} label="Копировать ссылку входа" />
+            <CopyButton text={fallback.url} label="Копировать ссылку входа" copiedMessage="Ссылка скопирована" />
           </div>
         </Alert>
       )}
@@ -347,7 +372,8 @@ export default function SuperadminPage() {
                           <Button
                             size="md"
                             className="sm:whitespace-nowrap"
-                            disabled={!o.telegram_linked || !o.is_active || enterBusy === o.slug}
+                            loading={enterBusy === o.slug}
+                            disabled={!o.telegram_linked || !o.is_active}
                             title={
                               !o.is_active
                                 ? "СТО отключено: вход в админку закрыт"
@@ -412,7 +438,16 @@ export default function SuperadminPage() {
         <CreateOrgModal onClose={closeModal} onCreated={onCreated} companies={companies} defaultCompanyId={modal.companyId} />
       )}
       {modal?.kind === "edit" && (
-        <EditOrgModal org={modal.org} companies={companies} onClose={closeModal} onSaved={onSaved} />
+        <EditOrgModal
+          org={modal.org}
+          companies={companies}
+          onClose={closeModal}
+          onSaved={onSaved}
+          onRequestDelete={() => setModal({ kind: "delete", org: modal.org })}
+        />
+      )}
+      {modal?.kind === "delete" && (
+        <DeleteOrgModal org={modal.org} onClose={closeModal} onDeleted={() => onDeleted(modal.org)} />
       )}
       {modal?.kind === "invite" && (
         <OwnerInviteModal

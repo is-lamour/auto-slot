@@ -10,6 +10,7 @@ import { isCompletePhoneFor, phoneErrorFor, splitE164, toE164For } from "@/lib/p
 import { isReservedSlug, isValidSlug, slugify, SLUG_MAX, SLUG_MIN } from "@/lib/slugify";
 import { TIMEZONE_GROUPS } from "@/lib/timezones";
 import type { SuperadminCompany, SuperadminOrgListItem, SuperadminOrgPatch, SuperadminOrgUpdated } from "@/types";
+import { DangerZone } from "./DangerZone";
 import { describeError } from "./shared";
 
 type FormErrors = Partial<Record<"name" | "slug" | "phone" | "address" | "timezone", string>>;
@@ -24,10 +25,12 @@ interface Props {
   onClose: () => void;
   /** slugChanged — адрес страницы записи сменился: старые ссылки больше не работают */
   onSaved: (org: SuperadminOrgUpdated, slugChanged: boolean) => void;
+  /** Открыть окно удаления СТО (оно подменяет это окно) */
+  onRequestDelete?: () => void;
 }
 
 /** Правка СТО суперадмином. Slug здесь меняется только явно: за названием он сам не следует (ссылки в 2ГИС/Instagram). */
-export function EditOrgModal({ org, companies = [], onClose, onSaved }: Props) {
+export function EditOrgModal({ org, companies = [], onClose, onSaved, onRequestDelete }: Props) {
   const [companyId, setCompanyId] = useState(org.company_id ?? "");
   const [name, setName] = useState(org.name);
   const [slug, setSlug] = useState(org.slug);
@@ -105,7 +108,7 @@ export function EditOrgModal({ org, companies = [], onClose, onSaved }: Props) {
       title={`Редактировать: ${org.name}`}
       onClose={onClose}
       footer={
-        <Button type="submit" form="edit-org-form" disabled={busy} className="w-full">
+        <Button type="submit" form="edit-org-form" loading={busy} className="w-full">
           {busy ? "Сохраняем…" : "Сохранить"}
         </Button>
       }
@@ -248,6 +251,14 @@ export function EditOrgModal({ org, companies = [], onClose, onSaved }: Props) {
 
         {formError && <Alert>{formError}</Alert>}
       </form>
+      {onRequestDelete && (
+        <DangerZone
+          title="Удалить СТО"
+          description="СТО исчезнет навсегда вместе с записями, сотрудниками и графиком. Чтобы только закрыть запись и вход, снимите галочку «СТО активно» и сохраните."
+          buttonLabel="Удалить СТО…"
+          onClick={onRequestDelete}
+        />
+      )}
     </Modal>
   );
 }

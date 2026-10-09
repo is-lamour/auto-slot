@@ -43,6 +43,12 @@ class ReservedSlug(DomainError):
     code = "reserved_slug"
 
 
+class CompanyHasBranches(Conflict):
+    """Сеть нельзя удалить, пока к ней привязаны СТО."""
+
+    code = "company_has_branches"
+
+
 class DuplicateBooking(DomainError):
     """У клиента (по телефону) уже есть активная запись, пересекающаяся с новой."""
 

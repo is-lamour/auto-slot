@@ -1,11 +1,12 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { listServices, updateService } from "@/api/admin";
-import type { ApiError } from "@/api/client";
 import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
 import { ServiceForm } from "@/components/admin/ServiceForm";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
+import { describeError } from "@/lib/errors";
 import { ta } from "@/lib/adminStrings";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
@@ -84,6 +85,7 @@ export default function ServicesPage() {
   const [editing, setEditing] = useState<AdminService | "new" | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   const upsert = (s: AdminService) =>
     setData((list) => (list.some((x) => x.id === s.id) ? list.map((x) => (x.id === s.id ? s : x)) : [...list, s]));
@@ -93,8 +95,9 @@ export default function ServicesPage() {
     setError(null);
     try {
       upsert(await updateService(s.id, { is_active }));
+      toast.success(is_active ? `Услуга «${s.name}» возвращена` : `Услуга «${s.name}» скрыта`);
     } catch (err) {
-      setError(`${ta.common.saveFailed}: ${(err as ApiError).message}`);
+      setError(`${ta.common.saveFailed}: ${describeError(err)}`);
     } finally {
       setBusyId(null);
     }
@@ -152,6 +155,7 @@ export default function ServicesPage() {
           onClose={() => setEditing(null)}
           onSaved={(s) => {
             upsert(s);
+            toast.success(editing === "new" ? `Услуга «${s.name}» добавлена` : "Изменения сохранены");
             setEditing(null);
           }}
         />
