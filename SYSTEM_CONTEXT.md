@@ -431,3 +431,35 @@ Master JWT in `localStorage` for 30 days and not revoked by a password change; l
 
 ### Next step
 Buy the VPS and the domain, then `DEPLOY.md` top to bottom: preflight -> `docker compose up -d --build` -> section 5 checks -> `backup.sh` + both restore drills by hand -> `install-cron.sh` -> external `/health` monitor -> first STO.
+
+## 25. Production server bought: bootstrap script for the VPS (2026-10-09)
+
+**Metrics:** backend pytest **803**, frontend vitest **437**, Playwright E2E **14** — all untouched (no application code changed, suites not re-run). **No migration** (head stays `0015`), no endpoints, no new environment variables or flags.
+
+### Infrastructure (real, replaces the "buy the VPS" step)
+- VPS: Hoster.kz, Almaty, Ubuntu 24.04 LTS, 2 vCPU / 4 GB RAM / 50 GB NVMe, public IP `89.207.253.46`.
+- Domain: `autoslot.kz` (+ `www.autoslot.kz`). **On 2026-10-09 it was not delegated yet**: the `.kz` registry (`ns.nic.kz`) answered NXDOMAIN for A, NS and SOA (the domain had just been paid for; the owner expects delegation within 1–2 hours). Until `autoslot.kz` and `www` have A records to the IP, Caddy cannot get a certificate and `preflight.sh` reports `[FAIL]`.
+- The GitHub repository `is-lamour/auto-slot` is **private**: the server clones it over SSH with a read-only deploy key.
+
+### `scripts/bootstrap_server.sh` (new)
+Run as root on a clean server; copied there with `scp` (the repo cannot be cloned before the key exists). Idempotent. Decisions agreed with the owner: dedicated user `deploy`, deploy key, auto-generated secrets, `sshd_config` untouched, time zone `Asia/Almaty`.
+- `apt-get update/upgrade`; installs `ca-certificates curl git sudo ufw rclone gnupg openssl fail2ban unattended-upgrades cron`.
+- `timedatectl set-timezone Asia/Almaty` + `cron` restart (the backup cron of `install-cron.sh` runs on server time).
+- 4 GB `/swapfile` (+ `/etc/fstab`, `vm.swappiness=10` in `/etc/sysctl.d/99-autoslot-swap.conf`).
+- Docker through `get.docker.com` (skipped if present), `docker` and `fail2ban` enabled.
+- `ufw`: deny incoming, allow `22/tcp`, `80/tcp`, `443/tcp`, `443/udp` (HTTP/3).
+- User `deploy`: no password, groups `sudo` + `docker`, `/etc/sudoers.d/90-deploy` with `NOPASSWD:ALL` (the `docker` group is root-equivalent anyway), root's `authorized_keys` copied if present. Owns `/opt/autoslot` and `/opt/autoslot-backups` (mode 700; `lib.sh` could not create it under `/opt` as a non-root user).
+- Deploy key `/home/deploy/.ssh/autoslot_deploy` (ed25519). The script tests it with `git ls-remote`; while GitHub rejects it, the script prints the public key and exits 0 — add it in Settings → Deploy keys and run the script again. After the clone `core.sshCommand` is set in the repo so `update.sh` can `git pull` with the same key.
+- `.env`: copied from `.env.prod.example` if missing, `DOMAIN=autoslot.kz` (hard-coded constant in the script), then only **empty** values are filled: `POSTGRES_PASSWORD` (`openssl rand -hex 24`), `JWT_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, `SUPERADMIN_API_KEY` (`-hex 32`), `BACKUP_PASSPHRASE` (`-base64 32`). Owner `deploy`, mode 600.
+- Runs `scripts/preflight.sh` as `deploy` (its failure does not fail the bootstrap) and prints the remaining manual steps: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `ALERT_TELEGRAM_CHAT_ID`, `rclone config` + `BACKUP_S3_REMOTE`, save the secrets in a password manager, `docker compose up -d --build`, `install-cron.sh`.
+
+### Other files
+- `.env.prod.example`: `DOMAIN=autoslot.kz` (was the `autoslot.example.kz` placeholder). The server file is still named `.env` (compose and every script read it); there is no `.env.production`.
+- `DEPLOY.md`: new subsection "Быстрый путь: `scripts/bootstrap_server.sh`" before section 1; Hoster.kz added to the hosting examples. The manual path (sections 1–2) is kept.
+
+### Verified / NOT verified
+- Verified locally: `bash -n`; the `.env` fill logic on a copy of `.env.prod.example` (second run leaves the file byte-identical; lengths 48 / 64 / 44).
+- **NOT verified: the script has never been run on a real server** (apt, swap, ufw, user creation, deploy key, clone and preflight need the VPS). `shellcheck` is not installed on the work laptop.
+
+### Next step
+Wait for the domain delegation and create the A records → `scp` + two runs of `bootstrap_server.sh` → fill the Telegram and S3 values as `deploy` → `preflight.sh` without `[FAIL]` → `DEPLOY.md` from section 3. Still open: SSH hardening (`PasswordAuthentication no`, `PermitRootLogin no`) once key login as `deploy` is confirmed.
