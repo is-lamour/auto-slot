@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SuperadminPage from "@/pages/SuperadminPage";
 import type { SuperadminCompany, SuperadminCompanyDetail, SuperadminOrgListItem } from "@/types";
+import { pickAction } from "./menu";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -187,7 +188,7 @@ describe("вкладка «Сети»", () => {
     );
     const u = setup();
     await openCompaniesTab(u);
-    await u.click(await screen.findByRole("button", { name: "Редактировать сеть: Denso Service" }));
+    await pickAction(u, "Denso Service", "Редактировать сеть: Denso Service");
     const dialog = await screen.findByRole("dialog");
 
     await u.clear(within(dialog).getByLabelText(/Адрес витрины/));
@@ -251,7 +252,7 @@ describe("приглашение владельца", () => {
     const calls = mockApi(inviteRoute, ...base());
     const u = setup();
     await openCompaniesTab(u);
-    await u.click(await screen.findByRole("button", { name: "Пригласить владельца: Denso Service" }));
+    await pickAction(u, "Denso Service", "Пригласить владельца: Denso Service");
     const dialog = await screen.findByRole("dialog", { name: "Владелец сети «Denso Service»" });
 
     await u.click(within(dialog).getByRole("button", { name: "Создать ссылку" }));
@@ -265,7 +266,7 @@ describe("приглашение владельца", () => {
     const calls = mockApi(inviteRoute, ...base());
     const u = setup();
     await openCompaniesTab(u);
-    await u.click(await screen.findByRole("button", { name: "Пригласить владельца: Denso Service" }));
+    await pickAction(u, "Denso Service", "Пригласить владельца: Denso Service");
     const dialog = await screen.findByRole("dialog");
 
     await u.selectOptions(within(dialog).getByLabelText("Доступ"), "o2");
@@ -284,7 +285,7 @@ describe("приглашение владельца", () => {
   it("владелец одиночного СТО: кнопка в строке таблицы, приглашение идёт с organization_id", async () => {
     const calls = mockApi(inviteRoute, ...base());
     const u = setup();
-    await u.click(await screen.findByRole("button", { name: "Пригласить владельца СТО: Одиночное СТО" }));
+    await pickAction(u, "Одиночное СТО", "Пригласить владельца СТО: Одиночное СТО");
     const dialog = await screen.findByRole("dialog", { name: "Владелец СТО «Одиночное СТО»" });
     expect(within(dialog).queryByLabelText("Доступ")).not.toBeInTheDocument(); // выбирать область нечего
 
@@ -303,7 +304,7 @@ describe("приглашение владельца", () => {
       ...base(),
     );
     const u = setup();
-    await u.click(await screen.findByRole("button", { name: "Пригласить владельца СТО: Одиночное СТО" }));
+    await pickAction(u, "Одиночное СТО", "Пригласить владельца СТО: Одиночное СТО");
     const dialog = await screen.findByRole("dialog");
     await u.type(within(dialog).getByLabelText(/Телефон владельца/), "7023334455");
     await u.click(within(dialog).getByRole("button", { name: "Создать ссылку" }));

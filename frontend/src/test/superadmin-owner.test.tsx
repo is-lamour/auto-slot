@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SuperadminPage from "@/pages/SuperadminPage";
 import type { SuperadminCompany, SuperadminCompanyDetail, SuperadminOrgListItem, SuperadminOwnerStatus } from "@/types";
+import { openMenu, pickAction } from "./menu";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -75,7 +76,8 @@ describe("статус владельца сети", () => {
     await openCompanies();
     expect(screen.getByText("Активен: Нурлан Сериков (+7 702 333 44 55)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Войти в панель: Denso Service" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Перевыпустить доступ: Denso Service" })).toBeInTheDocument();
+    const menu = await openMenu(userEvent.setup(), "Denso Service");
+    expect(within(menu).getByRole("menuitem", { name: "Перевыпустить доступ: Denso Service" })).toBeInTheDocument();
     expect(screen.queryByText("Инвайт ожидает активации")).not.toBeInTheDocument();
   });
 
@@ -84,7 +86,8 @@ describe("статус владельца сети", () => {
     await openCompanies();
     expect(screen.getByText("Инвайт ожидает активации")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Скопировать ссылку приглашения: Denso Service" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Перевыпустить приглашение: Denso Service" })).toBeInTheDocument();
+    const menu = await openMenu(userEvent.setup(), "Denso Service");
+    expect(within(menu).getByRole("menuitem", { name: "Перевыпустить приглашение: Denso Service" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Войти в панель: Denso Service" })).not.toBeInTheDocument();
   });
 
@@ -92,9 +95,10 @@ describe("статус владельца сети", () => {
     mockApi(...base(company(undefined)));
     await openCompanies();
     expect(screen.getByText("Владельца нет")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Пригласить владельца: Denso Service" })).toBeInTheDocument();
+    const menu = await openMenu(userEvent.setup(), "Denso Service");
+    expect(within(menu).getByRole("menuitem", { name: "Пригласить владельца: Denso Service" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Войти в панель/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Перевыпустить/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Перевыпустить/ })).not.toBeInTheDocument();
   });
 
   it("отключённый владелец: так и написано, войти нельзя", async () => {
@@ -193,7 +197,7 @@ describe("ссылка приглашения, перевыпуск и возв�
     );
     const u = await openCompanies();
 
-    await u.click(screen.getByRole("button", { name: "Перевыпустить приглашение: Denso Service" }));
+    await pickAction(u, "Denso Service", "Перевыпустить приглашение: Denso Service");
 
     const dialog = await screen.findByRole("dialog", { name: /Новое приглашение: Denso Service/ });
     expect(within(dialog).getByText(LINK.invite_url)).toBeInTheDocument();
@@ -208,7 +212,7 @@ describe("ссылка приглашения, перевыпуск и возв�
     );
     const u = await openCompanies();
 
-    await u.click(screen.getByRole("button", { name: "Перевыпустить доступ: Denso Service" }));
+    await pickAction(u, "Denso Service", "Перевыпустить доступ: Denso Service");
 
     const dialog = await screen.findByRole("dialog", { name: /Вернуть доступ: Denso Service/ });
     expect(within(dialog).getByText(/задаст новый пароль/)).toBeInTheDocument();

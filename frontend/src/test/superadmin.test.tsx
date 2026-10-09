@@ -12,6 +12,7 @@ import type {
   SuperadminOrgListItem,
   SuperadminOrgUpdated,
 } from "@/types";
+import { pickAction } from "./menu";
 
 const KEY = "k".repeat(40);
 const DEV_KEY = "dev-superadmin-secret-key-123456";
@@ -473,7 +474,7 @@ describe("«Ссылки привязки»", () => {
     await screen.findByRole("table");
     expect(calls.some((c) => c.path.endsWith("/links"))).toBe(false); // в списке токенов нет, ссылок не грузим заранее
 
-    await u.click(screen.getByRole("button", { name: "Ссылки привязки: Астана Сервис" }));
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
 
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(LINKS.bind_group_url!);
@@ -503,12 +504,12 @@ describe("«Ссылки привязки»", () => {
     const u = setup();
     await screen.findByRole("table");
 
-    await u.click(screen.getByRole("button", { name: "Ссылки привязки: Астана Сервис" }));
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
     expect(await screen.findByText(/уже привязано к Telegram/)).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Закрыть" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await u.click(screen.getByRole("button", { name: "Ссылки привязки: Бишкек Моторс" }));
+    await pickAction(u, "Бишкек Моторс", "Ссылки привязки: Бишкек Моторс");
     await screen.findByText(LINKS.booking_url);
     expect(screen.queryByText(/уже привязано к Telegram/)).not.toBeInTheDocument();
   });
@@ -519,7 +520,7 @@ describe("«Ссылки привязки»", () => {
     );
     const u = setup();
     await screen.findByRole("table");
-    await u.click(screen.getByRole("button", { name: "Ссылки привязки: Астана Сервис" }));
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
 
     await screen.findByText(LINKS.booking_url);
     expect(screen.getAllByText(/TELEGRAM_BOT_USERNAME/)).toHaveLength(2);
@@ -533,7 +534,7 @@ describe("«Ссылки привязки»", () => {
     });
     const u = setup();
     await screen.findByRole("table");
-    await u.click(screen.getByRole("button", { name: "Ссылки привязки: Астана Сервис" }));
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
 
     expect(await screen.findByText("Сервер недоступен")).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Повторить" }));

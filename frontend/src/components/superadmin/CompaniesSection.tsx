@@ -1,4 +1,4 @@
-import { Link2, LogIn, Network, Pencil, Plus, RefreshCw, UserPlus } from "lucide-react";
+import { Link2, LogIn, Network, Pencil, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { createResetInvite, getInviteLink, loginAsOwner, reissueInvite } from "@/api/superadmin";
 import { Alert } from "@/components/ui/Alert";
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { formatPhoneDisplay } from "@/lib/format";
 import type { SuperadminCompany, SuperadminOrgListItem } from "@/types";
+import { ActionMenu } from "./ActionMenu";
 import { CompanyDetailModal } from "./CompanyDetailModal";
 import { CompanyFormModal } from "./CompanyFormModal";
 import { DeleteCompanyModal } from "./DeleteCompanyModal";
@@ -130,7 +131,10 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
       ) : (
         <ul className="space-y-2">
           {companies.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+            <li
+              key={c.id}
+              className="flex flex-col gap-3 rounded-lg border border-border bg-surface px-4 py-3 md:flex-row md:items-center md:justify-between"
+            >
               <div className="min-w-0">
                 <p className="truncate font-semibold">{c.name}</p>
                 <p className="text-sm text-muted-foreground">
@@ -138,67 +142,91 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
                 </p>
                 <OwnerLine company={c} />
               </div>
-              <div className="flex flex-wrap gap-2">
-                {c.owner?.state === "active" && c.owner.user_id && (
-                  <>
-                    <Button
-                      size="md"
-                      aria-label={`Войти в панель: ${c.name}`}
-                      loading={busy === `enter:${c.id}`}
-                      disabled={c.branches_count === 0}
-                      title={c.branches_count === 0 ? "В сети нет филиалов" : undefined}
-                      onClick={() => enterAsOwner(c)}
-                    >
-                      <LogIn className="size-4" aria-hidden />
-                      {busy === `enter:${c.id}` ? "Открываем…" : "Войти в панель"}
-                    </Button>
-                    <Button
-                      size="md"
-                      variant="outline"
-                      aria-label={`Перевыпустить доступ: ${c.name}`}
-                      loading={busy === `reset:${c.id}`}
-                      onClick={() => void resetAccess(c, c.owner!.user_id!)}
-                    >
-                      <RefreshCw className="size-4" aria-hidden />
-                      Перевыпустить доступ
-                    </Button>
-                  </>
-                )}
-                {c.owner?.state === "pending" && c.owner.invite_id && (
-                  <>
-                    <Button
-                      size="md"
-                      aria-label={`Скопировать ссылку приглашения: ${c.name}`}
-                      loading={busy === `link:${c.id}`}
-                      onClick={() => void showInviteLink(c, c.owner!.invite_id!)}
-                    >
-                      <Link2 className="size-4" aria-hidden />
-                      Скопировать ссылку
-                    </Button>
-                    <Button
-                      size="md"
-                      variant="outline"
-                      aria-label={`Перевыпустить приглашение: ${c.name}`}
-                      loading={busy === `reissue:${c.id}`}
-                      onClick={() => void reissue(c, c.owner!.invite_id!)}
-                    >
-                      <RefreshCw className="size-4" aria-hidden />
-                      Перевыпустить
-                    </Button>
-                  </>
-                )}
-                <Button size="md" aria-label={`Открыть сеть: ${c.name}`} onClick={() => setModal({ kind: "detail", company: c })}>
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  size="md"
+                  className="flex-1 whitespace-nowrap px-3 md:flex-none md:px-4"
+                  aria-label={`Открыть сеть: ${c.name}`}
+                  onClick={() => setModal({ kind: "detail", company: c })}
+                >
                   <Network className="size-4" aria-hidden />
                   Открыть
                 </Button>
-                <Button size="md" variant="outline" aria-label={`Пригласить владельца: ${c.name}`} onClick={() => setModal({ kind: "invite", company: c })}>
-                  <UserPlus className="size-4" aria-hidden />
-                  Пригласить владельца
-                </Button>
-                <Button size="md" variant="outline" aria-label={`Редактировать сеть: ${c.name}`} onClick={() => setModal({ kind: "edit", company: c })}>
-                  <Pencil className="size-4" aria-hidden />
-                  Редактировать
-                </Button>
+                {c.owner?.state === "active" && c.owner.user_id && (
+                  <Button
+                    size="md"
+                    variant="outline"
+                    className="flex-1 whitespace-nowrap px-3 md:flex-none md:px-4"
+                    aria-label={`Войти в панель: ${c.name}`}
+                    loading={busy === `enter:${c.id}`}
+                    disabled={c.branches_count === 0}
+                    title={c.branches_count === 0 ? "В сети нет филиалов" : undefined}
+                    onClick={() => enterAsOwner(c)}
+                  >
+                    <LogIn className="size-4" aria-hidden />
+                    {busy === `enter:${c.id}` ? "Открываем…" : "Войти в панель"}
+                  </Button>
+                )}
+                {c.owner?.state === "pending" && c.owner.invite_id && (
+                  <Button
+                    size="md"
+                    variant="outline"
+                    className="flex-1 whitespace-nowrap px-3 md:flex-none md:px-4"
+                    aria-label={`Скопировать ссылку приглашения: ${c.name}`}
+                    loading={busy === `link:${c.id}`}
+                    onClick={() => void showInviteLink(c, c.owner!.invite_id!)}
+                  >
+                    <Link2 className="size-4" aria-hidden />
+                    Скопировать ссылку
+                  </Button>
+                )}
+                <ActionMenu
+                  label={`Действия: ${c.name}`}
+                  busy={busy === `reset:${c.id}` || busy === `reissue:${c.id}`}
+                  items={[
+                    ...(c.owner?.state === "active" && c.owner.user_id
+                      ? [
+                          {
+                            label: "Перевыпустить доступ",
+                            ariaLabel: `Перевыпустить доступ: ${c.name}`,
+                            icon: <RefreshCw />,
+                            onSelect: () => void resetAccess(c, c.owner!.user_id!),
+                          },
+                        ]
+                      : []),
+                    ...(c.owner?.state === "pending" && c.owner.invite_id
+                      ? [
+                          {
+                            label: "Перевыпустить приглашение",
+                            ariaLabel: `Перевыпустить приглашение: ${c.name}`,
+                            icon: <RefreshCw />,
+                            onSelect: () => void reissue(c, c.owner!.invite_id!),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: "Пригласить владельца",
+                      ariaLabel: `Пригласить владельца: ${c.name}`,
+                      icon: <UserPlus />,
+                      onSelect: () => setModal({ kind: "invite", company: c }),
+                    },
+                    {
+                      label: "Редактировать",
+                      ariaLabel: `Редактировать сеть: ${c.name}`,
+                      icon: <Pencil />,
+                      onSelect: () => setModal({ kind: "edit", company: c }),
+                    },
+                    {
+                      label: "Удалить сеть…",
+                      ariaLabel: `Удалить сеть: ${c.name}`,
+                      icon: <Trash2 />,
+                      danger: true,
+                      disabled: c.branches_count > 0,
+                      hint: c.branches_count > 0 ? "Сначала отвяжите или удалите филиалы" : undefined,
+                      onSelect: () => setModal({ kind: "delete", company: c }),
+                    },
+                  ]}
+                />
               </div>
             </li>
           ))}

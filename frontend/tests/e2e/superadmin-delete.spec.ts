@@ -68,13 +68,18 @@ test("суперадмин: создать СТО и удалить его с п
   await companyForm.getByLabel("Название сети").fill("Сеть на удаление");
   await companyForm.getByRole("button", { name: "Создать сеть" }).click();
   await expect(page.locator(TOAST).getByText("Сеть «Сеть на удаление» создана")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Закрыть" }).first().click();
+  const detail = page.getByRole("dialog", { name: "Сеть: Сеть на удаление" });
+  await expect(detail).toBeVisible();
+  await detail.getByRole("button", { name: "Закрыть" }).first().click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Редактировать сеть: Сеть на удаление" }).click();
+  // удаление сети — из меню «•••» строки; а в окне правки та же «Опасная зона»
+  await page.getByRole("button", { name: "Действия: Сеть на удаление" }).click();
+  await page.getByRole("menuitem", { name: "Редактировать сеть: Сеть на удаление" }).click();
   await page.getByRole("button", { name: "Удалить сеть…" }).click();
   const del = page.getByRole("dialog", { name: "Удалить сеть «Сеть на удаление»?" });
   await del.getByLabel(/Введите название/).fill("Сеть на удаление");
   await del.getByRole("button", { name: "Удалить сеть", exact: true }).click();
   await expect(page.locator(TOAST).getByText("Сеть «Сеть на удаление» удалена")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Редактировать сеть: Сеть на удаление" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Действия: Сеть на удаление" })).toHaveCount(0);
 });

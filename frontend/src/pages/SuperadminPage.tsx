@@ -1,4 +1,4 @@
-import { LogIn, LogOut, Pencil, Plus, RotateCw, Search, UserPlus } from "lucide-react";
+import { Link2, LogIn, LogOut, Pencil, Plus, RotateCw, Search, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/client";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
+import { ActionMenu } from "@/components/superadmin/ActionMenu";
 import { CompaniesSection } from "@/components/superadmin/CompaniesSection";
 import { CreateOrgModal } from "@/components/superadmin/CreateOrgModal";
 import { DeleteOrgModal } from "@/components/superadmin/DeleteOrgModal";
@@ -330,100 +331,110 @@ export default function SuperadminPage() {
               Ничего не найдено по запросу «{query}».
             </div>
           ) : (
-            <div className="overflow-hidden rounded-lg border border-border bg-surface">
-              <table className="w-full text-left text-sm">
-                <thead className="hidden bg-muted/60 text-xs uppercase tracking-wide text-muted-foreground sm:table-header-group">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">Название</th>
-                    <th className="px-4 py-2.5 font-medium">Slug</th>
-                    <th className="px-4 py-2.5 font-medium">Телефон</th>
-                    <th className="px-4 py-2.5 font-medium">Город</th>
-                    <th className="px-4 py-2.5 font-medium">Telegram</th>
-                    <th className="px-4 py-2.5 font-medium">
-                      <span className="sr-only">Действия</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((o) => (
-                    <tr
-                      key={o.id}
-                      className="block space-y-1 border-t border-border px-4 py-3 first:border-t-0 sm:table-row sm:space-y-0 sm:px-0 sm:py-0"
-                    >
-                      <td className="block text-base font-semibold sm:table-cell sm:px-4 sm:py-3 sm:text-sm">
-                        {o.name}
-                        {!o.is_active && <InactiveBadge />}
-                        {o.company_name && (
-                          <span className="block text-xs font-normal text-muted-foreground">Сеть: {o.company_name}</span>
-                        )}
-                      </td>
-                      <td className="block text-muted-foreground sm:table-cell sm:whitespace-nowrap sm:px-4 sm:py-3">
-                        <code>{o.slug}</code>
-                      </td>
-                      <td className="block sm:table-cell sm:whitespace-nowrap sm:px-4 sm:py-3">
-                        {formatPhoneDisplay(o.phone)}
-                      </td>
-                      <td className="block sm:table-cell sm:px-4 sm:py-3">{o.city}</td>
-                      <td className="block sm:table-cell sm:px-4 sm:py-3">
-                        <TelegramBadge linked={o.telegram_linked} />
-                      </td>
-                      <td className="block pt-2 sm:table-cell sm:px-4 sm:py-3 sm:pt-3">
-                        <div className="flex flex-wrap gap-2 sm:flex-nowrap sm:justify-end">
-                          <Button
-                            size="md"
-                            className="sm:whitespace-nowrap"
-                            loading={enterBusy === o.slug}
-                            disabled={!o.telegram_linked || !o.is_active}
-                            title={
-                              !o.is_active
-                                ? "СТО отключено: вход в админку закрыт"
-                                : o.telegram_linked
-                                  ? undefined
-                                  : "Вход станет доступен после привязки Telegram"
-                            }
-                            aria-label={`Войти в панель: ${o.name}`}
-                            onClick={() => enterPanel(o)}
-                          >
-                            <LogIn className="size-4" aria-hidden />
-                            {enterBusy === o.slug ? "Открываем…" : "Войти в панель"}
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="md"
-                            className="sm:whitespace-nowrap"
-                            aria-label={`Ссылки привязки: ${o.name}`}
-                            onClick={() =>
-                              setModal({ kind: "links", org: { slug: o.slug, name: o.name, phone: o.phone } })
-                            }
-                          >
-                            Ссылки привязки
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="md"
-                            className="sm:whitespace-nowrap"
-                            aria-label={`Редактировать: ${o.name}`}
-                            onClick={() => setModal({ kind: "edit", org: o })}
-                          >
-                            <Pencil className="size-4" aria-hidden />
-                            Редактировать
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="md"
-                            className="sm:whitespace-nowrap"
-                            aria-label={`Пригласить владельца СТО: ${o.name}`}
-                            onClick={() => setModal({ kind: "invite", org: o })}
-                          >
-                            <UserPlus className="size-4" aria-hidden />
-                            Владелец
-                          </Button>
-                        </div>
-                      </td>
+            <div className="rounded-lg border border-border bg-surface">
+              {/* Широкая таблица прокручивается внутри обёртки, а не обрезается и не двигает всю страницу */}
+              <div className="thin-scroll overflow-x-auto overscroll-x-contain rounded-lg">
+                <table className="w-full text-left text-sm">
+                  <thead className="hidden bg-muted/60 text-xs uppercase tracking-wide text-muted-foreground md:table-header-group">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium">Название</th>
+                      <th className="px-4 py-2.5 font-medium">Slug</th>
+                      <th className="px-4 py-2.5 font-medium">Телефон</th>
+                      <th className="px-4 py-2.5 font-medium">Город</th>
+                      <th className="px-4 py-2.5 font-medium">Telegram</th>
+                      <th className="sticky right-0 bg-muted px-4 py-2.5 font-medium">
+                        <span className="sr-only">Действия</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {visible.map((o) => (
+                      <tr
+                        key={o.id}
+                        className="block space-y-1 border-t border-border px-4 py-3 first:border-t-0 md:table-row md:space-y-0 md:px-0 md:py-0"
+                      >
+                        <td className="block text-base font-semibold md:table-cell md:px-4 md:py-3 md:text-sm">
+                          {o.name}
+                          {!o.is_active && <InactiveBadge />}
+                          {o.company_name && (
+                            <span className="block text-xs font-normal text-muted-foreground">Сеть: {o.company_name}</span>
+                          )}
+                        </td>
+                        <td className="block text-muted-foreground md:table-cell md:whitespace-nowrap md:px-4 md:py-3">
+                          <code>{o.slug}</code>
+                        </td>
+                        <td className="block md:table-cell md:whitespace-nowrap md:px-4 md:py-3">
+                          {formatPhoneDisplay(o.phone)}
+                        </td>
+                        <td className="block md:table-cell md:px-4 md:py-3">{o.city}</td>
+                        <td className="block md:table-cell md:px-4 md:py-3">
+                          <TelegramBadge linked={o.telegram_linked} />
+                        </td>
+                        {/* Колонка действий липкая: при горизонтальной прокрутке кнопки остаются на виду */}
+                        <td className="block pt-2 md:sticky md:right-0 md:table-cell md:bg-surface md:px-4 md:py-3 md:pt-3 md:shadow-[-10px_0_10px_-10px_hsl(var(--foreground)/0.25)]">
+                          <div className="flex gap-2 md:justify-end">
+                            <Button
+                              size="md"
+                              className="flex-1 whitespace-nowrap px-3 md:flex-none md:px-4"
+                              loading={enterBusy === o.slug}
+                              disabled={!o.telegram_linked || !o.is_active}
+                              title={
+                                !o.is_active
+                                  ? "СТО отключено: вход в админку закрыт"
+                                  : o.telegram_linked
+                                    ? undefined
+                                    : "Вход станет доступен после привязки Telegram"
+                              }
+                              aria-label={`Войти в панель: ${o.name}`}
+                              onClick={() => enterPanel(o)}
+                            >
+                              <LogIn className="size-4" aria-hidden />
+                              {enterBusy === o.slug ? "Открываем…" : "Войти в панель"}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="md"
+                              className="w-11 px-0 sm:w-auto sm:flex-1 sm:px-3 md:flex-none md:whitespace-nowrap md:px-4"
+                              aria-label={`Редактировать: ${o.name}`}
+                              title="Редактировать"
+                              onClick={() => setModal({ kind: "edit", org: o })}
+                            >
+                              <Pencil className="size-4" aria-hidden />
+                              {/* На телефоне — только иконка: три кнопки с подписями в карточку не помещаются */}
+                              <span className="hidden sm:inline">Редактировать</span>
+                            </Button>
+                            <ActionMenu
+                              label={`Действия: ${o.name}`}
+                              items={[
+                                {
+                                  label: "Ссылки привязки",
+                                  ariaLabel: `Ссылки привязки: ${o.name}`,
+                                  icon: <Link2 />,
+                                  onSelect: () =>
+                                    setModal({ kind: "links", org: { slug: o.slug, name: o.name, phone: o.phone } }),
+                                },
+                                {
+                                  label: "Пригласить владельца",
+                                  ariaLabel: `Пригласить владельца СТО: ${o.name}`,
+                                  icon: <UserPlus />,
+                                  onSelect: () => setModal({ kind: "invite", org: o }),
+                                },
+                                {
+                                  label: "Удалить СТО…",
+                                  ariaLabel: `Удалить СТО: ${o.name}`,
+                                  icon: <Trash2 />,
+                                  danger: true,
+                                  onSelect: () => setModal({ kind: "delete", org: o }),
+                                },
+                              ]}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
           <p className="text-sm text-muted-foreground">

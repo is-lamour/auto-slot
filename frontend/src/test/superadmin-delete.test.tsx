@@ -10,6 +10,7 @@ import { ApiError } from "@/api/client";
 import { describeError } from "@/lib/errors";
 import SuperadminPage from "@/pages/SuperadminPage";
 import type { SuperadminCompany, SuperadminOrgDeletionImpact, SuperadminOrgListItem } from "@/types";
+import { pickAction } from "./menu";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -279,7 +280,7 @@ describe("удаление сети", () => {
     mockApi(...lists([NUR], [company({ branches_count: 2 })]));
     const u = setup();
     await openCompanies(u);
-    await u.click(await screen.findByRole("button", { name: "Редактировать сеть: Denso Service" }));
+    await pickAction(u, "Denso Service", "Редактировать сеть: Denso Service");
     const dialog = await screen.findByRole("dialog", { name: /Редактировать сеть/ });
 
     expect(within(dialog).getByText(/Сначала отвяжите или удалите филиалы этой сети \(сейчас: 2\)/)).toBeInTheDocument();
@@ -293,7 +294,7 @@ describe("удаление сети", () => {
     );
     const u = setup();
     await openCompanies(u);
-    await u.click(await screen.findByRole("button", { name: "Редактировать сеть: Denso Service" }));
+    await pickAction(u, "Denso Service", "Редактировать сеть: Denso Service");
     await u.click(within(await screen.findByRole("dialog", { name: /Редактировать сеть/ })).getByRole("button", { name: "Удалить сеть…" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Удалить сеть «Denso Service»?" });
@@ -319,7 +320,7 @@ describe("удаление сети", () => {
     );
     const u = setup();
     await openCompanies(u);
-    await u.click(await screen.findByRole("button", { name: "Редактировать сеть: Denso Service" }));
+    await pickAction(u, "Denso Service", "Редактировать сеть: Denso Service");
     await u.click(within(await screen.findByRole("dialog", { name: /Редактировать сеть/ })).getByRole("button", { name: "Удалить сеть…" }));
     const dialog = await screen.findByRole("dialog", { name: /Удалить сеть/ });
     await u.type(within(dialog).getByLabelText(/Введите название/), "Denso Service");

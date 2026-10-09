@@ -94,3 +94,23 @@
 /* Горизонтальная лента дат без видимого скроллбара */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Тонкий аккуратный скроллбар для широких таблиц (цвета из токенов: светлая и тёмная темы) */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.45) transparent;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+.thin-scroll::-webkit-scrollbar { height: 8px; }
+.thin-scroll::-webkit-scrollbar-track { background: transparent; }
+.thin-scroll::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--muted-foreground) / 0.4);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover { background-color: hsl(var(--muted-foreground) / 0.65); background-clip: content-box; }
+@media (prefers-reduced-motion: reduce) {
+  .thin-scroll { scroll-behavior: auto; }
+}
