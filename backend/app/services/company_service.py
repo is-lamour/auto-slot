@@ -218,6 +218,30 @@ async def unlink_user_telegram(session: AsyncSession, user_id: uuid.UUID) -> Use
     return user
 
 
+async def set_user_password(session: AsyncSession, user_id: uuid.UUID, password: str) -> User:
+    """Ручная установка пароля. Отключённому пользователю пароль тоже можно задать: войти он всё равно не сможет,
+    пока его не включат. Сам пароль в лог не попадает."""
+    user = await get_user(session, user_id)
+    await auth_service.set_password(session, user, password)
+    log.warning("Superadmin set password: user=%s role=%s", user.id, user.role.value)
+    return user
+
+
+async def login_as_user(session: AsyncSession, user_id: uuid.UUID) -> tuple[str, int, User]:
+    """Одноразовая ссылка входа в кабинет любого сотрудника (режим поддержки). Токен выдаётся реальному
+    пользователю: роль, права и отзыв (отключение, «Разлогинить») работают как у него самого."""
+    user = await get_user(session, user_id)
+    if not user.is_active:
+        raise Conflict("Пользователь отключён: сначала включите его")
+    if not await auth_service.user_can_login(session, user):
+        raise Conflict(
+            "СТО пользователя отключено: вход закрыт" if user.organization_id else "В сети нет активных филиалов: вход закрыт"
+        )
+    token, ttl = await auth_service.issue_user_token(session, user, purpose=auth_service.PURPOSE_IMPERSONATE)
+    log.warning("Superadmin login-as-user: user=%s role=%s", user.id, user.role.value)
+    return token, ttl, user
+
+
 async def reset_password_link(session: AsyncSession, user_id: uuid.UUID) -> tuple[str, datetime]:
     user = await get_user(session, user_id)
     if not user.is_active:

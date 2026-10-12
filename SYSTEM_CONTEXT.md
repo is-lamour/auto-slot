@@ -588,3 +588,44 @@ None new. Reset-link TTL (24 h) and the forgot-password limits are constants in 
 
 ### Not in this sprint
 Changing one's own password from "Профиль"; e-mail / SMS recovery; an audit log of resets and deletions (server log only); revoking the legacy Telegram STO session through `token_version`; pagination of the users list; cleanup of expired invites and used tokens; E2E coverage of the new flows.
+
+## 30. Superadmin: manual password, "Войти в кабинет" for any user, one-command LAN dev runner `start-dev.cmd` (2026-10-12)
+**Branch:** `feat/superadmin-passwords-and-devflow`, cut from `main` (`b1e4e96`). Not merged, not deployed: waiting for the owner's manual check ("Всё ок"), then merge to `main` and update production through `root` (same procedure as section 29).
+**Metrics:** backend pytest **880** (851 + 29 new in `tests/test_superadmin_set_password.py`), frontend vitest **481** (466 + 15 new in `src/test/superadmin-set-password.test.tsx`), `tsc --noEmit` clean. Playwright E2E **14** not re-run (no scenario touches these screens; carried over from section 29). **No migration** (head stays `0016`), no new environment variables or flags, no new dependencies. The test DB was `autoslot_test` on the local Docker Postgres (`TEST_DATABASE_URL=...@localhost:15433/autoslot_test`, because the default `localhost:5432` of `conftest.py` is not published on this laptop).
+
+### What the request assumed vs. what the code had
+- "Set password manually" did not exist (only reset *links*). Added.
+- Impersonation partly existed: `POST /superadmin/organizations/{slug}/login-link` (station) and `POST /superadmin/companies/{id}/login-as-owner` (network OWNER only). There was **no** way to enter as an arbitrary user (MANAGER / MASTER / branch owner) from the "Пользователи и доступы" list. Added `POST /superadmin/users/{user_id}/login-link`. The mechanism is the existing one on purpose: a one-time link -> `/admin/auth?token=` -> `verify-magic-link` -> a **tab session** (`imp=true`, 4 h = `IMPERSONATION_SESSION_HOURS`, `sessionStorage`). No raw JWT is returned by the API and `localStorage` is not touched, so the support session never replaces anybody's persistent login.
+
+### Endpoints (all behind `superadmin_access`: Bearer key or the `autoslot_sa` cookie)
+| Method and path | Body / result | Behaviour |
+|---|---|---|
+| `POST /api/v1/superadmin/users/{user_id}/set-password` | `{"new_password": "..."}` -> `204` | Validates with the same `validate_password` as invites and resets (>= 8 chars, <= 72 bytes; `extra=forbid`, 422 otherwise), bcrypt-hashes, increments `users.token_version` (all issued JWTs die), deletes the user's pending login links **and** pending `password_reset` links (a stale reset link cannot overwrite the new password). Allowed for **disabled** users (they still cannot log in until enabled). 404 unknown user. The password is neither logged nor returned (log line: `Superadmin set password: user=<id> role=<ROLE>`). |
+| `POST /api/v1/superadmin/users/{user_id}/login-link` | -> `200 {login_url, expires_in_minutes}` | Issues a `PURPOSE_IMPERSONATE` one-time token to the **real** user, so role, permissions and revocation work as for them (disable, "Разлогинить", set-password kill the support session). 409 if the user is disabled, or their station is disabled, or a network owner has no active branch. A new link replaces the previous support link of that user; the user's own bot link, JWT and password are untouched. 404 unknown user. |
+
+Code: `schemas/superadmin.py` (`SetUserPassword`), `services/auth_service.py` (`set_password`), `services/company_service.py` (`set_user_password`, `login_as_user`), `api/v1/endpoints/superadmin.py`.
+
+### Frontend (`/superadmin` -> "Пользователи и доступы")
+- Per-user "•••" menu got **"Войти в кабинет"** (disabled with a hint for disabled users; opens a new tab at once on click, `opener = null`, navigates it to the one-time link; blocked pop-up -> dialog with the link; 409 closes the tab and shows the reason) and **"Задать пароль…"**.
+- `components/superadmin/SetPasswordModal.tsx`: field, client-side length check (8 chars / 72 bytes, same as server), "Сгенерировать случайный пароль", warning that sessions will be closed; after success the password stays on screen with "Копировать пароль" until the dialog is closed (it is not stored anywhere).
+- `lib/generatePassword.ts`: 12 chars from `crypto.getRandomValues` (rejection sampling, no modulo bias), alphabet without `0 O 1 l I`, exactly one of `# @ $ %`, at least one upper / lower / digit, Fisher-Yates shuffled.
+- API client: `setUserPassword`, `createUserLoginLink` in `api/superadmin.ts`.
+
+### Local runner `start-dev.cmd` / `start-dev.ps1` (repo root; `.ps1` is UTF-8 with BOM + CRLF like `run-mobile-test.ps1`)
+Complements, does not replace, `run-mobile-test.cmd` (that one = Docker backend with image rebuild + Cloudflare tunnel; this one = LAN only, no rebuild, hot reload).
+1. Checks Node (`C:\node-v24.16.0-win-x64` or PATH), `backend\.venv`, Docker. If port 8000 is held by the Docker `backend` container (from `run-mobile-test`), it is **stopped** (`docker compose stop backend`); any other owner of 8000 / 5173 -> clear error with process name and PID.
+2. `docker compose up -d db`, waits for `pg_isready`, asks Docker for the real host port (`docker compose port db 5432`; 15433 here via the git-ignored override).
+3. For the child processes only: `DATABASE_URL` (host port from step 2, credentials from `.env`), `ADMIN_BASE_URL=http://<LAN_IP>:5173`, `CORS_ORIGINS` with localhost + LAN origin, `PYTHONPATH=backend`. **`.env` is never modified.** Consequence: with a LAN `ADMIN_BASE_URL` the dev superadmin key (`ALLOW_DEV_SUPERADMIN`) is off by design (`config.effective_superadmin_key` needs a localhost URL); `SUPERADMIN_API_KEY` from `.env` keeps working, and the script warns if it is missing.
+4. `alembic upgrade head` (cwd `backend`); `-Seed` additionally runs `python -m app.scripts.seed` (idempotent, station `nomad-auto`).
+5. Opens two console windows: backend (`uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload --reload-dir backend\app`, cwd = repo root so pydantic finds `.env`) and frontend (`npm run dev -- --host 0.0.0.0 --port 5173 --strictPort`). Waits for `/health`, `/` and the Vite `/api` proxy.
+6. LAN address: `Get-NetIPConfiguration`, up adapters with an IPv4, +10 for a default gateway, +5 for Wi-Fi, -20 for virtual ones (vEthernet / WSL / Hyper-V / Docker / VPN / ...). On this laptop: `10.1.96.108` ("Беспроводная сеть 2"); the two `172.19/172.21.*` WSL/Docker adapters are ignored. `-LanIp <ip>` overrides.
+7. Prints "Для проверки на ПК: http://localhost:5173" and "Для проверки с телефона (один Wi-Fi): http://<IP>:5173", a QR code (`qrcode-terminal` from `frontend/node_modules`), `/superadmin`, Swagger, and Windows Firewall hints (allow node/python for Private networks; a `New-NetFirewallRule ... -Profile Private` one-liner for an admin shell; a warning if the Wi-Fi profile is "Public"). Enter stops both windows (`taskkill /T`); the DB container stays up.
+
+Options: `-Seed`, `-DryRun` (prints the plan, starts nothing), `-LanIp`, `-BackendPort`, `-FrontendPort`. README has a short section.
+
+### Verified / NOT verified
+- Verified: pytest (new file 29 + full suite), vitest (new file 15 + full suite), `tsc --noEmit`; `start-dev.ps1` parses without errors; `-DryRun` prints the right LAN IP; one **real full run** of the script on this laptop (port check, stopped the Docker backend, DB up on 15433, `alembic upgrade head` applied `0015 -> 0016` to the dev DB, both servers answered, Vite `/api` proxy answered 200, QR printed, clean shutdown). The Docker `backend` container was started again afterwards.
+- NOT verified: opening the page from a real phone over Wi-Fi (Windows Firewall prompt on the first run), the new menu items in a real browser (Playwright has no scenario for them; covered by vitest with a faked tab and by pytest), clipboard copy over plain `http://<LAN_IP>` (`navigator.clipboard` needs a secure context; `copyText` falls back to `execCommand('copy')`, covered in jsdom only), production (nothing is deployed).
+
+### Not in this sprint
+Audit table for manual password changes (server log line only, like the other superadmin actions); forcing a password change on first login; password strength meter; a Playwright scenario for the new screens.

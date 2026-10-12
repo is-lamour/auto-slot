@@ -1,7 +1,21 @@
-import { Ban, KeyRound, Link2, LogOut, RefreshCw, RotateCw, Search, Send, Trash2, UserCheck } from "lucide-react";
+import {
+  Ban,
+  KeyRound,
+  Link2,
+  LockKeyhole,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  RotateCw,
+  Search,
+  Send,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createResetPasswordLink,
+  createUserLoginLink,
   deleteUser,
   getInviteLink,
   listAccounts,
@@ -30,6 +44,7 @@ import type {
 import { ActionMenu } from "./ActionMenu";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 import { InviteLinkModal } from "./InviteLinkModal";
+import { SetPasswordModal } from "./SetPasswordModal";
 import { describeError } from "./shared";
 
 const SEARCH_DELAY_MS = 300;
@@ -67,6 +82,7 @@ export function UsersSection({ orgs }: { orgs: SuperadminOrgListItem[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [link, setLink] = useState<{ title: string; url: string; expiresAt: string; note?: string } | null>(null);
   const [removing, setRemoving] = useState<SuperadminAccountUser | null>(null);
+  const [settingPassword, setSettingPassword] = useState<SuperadminAccountUser | null>(null);
   // Ответ на устаревший фильтр не должен затереть свежий
   const requestId = useRef(0);
 
@@ -126,6 +142,37 @@ export function UsersSection({ orgs }: { orgs: SuperadminOrgListItem[] }) {
       },
       "Ссылка сброса пароля создана",
     );
+
+  /** «Войти в кабинет»: одноразовая ссылка открывается в новой вкладке, сессия поддержки живёт только в ней. */
+  async function enterCabinet(u: SuperadminAccountUser) {
+    // Вкладку открываем сразу по клику: после await браузер счёл бы её всплывающей рекламой и заблокировал
+    const tab = window.open("", "_blank");
+    if (tab) {
+      tab.opener = null; // кабинет не получает доступа к суперадминке
+      tab.document.title = u.full_name;
+      tab.document.body.textContent = "Готовим вход…";
+    }
+    setBusy(u.id);
+    setError(null);
+    try {
+      const res = await createUserLoginLink(u.id);
+      if (tab) {
+        tab.location.href = res.login_url;
+      } else {
+        setLink({
+          title: `Вход в кабинет: ${u.full_name}`,
+          url: res.login_url,
+          expiresAt: new Date(Date.now() + res.expires_in_minutes * 60_000).toISOString(),
+          note: "Браузер заблокировал новую вкладку. Откройте ссылку в отдельном окне: сессия поддержки живёт только в нём.",
+        });
+      }
+    } catch (err) {
+      tab?.close();
+      setError(`${u.full_name}: ${describeError(err)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   const revokeSessions = (u: SuperadminAccountUser) =>
     act(u.id, () => revokeUserSessions(u.id), `${u.full_name}: все сессии закрыты`);
@@ -284,6 +331,19 @@ export function UsersSection({ orgs }: { orgs: SuperadminOrgListItem[] }) {
                     busy={busy === u.id}
                     items={[
                       {
+                        label: "Войти в кабинет",
+                        icon: <LogIn />,
+                        disabled: !u.is_active,
+                        hint: u.is_active ? "Новая вкладка, режим поддержки на 4 часа" : "Сначала включите пользователя",
+                        onSelect: () => void enterCabinet(u),
+                      },
+                      {
+                        label: "Задать пароль…",
+                        icon: <LockKeyhole />,
+                        hint: "Ввести или сгенерировать пароль; прежние входы закроются",
+                        onSelect: () => setSettingPassword(u),
+                      },
+                      {
                         label: "Ссылка сброса пароля",
                         icon: <KeyRound />,
                         disabled: !u.is_active,
@@ -364,6 +424,7 @@ export function UsersSection({ orgs }: { orgs: SuperadminOrgListItem[] }) {
       {link && (
         <InviteLinkModal title={link.title} url={link.url} expiresAt={link.expiresAt} note={link.note} onClose={() => setLink(null)} />
       )}
+      {settingPassword && <SetPasswordModal user={settingPassword} onClose={() => setSettingPassword(null)} />}
       {removing && (
         <ConfirmDeleteModal
           title={`Удалить пользователя: ${removing.full_name}`}
