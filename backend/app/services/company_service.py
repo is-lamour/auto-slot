@@ -4,12 +4,11 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import CompanyHasBranches, Conflict, InvalidRequest, NotFound, SlugAlreadyExists
-from app.core.security import derive_invite_token, hash_token
 from app.models import Company, Invite, Organization, User, UserRole
 from app.schemas.superadmin import CompanyPatch, OwnerStatus
 from app.services import auth_service, organization_service
@@ -127,12 +126,103 @@ async def revoke_invite(session: AsyncSession, invite_id: uuid.UUID) -> None:
 
 
 async def set_user_active(session: AsyncSession, user_id: uuid.UUID, is_active: bool) -> User:
+    user = await get_user(session, user_id)
+    user.is_active = is_active
+    if not is_active:
+        # Отключение отзывает сессии: после включения старые JWT не оживают
+        await auth_service.revoke_sessions(session, user)
+    await session.flush()
+    return user
+
+
+# ───────────────────── пользователи и доступы (раздел суперадминки) ─────────────────────
+
+USERS_LIMIT = 500
+
+
+async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User:
     user = await session.get(User, user_id)
     if user is None:
         raise NotFound("Пользователь не найден")
-    user.is_active = is_active
-    await session.flush()
     return user
+
+
+def _search(model: type[User] | type[Invite], q: str):
+    """Поиск по имени (подстрока без учёта регистра) или по цифрам телефона."""
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    conditions = [model.full_name.ilike(like, escape="\\")]
+    digits = "".join(ch for ch in q if ch.isdigit())
+    if len(digits) > 1:
+        conditions.append(model.phone.contains(digits, autoescape=True))
+    return or_(*conditions)
+
+
+async def list_accounts(
+    session: AsyncSession,
+    *,
+    role: UserRole | None = None,
+    organization_id: uuid.UUID | None = None,
+    company_id: uuid.UUID | None = None,
+    is_active: bool | None = None,
+    q: str | None = None,
+) -> tuple[list[User], list[Invite]]:
+    """Все аккаунты платформы и неиспользованные приглашения (в том числе просроченные), новые сверху.
+    Фильтр по активности относится только к аккаунтам: с ним приглашения не возвращаются."""
+
+    def narrowed(model: type[User] | type[Invite]):
+        query = select(model)
+        if role is not None:
+            query = query.where(model.role == role)
+        if organization_id is not None:
+            query = query.where(model.organization_id == organization_id)
+        if company_id is not None:
+            query = query.where(model.company_id == company_id)
+        if q:
+            query = query.where(_search(model, q))
+        return query.order_by(model.created_at.desc()).limit(USERS_LIMIT)
+
+    users_query = narrowed(User)
+    if is_active is not None:
+        users_query = users_query.where(User.is_active.is_(is_active))
+    users = list(await session.scalars(users_query))
+    invites: list[Invite] = []
+    if is_active is None:
+        # Приглашения «вернуть доступ» — это не новые люди: в списке ожидающих их нет
+        invites = list(
+            await session.scalars(narrowed(Invite).where(Invite.used_at.is_(None), Invite.user_id.is_(None)))
+        )
+    return users, invites
+
+
+async def delete_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Удалить аккаунт навсегда (в том числе владельца). Записи клиентов остаются."""
+    user = await get_user(session, user_id)
+    log.warning(
+        "Superadmin deleted user: id=%s role=%s org=%s company=%s",
+        user.id, user.role.value, user.organization_id, user.company_id,
+    )
+    await auth_service.delete_user(session, user)
+
+
+async def revoke_user_sessions(session: AsyncSession, user_id: uuid.UUID) -> User:
+    user = await get_user(session, user_id)
+    await auth_service.revoke_sessions(session, user)
+    log.warning("Superadmin revoked sessions: user=%s", user.id)
+    return user
+
+
+async def unlink_user_telegram(session: AsyncSession, user_id: uuid.UUID) -> User:
+    """Сбросить привязку Telegram (привязали не тот аккаунт): сотрудник привяжет заново из профиля."""
+    user = await get_user(session, user_id)
+    await auth_service.unlink_telegram(session, user)
+    return user
+
+
+async def reset_password_link(session: AsyncSession, user_id: uuid.UUID) -> tuple[str, datetime]:
+    user = await get_user(session, user_id)
+    if not user.is_active:
+        raise Conflict("Пользователь отключён: сначала включите его")
+    return await auth_service.issue_password_reset(session, user)
 
 
 # ───────────────────── владелец сети: статус, вход, перевыпуск ─────────────────────
@@ -207,29 +297,16 @@ async def invite_link(session: AsyncSession, invite_id: uuid.UUID) -> tuple[Invi
     """Повторно показывает ссылку приглашения суперадмина. Токен пересчитывается из JWT_SECRET; если секрет
     сменился (или приглашение выдавал владелец), совпадения с хэшем в БД не будет — тогда нужно перевыпустить."""
     invite = await get_live_invite(session, invite_id)
-    token = derive_invite_token(invite.id)
-    if hash_token(token) != invite.token_hash:
-        raise Conflict("Эту ссылку восстановить нельзя: перевыпустите приглашение")
-    return invite, token
+    return invite, auth_service.recover_invite_token(invite)
 
 
 async def reissue_invite(session: AsyncSession, invite_id: uuid.UUID) -> tuple[Invite, str]:
-    """Отзывает приглашение и выдаёт такое же новое (те же роль, область, права, телефон)."""
-    old = await get_live_invite(session, invite_id)
-    new, token = await auth_service.issue_invite(
-        session,
-        role=old.role,
-        company_id=old.company_id,
-        organization_id=old.organization_id,
-        phone=old.phone,
-        full_name=old.full_name,
-        title=old.title,
-        permissions=list(old.permissions or []),
-        user_id=old.user_id,
-        derive=True,
-    )
-    await session.execute(delete(Invite).where(Invite.id == old.id))
-    return new, token
+    """Отзывает приглашение и выдаёт такое же новое (те же роль, область, права, телефон).
+    Просроченное неиспользованное приглашение тоже можно перевыпустить: срок начинается заново."""
+    old = await session.get(Invite, invite_id)
+    if old is None or old.used_at is not None:
+        raise NotFound("Приглашение не найдено или уже недействительно")
+    return await auth_service.reissue_invite(session, old)
 
 
 async def issue_reset_invite(session: AsyncSession, user_id: uuid.UUID) -> tuple[Invite, str]:

@@ -11,13 +11,17 @@ import type {
   BookingStatus,
   DaySchedule,
   ExceptionInput,
+  ForgotPasswordResponse,
   InviteAcceptInput,
   InviteCreated,
+  InviteLink,
   InvitePreview,
   ISODate,
   MagicLinkPreview,
   OrganizationPatch,
+  PasswordResetPreview,
   QuickBookingCreate,
+  ResetPasswordLink,
   ScheduleException,
   ServiceInput,
   TeamInviteInput,
@@ -77,6 +81,27 @@ export const revokeTeamInvite = (id: string) =>
 export const updateTeamUser = (id: string, patch: TeamUserPatch) =>
   adminRequest<TeamUser>(`/admin/team/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
 export const setTeamUserActive = (id: string, is_active: boolean) => updateTeamUser(id, { is_active });
+/** Повторно показать ссылку живого приглашения (409 — восстановить нельзя, нужно сгенерировать новую). */
+export const getTeamInviteLink = (id: string) =>
+  adminRequest<InviteLink>(`/admin/team/invites/${encodeURIComponent(id)}/link`);
+/** Новая ссылка приглашения с новым сроком; прежняя перестаёт работать. */
+export const reissueTeamInvite = (id: string) =>
+  adminRequest<InviteCreated>(`/admin/team/invites/${encodeURIComponent(id)}/reissue`, { method: "POST" });
+/** Одноразовая ссылка сброса пароля сотрудника (24 часа): владелец передаёт её лично. */
+export const createTeamResetLink = (id: string) =>
+  adminRequest<ResetPasswordLink>(`/admin/team/users/${encodeURIComponent(id)}/reset-password-link`, { method: "POST" });
+/** Удалить сотрудника навсегда. Мягкий вариант — увольнение (is_active: false). */
+export const deleteTeamUser = (id: string) =>
+  adminRequest<void>(`/admin/team/users/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+/** Чей пароль задаст ссылка сброса — токен не расходуется. 404 — ссылка недействительна. */
+export const previewPasswordReset = (token: string) =>
+  request<PasswordResetPreview>("/admin/auth/reset-password/preview", { method: "POST", body: JSON.stringify({ token }) });
+export const resetPassword = (token: string, password: string) =>
+  request<void>("/admin/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) });
+/** «Забыли пароль?»: ответ одинаков для любого номера (наличие аккаунта не раскрывается). */
+export const forgotPassword = (phone: string) =>
+  request<ForgotPasswordResponse>("/admin/auth/forgot-password", { method: "POST", body: JSON.stringify({ phone }) });
 
 /** Ссылка привязки Telegram к своему аккаунту (после неё /login в боте входит в кабинет). */
 export const createTelegramLink = () => adminRequest<TelegramLink>("/admin/auth/telegram-link", { method: "POST" });

@@ -92,11 +92,16 @@ def _user_permissions(user: User) -> frozenset[str]:
 
 
 async def _user_principal(
-    session: AsyncSession, user_id: uuid.UUID, requested: uuid.UUID | None, impersonated: bool
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    requested: uuid.UUID | None,
+    impersonated: bool,
+    token_version: int = 0,
 ) -> AdminPrincipal:
     user = await session.get(User, user_id)
-    # Уволенный сотрудник теряет доступ немедленно, даже с неистёкшим JWT
-    if user is None or not user.is_active:
+    # Уволенный сотрудник теряет доступ немедленно, даже с неистёкшим JWT.
+    # Версия не совпала — сессию отозвали: сброс пароля, увольнение или «разлогинить»
+    if user is None or not user.is_active or user.token_version != token_version:
         raise Unauthorized(SESSION_INVALID)
 
     if user.organization_id is not None:
@@ -144,7 +149,7 @@ async def get_principal(
     claims = decode_session(credentials.credentials)
     if claims.is_user:
         return await _user_principal(
-            session, claims.subject_id, _parse_branch(x_organization_id), claims.impersonated
+            session, claims.subject_id, _parse_branch(x_organization_id), claims.impersonated, claims.token_version
         )
     principal = await _legacy_principal(session, claims.subject_id)
     principal.impersonated = claims.impersonated

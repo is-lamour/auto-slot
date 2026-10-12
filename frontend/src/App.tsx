@@ -5,6 +5,7 @@ import { ToastProvider } from "@/components/ui/Toast";
 import InviteAcceptPage from "@/pages/InviteAcceptPage";
 import Landing from "@/pages/Landing";
 import NotFound from "@/pages/NotFound";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import SuperadminLoginPage from "@/pages/SuperadminLoginPage";
 import SuperadminPage from "@/pages/SuperadminPage";
 import AdminLayout from "@/pages/admin/AdminLayout";
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/admin/auth" element={<AuthPage />} />
           <Route path="/admin/login" element={<LoginPage />} />
           <Route path="/invite/accept" element={<InviteAcceptPage />} />
+          <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<BookingsPage />} />
             <Route path="bookings" element={<Navigate to="/admin" replace />} />

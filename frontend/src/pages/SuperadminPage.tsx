@@ -16,6 +16,7 @@ import { DeleteOrgModal } from "@/components/superadmin/DeleteOrgModal";
 import { EditOrgModal } from "@/components/superadmin/EditOrgModal";
 import { LinksModal } from "@/components/superadmin/LinksModal";
 import { OwnerInviteModal } from "@/components/superadmin/OwnerInviteModal";
+import { UsersSection } from "@/components/superadmin/UsersSection";
 import { CopyButton, describeError, useClosedPage } from "@/components/superadmin/shared";
 import { cn } from "@/lib/cn";
 import { formatPhoneDisplay } from "@/lib/format";
@@ -77,7 +78,7 @@ export default function SuperadminPage() {
   const toast = useToast();
   const [orgs, setOrgs] = useState<SuperadminOrgListItem[] | null>(null);
   const [companies, setCompanies] = useState<SuperadminCompany[]>([]);
-  const [tab, setTab] = useState<"orgs" | "companies">("orgs");
+  const [tab, setTab] = useState<"orgs" | "companies" | "users">("orgs");
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -211,6 +212,7 @@ export default function SuperadminPage() {
             [
               ["orgs", "СТО"],
               ["companies", "Сети"],
+              ["users", "Пользователи и доступы"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -292,6 +294,8 @@ export default function SuperadminPage() {
           }}
         />
       )}
+
+      {orgs && tab === "users" && <UsersSection orgs={orgs} />}
 
       {orgs && tab === "orgs" && (
         <section className="space-y-3">

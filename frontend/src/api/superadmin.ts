@@ -1,5 +1,8 @@
 import type {
   InviteCreated,
+  ResetPasswordLink,
+  SuperadminAccounts,
+  SuperadminAccountsFilter,
   SuperadminInviteLink,
   SuperadminCompany,
   SuperadminCompanyDetail,
@@ -104,3 +107,30 @@ export const reissueInvite = (id: string) =>
 /** «Вернуть доступ»: ссылка, по которой существующий владелец/сотрудник задаст новый пароль. */
 export const createResetInvite = (userId: string) =>
   authed<InviteCreated>(`/users/${encodeURIComponent(userId)}/reset-invite`, { method: "POST" });
+
+/* ── Пользователи и доступы ── */
+
+/** Все аккаунты и неиспользованные приглашения. С фильтром по активности приглашения не возвращаются. */
+export const listAccounts = (filter: SuperadminAccountsFilter = {}) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  const query = params.toString();
+  return authed<SuperadminAccounts>(`/users${query ? `?${query}` : ""}`);
+};
+
+/** Одноразовая ссылка сброса пароля (24 часа). 409 — пользователь отключён. */
+export const createResetPasswordLink = (userId: string) =>
+  authed<ResetPasswordLink>(`/users/${encodeURIComponent(userId)}/reset-password-link`, { method: "POST" });
+
+/** Принудительно разлогинить: все выданные сессии и ссылки входа пользователя перестают работать. */
+export const revokeUserSessions = (userId: string) =>
+  authed<void>(`/users/${encodeURIComponent(userId)}/revoke-sessions`, { method: "POST" });
+
+/** Сбросить привязку Telegram: пользователь привяжет свой аккаунт заново из профиля. */
+export const unlinkUserTelegram = (userId: string) =>
+  authed<void>(`/users/${encodeURIComponent(userId)}/telegram`, { method: "DELETE" });
+
+/** Удалить аккаунт навсегда (в том числе владельца). Записи клиентов остаются. */
+export const deleteUser = (userId: string) => authed<void>(`/users/${encodeURIComponent(userId)}`, { method: "DELETE" });

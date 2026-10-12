@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,12 +16,18 @@ from app.schemas.admin import (
     AdminUserRef,
     BranchRef,
     CompanyRef,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
     LoginRequest,
     MagicLinkPreview,
     MagicLinkVerify,
+    PasswordResetConfirm,
+    PasswordResetPreview,
+    PasswordResetToken,
     TelegramLink,
 )
 from app.services import auth_service
+from app.services.telegram_service import telegram
 
 router = APIRouter(prefix="/admin/auth", tags=["admin: auth"])
 
@@ -83,6 +89,53 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
     user = await auth_service.login_with_password(session, payload.phone, payload.password)
     token, expires_in = auth_service.token_for_user(user)
     return AccessToken(access_token=token, expires_in=expires_in)
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ForgotPasswordResponse,
+    summary="«Забыли пароль?»: если к номеру привязан Telegram, бот присылает одноразовую ссылку сброса",
+    # Ответ одинаков для любого номера; сверх лимита на IP есть тихий лимит на номер (auth_service)
+    dependencies=[Depends(rate_limit("forgot_password", limit=5, window_seconds=60))],
+)
+async def forgot_password(
+    payload: ForgotPasswordRequest, background: BackgroundTasks, session: AsyncSession = Depends(get_session)
+) -> ForgotPasswordResponse:
+    found = await auth_service.request_password_reset(session, payload.phone)
+    if found is not None:
+        user, url = found
+        await session.commit()
+        # После ответа: по времени запроса нельзя понять, ушло ли сообщение в Telegram
+        background.add_task(telegram.send_password_reset, user.telegram_user_id, user.full_name, url)
+    return ForgotPasswordResponse(message=auth_service.FORGOT_PASSWORD_MESSAGE)
+
+
+@router.post(
+    "/reset-password/preview",
+    response_model=PasswordResetPreview,
+    summary="Чей пароль задаст ссылка сброса (токен не расходуется)",
+    responses={404: {"description": "Ссылка недействительна, просрочена или уже использована (code=invalid_reset_link)"}},
+    dependencies=[Depends(rate_limit("reset_password", limit=20, window_seconds=60))],
+)
+async def preview_reset_password(
+    payload: PasswordResetToken, session: AsyncSession = Depends(get_session)
+) -> PasswordResetPreview:
+    user = await auth_service.preview_password_reset(session, payload.token)
+    return PasswordResetPreview(full_name=user.full_name)
+
+
+@router.post(
+    "/reset-password",
+    status_code=204,
+    summary="Задать новый пароль по одноразовой ссылке; все прежние сессии сотрудника отзываются",
+    responses={404: {"description": "Ссылка недействительна (code=invalid_reset_link)"}},
+    dependencies=[Depends(rate_limit("reset_password", limit=20, window_seconds=60))],
+)
+async def reset_password(payload: PasswordResetConfirm, session: AsyncSession = Depends(get_session)) -> Response:
+    # Токен в теле POST, а не в URL запроса к API: query-строки попадают в логи прокси
+    await auth_service.reset_password(session, token=payload.token, password=payload.password)
+    await session.commit()
+    return Response(status_code=204)
 
 
 @router.get("/me", response_model=AdminMe, summary="Текущий филиал, роль и доступные филиалы (проверка сессии)")

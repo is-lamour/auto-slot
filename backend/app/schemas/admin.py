@@ -97,6 +97,30 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class PasswordResetToken(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
+class PasswordResetPreview(BaseModel):
+    """Что видит сотрудник на странице сброса пароля (токен не расходуется)."""
+
+    full_name: str
+
+
+class PasswordResetConfirm(PasswordResetToken):
+    password: str
+
+    _password = field_validator("password")(validate_password)
+
+
+class ForgotPasswordRequest(BaseModel):
+    phone: str = Field(min_length=1, max_length=40)
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str = Field(description="Один и тот же текст для любого номера: наличие аккаунта не раскрывается")
+
+
 class InviteToken(BaseModel):
     token: str = Field(min_length=10, max_length=200)
 

@@ -43,6 +43,7 @@ const company = (owner?: SuperadminOwnerStatus, over: Partial<SuperadminCompany>
 const ACTIVE: SuperadminOwnerStatus = { state: "active", user_id: "u1", name: "Нурлан Сериков", phone: "+77023334455" };
 const PENDING: SuperadminOwnerStatus = { state: "pending", invite_id: "i1" };
 const LINK = { invite_url: "https://autoslot.kz/invite/accept?token=OWNER-LINK", expires_at: "2030-01-01T10:00:00Z" };
+const RESET = { reset_url: "https://autoslot.kz/auth/reset-password?token=RESET-LINK", expires_at: "2030-01-01T10:00:00Z" };
 
 const base = (c: SuperadminCompany): Handler[] => [
   (x) => (x.method === "GET" && x.path === "/organizations" ? json(200, [NORTH]) : undefined),
@@ -207,7 +208,7 @@ describe("ссылка приглашения, перевыпуск и возв�
 
   it("активному владельцу «Перевыпустить доступ» даёт ссылку сброса пароля", async () => {
     const calls = mockApi(
-      (c) => (c.method === "POST" && c.path === "/users/u1/reset-invite" ? json(201, { id: "i3", ...LINK }) : undefined),
+      (c) => (c.method === "POST" && c.path === "/users/u1/reset-password-link" ? json(201, RESET) : undefined),
       ...base(company(ACTIVE)),
     );
     const u = await openCompanies();
@@ -216,8 +217,8 @@ describe("ссылка приглашения, перевыпуск и возв�
 
     const dialog = await screen.findByRole("dialog", { name: /Вернуть доступ: Denso Service/ });
     expect(within(dialog).getByText(/задаст новый пароль/)).toBeInTheDocument();
-    expect(within(dialog).getByText(LINK.invite_url)).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/users/u1/reset-invite")?.method).toBe("POST");
+    expect(within(dialog).getByText(RESET.reset_url)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/users/u1/reset-password-link")?.method).toBe("POST");
   });
 
   it("в карточке сети: «Ссылка» и «Перевыпустить» у приглашений, «Вернуть доступ» у сотрудников", async () => {
@@ -234,7 +235,7 @@ describe("ссылка приглашения, перевыпуск и возв�
     const calls = mockApi(
       (c) => (c.method === "GET" && c.path === "/companies/c1" ? json(200, detail) : undefined),
       (c) => (c.method === "GET" && c.path === "/invites/i1/link" ? json(200, LINK) : undefined),
-      (c) => (c.method === "POST" && c.path === "/users/u1/reset-invite" ? json(201, { id: "i5", ...LINK }) : undefined),
+      (c) => (c.method === "POST" && c.path === "/users/u1/reset-password-link" ? json(201, RESET) : undefined),
       ...base(company(ACTIVE)),
     );
     const u = await openCompanies();

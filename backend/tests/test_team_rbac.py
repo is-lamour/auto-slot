@@ -297,7 +297,7 @@ async def test_revoke_invite_scoped_to_owner_zone(client, session, net):
     assert await session.scalar(select(func.count()).select_from(Invite)) == 0
 
 
-async def test_dismissal_revokes_session_instantly_and_restore_brings_it_back(client, session, net):
+async def test_dismissal_revokes_session_instantly_and_restore_needs_a_new_login(client, session, net):
     headers = user_headers(net.master_a)
     assert (await client.get(BOOKINGS, params=DAY, headers=headers)).status_code == 200
 
@@ -307,7 +307,10 @@ async def test_dismissal_revokes_session_instantly_and_restore_brings_it_back(cl
 
     on = await client.patch(f"{TEAM}/users/{net.master_a.id}", json={"is_active": True}, headers=user_headers(net.owner))
     assert on.status_code == 200
-    assert (await client.get(BOOKINGS, params=DAY, headers=headers)).status_code == 200
+    # Увольнение подняло token_version: старый JWT после восстановления не оживает, нужен новый вход
+    assert (await client.get(BOOKINGS, params=DAY, headers=headers)).status_code == 401
+    await session.refresh(net.master_a)
+    assert (await client.get(BOOKINGS, params=DAY, headers=user_headers(net.master_a))).status_code == 200
 
 
 async def test_dismissal_guards(client, session, net):

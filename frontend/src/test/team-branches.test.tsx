@@ -312,7 +312,7 @@ describe("раздел «Команда»", () => {
     const u = userEvent.setup();
     renderAt("/admin/team");
 
-    await u.click(await screen.findByRole("button", { name: "Отозвать" }));
+    await u.click(await screen.findByRole("button", { name: "Отозвать приглашение" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/admin/team/invites/i1")).toBe(true));
   });
 

@@ -49,6 +49,18 @@ class InviteCreated(BaseModel):
     expires_at: datetime
 
 
+class InviteLink(BaseModel):
+    """Ссылка живого приглашения, показанная повторно."""
+
+    invite_url: str
+    expires_at: datetime
+
+
+class ResetPasswordLink(BaseModel):
+    reset_url: str = Field(description="<ADMIN_BASE_URL>/auth/reset-password?token=…  Одноразовая, показывается один раз")
+    expires_at: datetime
+
+
 class TeamOut(BaseModel):
     users: list[UserOut]
     invites: list[InviteOut]

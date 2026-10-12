@@ -11,6 +11,7 @@ from app.core.errors import (
     Conflict,
     InvalidInvite,
     InvalidRequest,
+    InvalidResetLink,
     PhoneAlreadyRegistered,
     RateLimited,
     Unauthorized,
@@ -41,8 +42,11 @@ def build_login_url(token: str) -> str:
 PURPOSE_LOGIN = "login"  # вход по ссылке из бота
 PURPOSE_IMPERSONATE = "impersonate"  # вход суперадмина: короткая вкладочная сессия
 PURPOSE_TELEGRAM_LINK = "telegram_link"  # привязка Telegram-аккаунта к сотруднику (не вход)
+PURPOSE_PASSWORD_RESET = "password_reset"  # одноразовая ссылка сброса пароля (не вход)
+LOGIN_PURPOSES = (PURPOSE_LOGIN, PURPOSE_IMPERSONATE)
 TELEGRAM_LINK_PREFIX = "ulink_"  # t.me/<бот>?start=ulink_<токен>
 TELEGRAM_LINK_TTL_MINUTES = 15
+PASSWORD_RESET_TTL_MINUTES = 24 * 60
 
 
 @dataclass
@@ -129,8 +133,8 @@ async def _live_token_row(
 
 async def _target_of(session: AsyncSession, row: AdminLoginToken) -> LoginTarget:
     """Цель токена, если она всё ещё пускается (иначе Unauthorized)."""
-    if row.purpose == PURPOSE_TELEGRAM_LINK:
-        raise Unauthorized(INVALID_LINK)  # это не ссылка входа
+    if row.purpose not in LOGIN_PURPOSES:
+        raise Unauthorized(INVALID_LINK)  # привязка Telegram и сброс пароля — не ссылки входа
     if row.organization_id is not None:
         org = await session.get(Organization, row.organization_id)
         # чат отвязан или СТО отключено после выдачи ссылки
@@ -252,8 +256,109 @@ def token_for_user(user: User, *, impersonated: bool = False) -> tuple[str, int]
         role=user.role.value,
         company_id=user.company_id,
         organization_id=user.organization_id,
+        token_version=user.token_version or 0,
         impersonated=impersonated,
     )
+
+
+# ───────────────────── сессии, сброс пароля, удаление сотрудника ─────────────────────
+
+INVALID_RESET_LINK = "Ссылка сброса пароля недействительна или устарела. Попросите отправить новую"
+FORGOT_PASSWORD_MESSAGE = (
+    "Если к номеру привязан Telegram, бот отправил ссылку. "
+    "Не пришла — обратитесь к владельцу СТО или администратору"
+)
+# Запросы «Забыли пароль?» на один номер: ответ всегда одинаковый, лишние просто не доходят до бота
+_FORGOT_LIMIT = 3
+_FORGOT_WINDOW = 15 * 60
+
+
+def _forgot_requests() -> SlidingWindowLimiter:
+    return _limiters.setdefault("forgot_password_phone", SlidingWindowLimiter(_FORGOT_LIMIT, _FORGOT_WINDOW))
+
+
+def build_reset_url(token: str) -> str:
+    return f"{get_settings().admin_base_url.rstrip('/')}/auth/reset-password?token={token}"
+
+
+async def revoke_sessions(session: AsyncSession, user: User) -> None:
+    """Все выданные JWT сотрудника перестают приниматься; неиспользованные ссылки входа тоже гаснут."""
+    user.token_version = (user.token_version or 0) + 1
+    await session.execute(
+        delete(AdminLoginToken).where(
+            AdminLoginToken.user_id == user.id, AdminLoginToken.purpose.in_(LOGIN_PURPOSES)
+        )
+    )
+    await session.flush()
+
+
+async def issue_password_reset(
+    session: AsyncSession, user: User, *, now: datetime | None = None
+) -> tuple[str, datetime]:
+    """Одноразовая ссылка сброса пароля на 24 часа; прежняя ссылка сотрудника гаснет.
+    Возвращает (ссылка, срок действия). В БД лежит только SHA-256 токена."""
+    now = now or datetime.now(timezone.utc)
+    token, ttl = await issue_user_token(
+        session, user, purpose=PURPOSE_PASSWORD_RESET, ttl_minutes=PASSWORD_RESET_TTL_MINUTES, now=now
+    )
+    return build_reset_url(token), now + timedelta(minutes=ttl)
+
+
+async def _reset_target(session: AsyncSession, token: str, now: datetime, *, lock: bool) -> tuple[AdminLoginToken, User]:
+    query = select(AdminLoginToken).where(AdminLoginToken.token_hash == hash_token(token))
+    if lock:
+        query = query.with_for_update()
+    row = await session.scalar(query)
+    if row is None or row.used_at is not None or row.expires_at <= now or row.purpose != PURPOSE_PASSWORD_RESET:
+        raise InvalidResetLink(INVALID_RESET_LINK)
+    user = await session.get(User, row.user_id) if row.user_id else None
+    # Уволенному пароль не меняем: войти он всё равно не сможет
+    if user is None or not user.is_active:
+        raise InvalidResetLink(INVALID_RESET_LINK)
+    return row, user
+
+
+async def preview_password_reset(session: AsyncSession, token: str, *, now: datetime | None = None) -> User:
+    """Чей пароль задаст ссылка — без расхода токена."""
+    _row, user = await _reset_target(session, token, now or datetime.now(timezone.utc), lock=False)
+    return user
+
+
+async def reset_password(
+    session: AsyncSession, *, token: str, password: str, now: datetime | None = None
+) -> User:
+    """Задаёт новый пароль по одноразовой ссылке. Строка берётся FOR UPDATE (ссылка срабатывает один раз);
+    все прежние сессии и ссылки входа сотрудника отзываются."""
+    now = now or datetime.now(timezone.utc)
+    row, user = await _reset_target(session, token, now, lock=True)
+    user.password_hash = await hash_password_async(password)
+    row.used_at = now
+    await revoke_sessions(session, user)
+    return user
+
+
+async def request_password_reset(session: AsyncSession, phone: str) -> tuple[User, str] | None:
+    """«Забыли пароль?»: ссылка сброса для сотрудника с привязанным Telegram, иначе None.
+    Вызывающий отвечает одинаково в обоих случаях — по ответу нельзя узнать, есть ли такой номер."""
+    try:
+        normalized = normalize_phone(phone)
+    except ValueError:
+        return None
+    if get_settings().rate_limit_enabled and _forgot_requests().hit(normalized) is not None:
+        return None
+    user = await session.scalar(select(User).where(User.phone == normalized))
+    if user is None or user.telegram_user_id is None or not await user_can_login(session, user):
+        return None
+    url, _expires_at = await issue_password_reset(session, user)
+    return user, url
+
+
+async def delete_user(session: AsyncSession, user: User) -> None:
+    """Удаляет аккаунт навсегда: его приглашения «вернуть доступ» — явно, ссылки входа — каскадом в БД.
+    Записи клиентов на сотрудника не ссылаются и остаются. Номер телефона и Telegram освобождаются."""
+    await session.execute(delete(Invite).where(Invite.user_id == user.id))
+    await session.delete(user)
+    await session.flush()
 
 
 # ───────────────────────────── приглашения ─────────────────────────────
@@ -310,6 +415,33 @@ async def issue_invite(
     return invite, token
 
 
+def recover_invite_token(invite: Invite) -> str:
+    """Токен приглашения для повторного показа ссылки. Он пересчитывается из JWT_SECRET и id; если секрет
+    сменился или приглашение выдано со случайным токеном (старые приглашения владельцев) — нужно перевыпустить."""
+    token = derive_invite_token(invite.id)
+    if hash_token(token) != invite.token_hash:
+        raise Conflict("Эту ссылку восстановить нельзя: перевыпустите приглашение")
+    return token
+
+
+async def reissue_invite(session: AsyncSession, old: Invite) -> tuple[Invite, str]:
+    """Отзывает приглашение и выдаёт такое же новое (те же роль, область, права, телефон) с новым сроком."""
+    new, token = await issue_invite(
+        session,
+        role=old.role,
+        company_id=old.company_id,
+        organization_id=old.organization_id,
+        phone=old.phone,
+        full_name=old.full_name,
+        title=old.title,
+        permissions=list(old.permissions or []),
+        user_id=old.user_id,
+        derive=True,
+    )
+    await session.execute(delete(Invite).where(Invite.id == old.id))
+    return new, token
+
+
 async def _load_invite(
     session: AsyncSession, token: str, now: datetime, *, lock: bool
 ) -> tuple[Invite, Organization | None, Company | None]:
@@ -361,7 +493,8 @@ async def accept_invite(
             raise InvalidInvite(INVALID_INVITE)
         existing.password_hash = await hash_password_async(password)
         invite.used_at = now
-        await session.flush()
+        # Пароль сменился — прежние сессии больше не действуют
+        await revoke_sessions(session, existing)
         return existing
 
     if invite.phone is not None:

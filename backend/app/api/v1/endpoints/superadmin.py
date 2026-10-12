@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, ConfigDict
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,13 +14,15 @@ from app.core.database import get_session
 from app.core.errors import Conflict, NotFound, Unauthorized
 from app.core.rate_limit import failure_guard, rate_limit
 from app.core.security import create_superadmin_token, is_valid_superadmin_token
-from app.models import Company, Invite, Organization, User
+from app.models import Company, Invite, Organization, User, UserRole
 from app.schemas.superadmin import (
+    AccountInvite,
+    Accounts,
+    AccountUser,
     CompanyCreate,
     CompanyDetail,
     CompanyListItem,
     CompanyPatch,
-    InviteLink,
     OrganizationCreate,
     OrganizationCreated,
     OrganizationDeletionImpact,
@@ -33,7 +35,7 @@ from app.schemas.superadmin import (
     SuperadminLogin,
     UserPatch,
 )
-from app.schemas.team import InviteCreated, OwnerInviteCreate, UserOut
+from app.schemas.team import InviteCreated, InviteLink, OwnerInviteCreate, ResetPasswordLink, UserOut
 from app.services import auth_service, company_service, organization_service, team_service
 
 _bearer = HTTPBearer(auto_error=False, description="SUPERADMIN_API_KEY из окружения сервера (для curl и скриптов)")
@@ -509,3 +511,99 @@ async def create_reset_invite(user_id: uuid.UUID, session: AsyncSession = Depend
     invite, token = await company_service.issue_reset_invite(session, user_id)
     await session.commit()
     return InviteCreated(id=invite.id, invite_url=auth_service.build_invite_url(token), expires_at=invite.expires_at)
+
+
+# ───────────────────────────── пользователи и доступы ─────────────────────────────
+
+
+@router.get(
+    "/users",
+    response_model=Accounts,
+    summary="Все аккаунты и неиспользованные приглашения; фильтры: роль, СТО, сеть, активность, поиск",
+)
+async def list_users(
+    role: UserRole | None = None,
+    organization_id: uuid.UUID | None = None,
+    company_id: uuid.UUID | None = None,
+    is_active: bool | None = None,
+    q: str | None = Query(default=None, max_length=100, description="Имя или цифры телефона"),
+    session: AsyncSession = Depends(get_session),
+) -> Accounts:
+    users, invites = await company_service.list_accounts(
+        session,
+        role=role,
+        organization_id=organization_id,
+        company_id=company_id,
+        is_active=is_active,
+        q=q.strip() if q and q.strip() else None,
+    )
+    orgs = await team_service.org_names(
+        session, {u.organization_id for u in users} | {i.organization_id for i in invites}
+    )
+    companies = await company_service.company_names(session)
+    now = datetime.now(timezone.utc)
+    return Accounts(
+        users=[
+            AccountUser(
+                **team_service.user_out(u, orgs).model_dump(),
+                company_name=companies.get(u.company_id) if u.company_id else None,
+            )
+            for u in users
+        ],
+        invites=[
+            AccountInvite(
+                **team_service.invite_out(i, orgs).model_dump(),
+                company_name=companies.get(i.company_id) if i.company_id else None,
+                status="pending" if i.expires_at > now else "expired",
+            )
+            for i in invites
+        ],
+    )
+
+
+@router.post(
+    "/users/{user_id}/reset-password-link",
+    response_model=ResetPasswordLink,
+    status_code=status.HTTP_201_CREATED,
+    summary="Одноразовая ссылка сброса пароля (24 часа): пользователь задаёт новый пароль, старые сессии гаснут",
+    responses={409: {"description": "Пользователь отключён"}},
+)
+async def create_reset_password_link(
+    user_id: uuid.UUID, session: AsyncSession = Depends(get_session)
+) -> ResetPasswordLink:
+    url, expires_at = await company_service.reset_password_link(session, user_id)
+    await session.commit()
+    return ResetPasswordLink(reset_url=url, expires_at=expires_at)
+
+
+@router.post(
+    "/users/{user_id}/revoke-sessions",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Принудительно разлогинить: все выданные JWT и ссылки входа пользователя перестают работать",
+)
+async def revoke_user_sessions(user_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Response:
+    await company_service.revoke_user_sessions(session, user_id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/users/{user_id}/telegram",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Сбросить привязку Telegram: пользователь привяжет свой аккаунт заново из профиля",
+)
+async def unlink_user_telegram(user_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Response:
+    await company_service.unlink_user_telegram(session, user_id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/users/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить аккаунт навсегда (в том числе владельца); записи клиентов остаются, телефон освобождается",
+)
+async def delete_user(user_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> Response:
+    await company_service.delete_user(session, user_id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

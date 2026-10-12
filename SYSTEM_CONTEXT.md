@@ -512,3 +512,74 @@ This closes the "NOT verified (only possible on the real VPS)" list of section 2
 3. **Pilot:** the first real STO, using `docs/MANUAL_FOR_FOUNDER.md` and `docs/MANUAL_FOR_AUTO_SERVICE.md`; collect feedback.
 4. **Product backlog:** the top-5 of `docs/PRODUCT_AUDIT.md`, then the "Not in this sprint" lists of sections 20–22 (password change / reset, hiding client phones in Telegram, audit log).
 5. **Technical debt** (section 24, "Still open"): master JWT in `localStorage` not revoked by a password change, login lockout of a known phone, bind token stored in plaintext, Caddy image as root and no container memory limits, Playwright not in CI, image build on the server.
+
+## 29. Access recovery: delete staff, re-copy / reissue invites, password reset links, session revocation (`token_version`), superadmin "Пользователи и доступы", migration 0016 (2026-10-12)
+**Branch:** `feat/access-recovery`, cut from `main` (so it does not contain section 28 / `chore/setup-ci-pipeline`: ruff config, `scripts/check.*`, `CONTRIBUTING.md`; whichever branch merges second gets a trivial conflict at the end of this file). The landing-page task is paused for this work.
+**Metrics:** backend pytest **851** (803 + 48 new in `tests/test_access_recovery.py`), frontend vitest **466** (437 + 29 new in `src/test/access-recovery.test.tsx`), `tsc --noEmit`, `vite build`, Playwright E2E **14** (all pass unchanged; no new scenario), `alembic check` clean; migration `0016` (head) round-tripped (`downgrade 0015` -> `upgrade head`). `ruff check` with the config of the CI branch: no findings in the changed files (the 5 remaining ones are old and already fixed in `chore/setup-ci-pipeline`). Deliberately adapted existing tests: `test_team_rbac` (dismiss -> restore no longer revives the old JWT), `test_impersonation` (an owner-issued invite link is now recoverable: 200 instead of 409), vitest `team-branches` (the button is now "Отозвать приглашение"), `superadmin-owner` (reset goes to `/reset-password-link`).
+
+### What the request assumed vs. what the code has (agreed with the owner before coding)
+- There is **no Master/Employee entity and no link from `bookings` to a user** (a booking points at STO, bay, service; `status_actor` is a plain string). So "delete only if there are no bookings" cannot be computed and is not needed: deleting a user never touches booking history.
+- There is **no "pending employee"**: before registration only an `invites` row exists; the `users` row appears on accept. The perceived "stuck employee" was a live invite whose link had been lost.
+- The superadmin is not a JWT role but a separate auth (key / `autoslot_sa` cookie) on `/superadmin/*`; the cabinet lives on `/admin/*`.
+
+### Decisions (all five recommended options were accepted)
+1. **Delete vs. dismiss.** Hard delete is available for any non-OWNER employee (owner of the STO / `team:manage`) and for any user incl. owners (superadmin). "Уволить" (`is_active=false`) stays as the soft, restorable archive. Revoking an invite = deleting the draft (unchanged).
+2. **Routes and codes.** Existing convention kept: `/admin/team/...` and `/superadmin/users/...` (not `/sto/employees/...`). Foreign or unknown ids answer **404**, not 403 (indistinguishable from "does not exist", as everywhere in `/admin/*`). 403 remains for "yourself", "an OWNER", "rights wider than yours", "no `team:manage`".
+3. **Reset token.** New one-time link `<ADMIN_BASE_URL>/auth/reset-password?token=…`, 24 h. The old `POST /superadmin/users/{id}/reset-invite` still works (backward compatibility, used by one E2E), but the UI no longer calls it.
+4. **"Забыли пароль?"** One neutral answer for any phone (no user enumeration).
+5. **Telegram in the superadmin panel.** Only "Сбросить привязку"; the employee links the right account again from "Профиль". No manual Telegram id input.
+
+### Schema (migration `0016`)
+- `users.token_version` `INTEGER NOT NULL DEFAULT 0`. Nothing else: reset tokens reuse `admin_login_tokens` with a new `purpose = 'password_reset'` (SHA-256 only, single use, `FOR UPDATE` on consume). No FK changes; user deletion deletes `invites.user_id` rows explicitly, login tokens go by the existing `ON DELETE CASCADE`. Downgrade deletes `password_reset` tokens first (older code would treat them as login links).
+
+### Sessions (`core/security.py`, `api/deps.py`, `services/auth_service.py`)
+- User JWT (v=2) carries `tv` = `users.token_version`; `get_principal` rejects a mismatch with 401. **A JWT without `tv` counts as version 0**, so the deploy logs nobody out.
+- `auth_service.revoke_sessions(user)` = `token_version += 1` + delete unused `login`/`impersonate` tokens of the user. Called on: password reset by link, accepting a reset invite, dismissal / disabling (`is_active=false`, both cabinet and superadmin: restoring no longer revives old JWTs, the person logs in again), superadmin "Разлогинить". Support (tab) sessions of that user die too.
+- Not covered: the legacy Telegram session of an STO (JWT with `sub = organization_id`, no user). It is still revoked only by unbinding the chat or disabling the STO.
+- `_target_of` now accepts only `login` / `impersonate` purposes: a `password_reset` (or `telegram_link`) token is never a login link, and a login token is never accepted by `/reset-password`.
+
+### Endpoints
+- **Cabinet, `team:manage`** (guard `team_service._manageable_user`: in the caller's zone, not yourself, not an OWNER, rights not wider than the caller's):
+  - `GET /admin/team/invites/{id}/link` -> `{invite_url, expires_at}`. Owner-issued invites now use the derivable token (`derive=True`, HMAC of `JWT_SECRET` + invite id), so the link can be shown again while the DB still stores only its hash. Invites created before this change (random token) or after a `JWT_SECRET` change -> `409`, the UI says to generate a new link.
+  - `POST /admin/team/invites/{id}/reissue` -> 201 `InviteCreated`: same scope / phone / name / title / permissions, new token, TTL restarts (`INVITE_TTL_HOURS`, 48), the old link dies.
+  - `DELETE /admin/team/invites/{id}`: unchanged (revoke = delete the draft).
+  - Link and reissue are refused (403) for OWNER invites (issued only by the superadmin), for invites with rights wider than the caller's, and for reset invites of users the caller may not manage: a link equals access.
+  - `POST /admin/team/users/{id}/reset-password-link` -> 201 `{reset_url, expires_at}` (409 for a dismissed user; a new link replaces the previous one).
+  - `DELETE /admin/team/users/{id}` -> 204. Phone and Telegram id become free; bookings stay; logged (`Team user deleted`).
+- **Public** (`/admin/auth`):
+  - `POST /reset-password/preview {token}` -> `{full_name}` (does not consume), `POST /reset-password {token, password}` -> 204; invalid / expired / used / dismissed user -> `404 invalid_reset_link`; weak password -> 422 and the link is not burnt. Limit 20/min/IP. After success the page sends the user to the normal login (no auto-login).
+  - `POST /forgot-password {phone}` -> always 200 `{message}` with the same text. A link is sent by the bot (`TelegramService.send_password_reset`, as a background task after the response, never raises) only if the user exists, may log in and has `telegram_user_id`. Limits: 5/min/IP (429) plus a silent 3 per 15 min per phone.
+- **Superadmin:**
+  - `GET /superadmin/users?role=&organization_id=&company_id=&is_active=&q=` -> `{users, invites}`: users with `company_name`; invites = unused non-reset invites incl. expired, with `status: pending|expired`. With `is_active` set, invites are omitted. `q` = name substring or phone digits. Capped at 500 rows per list, newest first, no pagination.
+  - `POST /superadmin/users/{id}/reset-password-link` (409 if disabled), `POST .../revoke-sessions` -> 204, `DELETE .../telegram` -> 204, `DELETE /superadmin/users/{id}` -> 204 (owners too; the STO / network simply has no such owner afterwards; logged).
+  - `POST /superadmin/invites/{id}/reissue` now also accepts an **expired** unused invite. `PATCH /superadmin/users/{id}` is unchanged in shape, but disabling revokes sessions.
+
+### Role model after this sprint
+| Action | Employee (no `team:manage`) | `team:manage` (non-owner) | OWNER of the STO / network, Telegram STO session | Superadmin |
+|---|---|---|---|---|
+| Invite, revoke invite | no | own branch, rights <= own | own zone | owners only (`/superadmin/invites`) |
+| Re-copy / reissue invite link | no | own branch, rights <= own, not OWNER invites | own zone, not OWNER invites | any invite |
+| Dismiss / restore, title, permissions | no | own branch, users with rights <= own | own zone, non-owners | enable / disable anyone |
+| Password reset link | no | same as above | own zone, non-owners | anyone |
+| Hard delete a user | no | same as above | own zone, non-owners | anyone incl. owners |
+| Revoke sessions, reset Telegram link | no | no | no (dismiss + restore revokes sessions) | anyone |
+| Own forgotten password | bot link if Telegram is linked, otherwise asks the owner / administrator | same | same | n/a |
+
+Nobody can act on themselves or on an OWNER through `/admin/team` (owners are handled by the superadmin).
+
+### Frontend
+- `/admin/team` (`pages/admin/TeamPage.tsx`): each pending invite has "Скопировать ссылку" (fetches the link and copies it; if the clipboard is unavailable the link opens in a dialog; 409 -> hint to generate a new one), "Сгенерировать новую ссылку", "Отозвать приглашение" (OWNER invites: revoke only). Each employee row has a "•••" menu (`ActionMenu`): "Сбросить пароль" (active users; link dialog with copy) and "Удалить сотрудника…" (confirmation dialog that points to "Уволить" as the soft option). "Права", "Уволить", "Восстановить" are unchanged.
+- `/admin/login`: "Забыли пароль?" opens a panel that uses the phone typed above and shows the server's neutral answer plus the hint to contact the owner / administrator; a notice "Пароль изменён" after a reset.
+- New page `/auth/reset-password?token=` (`pages/ResetPasswordPage.tsx`): preview, new password + repeat, invalid-link state.
+- `/superadmin`: third tab "Пользователи и доступы" (`components/superadmin/UsersSection.tsx`): server-side filters (search with a 300 ms delay, role, STO, activity), accounts with badges, per-user menu (reset link, "Разлогинить", reset Telegram link, enable / disable, delete with typed-name confirmation and an extra warning for owners), invites with status and menu (copy link, reissue, revoke). "Вернуть доступ" / "Перевыпустить доступ" in the "Сети" tab now issue the new reset link.
+- API client: `api/admin.ts` (`getTeamInviteLink`, `reissueTeamInvite`, `createTeamResetLink`, `deleteTeamUser`, `previewPasswordReset`, `resetPassword`, `forgotPassword`), `api/superadmin.ts` (`listAccounts`, `createResetPasswordLink`, `revokeUserSessions`, `unlinkUserTelegram`, `deleteUser`).
+
+### Env, flags, dependencies
+None new. Reset-link TTL (24 h) and the forgot-password limits are constants in `auth_service.py`.
+
+### Verified / NOT verified
+- Verified: the two unit suites, type check, build, migration round trip, and the existing Playwright suite (local Docker Postgres on `127.0.0.1:15433`: test DB `autoslot_test`, E2E DB via `E2E_DATABASE_URL=...15433/autoslot_e2e`).
+- NOT verified: the new flows end to end in a browser (Playwright has no scenario for them; they are covered by pytest and vitest only); a real Telegram message with a reset link from the live bot (covered with the fake bot only); the new screens on a real phone; production (nothing is deployed, the migration has not been applied there).
+
+### Not in this sprint
+Changing one's own password from "Профиль"; e-mail / SMS recovery; an audit log of resets and deletions (server log only); revoking the legacy Telegram STO session through `token_version`; pagination of the users list; cleanup of expired invites and used tokens; E2E coverage of the new flows.

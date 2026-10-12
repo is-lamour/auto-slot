@@ -1,7 +1,7 @@
 import { Send } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { loginWithPassword } from "@/api/admin";
+import { forgotPassword, loginWithPassword } from "@/api/admin";
 import { ApiError } from "@/api/client";
 import { getPublicConfig } from "@/api/public";
 import { Alert } from "@/components/ui/Alert";
@@ -10,12 +10,14 @@ import { Field, Input } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { setToken } from "@/lib/adminSession";
 import { ta } from "@/lib/adminStrings";
+import { describeError } from "@/lib/errors";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
 
 /** Вход мастера: телефон + пароль (после приглашения от владельца) либо ссылка из Telegram-бота.
     Бот остаётся рабочей альтернативой: кнопка открывает его сразу с командой входа (t.me/<бот>?start=login). */
 export default function LoginPage() {
-  const expired = (useLocation().state as { expired?: boolean } | null)?.expired;
+  const state = useLocation().state as { expired?: boolean; passwordChanged?: boolean } | null;
+  const expired = state?.expired;
   const navigate = useNavigate();
   const [bot, setBot] = useState<string | null>(null);
   const [country, setCountry] = useState<CountryId>(DEFAULT_COUNTRY);
@@ -24,6 +26,32 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<{ phone?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState<{ open: boolean; busy: boolean; message?: string; error?: string }>({
+    open: false,
+    busy: false,
+  });
+
+  /** «Забыли пароль?»: сервер отвечает одинаково на любой номер — показываем его текст как есть. */
+  async function requestReset() {
+    if (!isCompletePhoneFor(country, digits)) {
+      setErrors((e) => ({ ...e, phone: ta.login.errors.phone }));
+      return;
+    }
+    setErrors((e) => ({ ...e, phone: undefined }));
+    setForgot({ open: true, busy: true });
+    try {
+      const res = await forgotPassword(toE164For(country, digits));
+      setForgot({ open: true, busy: false, message: res.message || ta.login.forgotFallback });
+    } catch (err) {
+      const error =
+        err instanceof ApiError && err.status === 429
+          ? ta.login.errors.tooMany(err.retryAfter ?? 60)
+          : err instanceof ApiError
+            ? describeError(err)
+            : ta.common.saveFailed;
+      setForgot({ open: true, busy: false, error });
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +92,7 @@ export default function LoginPage() {
       </span>
       <h1 className="text-2xl font-semibold">{ta.login.title}</h1>
       {expired && <Alert tone="info">{ta.login.expired}</Alert>}
+      {state?.passwordChanged && <Alert tone="info">{ta.login.passwordChanged}</Alert>}
 
       <form onSubmit={submit} noValidate aria-label={ta.login.formTitle} className="space-y-4">
         <Field label={ta.login.phone} error={errors.phone}>
@@ -102,7 +131,33 @@ export default function LoginPage() {
         <Button type="submit" loading={busy} className="w-full">
           {busy ? ta.login.submitting : ta.login.submit}
         </Button>
+        <button
+          type="button"
+          className="text-sm font-medium underline"
+          aria-expanded={forgot.open}
+          onClick={() => setForgot((f) => ({ ...f, open: !f.open }))}
+        >
+          {ta.login.forgot}
+        </button>
       </form>
+
+      {forgot.open && (
+        <section aria-label={ta.login.forgotTitle} className="space-y-3 rounded-lg border border-border bg-surface p-4">
+          <h2 className="font-semibold">{ta.login.forgotTitle}</h2>
+          {forgot.message ? (
+            <Alert tone="info">{forgot.message}</Alert>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{ta.login.forgotText}</p>
+              {forgot.error && <Alert>{forgot.error}</Alert>}
+              <Button variant="outline" className="w-full" loading={forgot.busy} onClick={() => void requestReset()}>
+                {forgot.busy ? ta.login.forgotSending : ta.login.forgotSubmit}
+              </Button>
+            </>
+          )}
+          <p className="text-sm text-muted-foreground">{ta.login.forgotOwnerHint}</p>
+        </section>
+      )}
 
       <div className="flex items-center gap-3 text-sm text-muted-foreground" aria-hidden>
         <span className="h-px flex-1 bg-border" />

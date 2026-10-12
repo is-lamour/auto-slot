@@ -1,7 +1,7 @@
 import { Plus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
-  createResetInvite,
+  createResetPasswordLink,
   getCompanyDetail,
   getInviteLink,
   reissueInvite,
@@ -200,10 +200,10 @@ export function CompanyDetailModal({
                             aria-label={`Вернуть доступ: ${u.full_name}`}
                             onClick={() =>
                               void run(async () => {
-                                const res = await createResetInvite(u.id);
+                                const res = await createResetPasswordLink(u.id);
                                 setLink({
                                   title: `Вернуть доступ: ${u.full_name}`,
-                                  url: res.invite_url,
+                                  url: res.reset_url,
                                   expiresAt: res.expires_at,
                                   note: "По ссылке сотрудник задаст новый пароль; имя, номер и права останутся прежними.",
                                 });
