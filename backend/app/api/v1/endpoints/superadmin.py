@@ -32,6 +32,7 @@ from app.schemas.superadmin import (
     OrganizationPatch,
     OrganizationUpdated,
     OwnerStatus,
+    SetUserPassword,
     SuperadminLogin,
     UserPatch,
 )
@@ -574,6 +575,34 @@ async def create_reset_password_link(
     url, expires_at = await company_service.reset_password_link(session, user_id)
     await session.commit()
     return ResetPasswordLink(reset_url=url, expires_at=expires_at)
+
+
+@router.post(
+    "/users/{user_id}/set-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Задать пароль вручную: старые сессии и ссылка сброса пароля гаснут (token_version + 1)",
+    responses={422: {"description": "Пароль короче 8 символов или длиннее 72 байт"}},
+)
+async def set_user_password(
+    user_id: uuid.UUID, payload: SetUserPassword, session: AsyncSession = Depends(get_session)
+) -> Response:
+    await company_service.set_user_password(session, user_id, payload.new_password)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/users/{user_id}/login-link",
+    response_model=OrganizationLoginLink,
+    summary="Одноразовая ссылка входа в кабинет пользователя любой роли (режим поддержки, сессия только во вкладке)",
+    responses={409: {"description": "Пользователь отключён или у него нет активного СТО / филиала"}},
+)
+async def create_user_login_link(
+    user_id: uuid.UUID, session: AsyncSession = Depends(get_session)
+) -> OrganizationLoginLink:
+    token, ttl, _user = await company_service.login_as_user(session, user_id)
+    await session.commit()
+    return OrganizationLoginLink(login_url=auth_service.build_login_url(token), expires_in_minutes=ttl)
 
 
 @router.post(

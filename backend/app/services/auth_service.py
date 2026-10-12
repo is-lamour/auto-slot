@@ -337,6 +337,19 @@ async def reset_password(
     return user
 
 
+async def set_password(session: AsyncSession, user: User, password: str) -> None:
+    """Пароль, заданный суперадмином вручную: все прежние сессии и ссылки входа отзываются, а висящая ссылка
+    сброса пароля гаснет — иначе она перезаписала бы только что заданный пароль."""
+    user.password_hash = await hash_password_async(password)
+    await revoke_sessions(session, user)
+    await session.execute(
+        delete(AdminLoginToken).where(
+            AdminLoginToken.user_id == user.id, AdminLoginToken.purpose == PURPOSE_PASSWORD_RESET
+        )
+    )
+    await session.flush()
+
+
 async def request_password_reset(session: AsyncSession, phone: str) -> tuple[User, str] | None:
     """«Забыли пароль?»: ссылка сброса для сотрудника с привязанным Telegram, иначе None.
     Вызывающий отвечает одинаково в обоих случаях — по ответу нельзя узнать, есть ли такой номер."""

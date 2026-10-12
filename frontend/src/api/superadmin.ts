@@ -124,6 +124,17 @@ export const listAccounts = (filter: SuperadminAccountsFilter = {}) => {
 export const createResetPasswordLink = (userId: string) =>
   authed<ResetPasswordLink>(`/users/${encodeURIComponent(userId)}/reset-password-link`, { method: "POST" });
 
+/** Задать пароль вручную: прежние сессии и ссылка сброса пароля гаснут. 422 — короче 8 символов или длиннее 72 байт. */
+export const setUserPassword = (userId: string, newPassword: string) =>
+  authed<void>(`/users/${encodeURIComponent(userId)}/set-password`, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  });
+
+/** Одноразовая ссылка входа в кабинет пользователя любой роли (режим поддержки, сессия только во вкладке). 409 — отключён. */
+export const createUserLoginLink = (userId: string) =>
+  authed<SuperadminLoginLink>(`/users/${encodeURIComponent(userId)}/login-link`, { method: "POST" });
+
 /** Принудительно разлогинить: все выданные сессии и ссылки входа пользователя перестают работать. */
 export const revokeUserSessions = (userId: string) =>
   authed<void>(`/users/${encodeURIComponent(userId)}/revoke-sessions`, { method: "POST" });

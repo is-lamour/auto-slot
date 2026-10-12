@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.phone import normalize_phone
 from app.core.regions import ALLOWED_TIMEZONES, Currency, region_for_phone
 from app.core.slug import SLUG_MAX, SLUG_MIN, check_slug_format
+from app.schemas.admin import validate_password
 from app.schemas.admin_config import PartialUpdate
 from app.schemas.team import InviteOut, UserOut
 
@@ -255,6 +256,16 @@ class UserPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     is_active: bool
+
+
+class SetUserPassword(BaseModel):
+    """Ручная установка пароля суперадмином. Те же правила длины, что и у пользовательского сброса."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    new_password: str
+
+    _password = field_validator("new_password")(validate_password)
 
 
 class OrganizationDeletionImpact(BaseModel):
