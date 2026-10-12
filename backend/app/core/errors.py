@@ -113,5 +113,12 @@ class InvalidInvite(DomainError):
     code = "invalid_invite"
 
 
+class InvalidResetLink(DomainError):
+    """Ссылка сброса пароля не найдена, просрочена, уже использована или сотрудник отключён."""
+
+    status_code = 404
+    code = "invalid_reset_link"
+
+
 class PhoneAlreadyRegistered(Conflict):
     code = "phone_already_registered"

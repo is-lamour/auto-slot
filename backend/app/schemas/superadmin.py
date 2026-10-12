@@ -227,15 +227,28 @@ class CompanyListItem(BaseModel):
     owner: OwnerStatus = OwnerStatus(state="none")
 
 
-class InviteLink(BaseModel):
-    invite_url: str
-    expires_at: datetime
-
-
 class CompanyDetail(CompanyListItem):
     branches: list[OrganizationListItem]
     users: list[UserOut]
     invites: list[InviteOut]
+
+
+class AccountUser(UserOut):
+    """Строка раздела «Пользователи и доступы»."""
+
+    company_name: str | None = None
+
+
+class AccountInvite(InviteOut):
+    """Неиспользованное приглашение в разделе «Пользователи и доступы» (в том числе просроченное)."""
+
+    company_name: str | None = None
+    status: Literal["pending", "expired"] = Field(description="expired — срок вышел: перевыпустите или удалите")
+
+
+class Accounts(BaseModel):
+    users: list[AccountUser]
+    invites: list[AccountInvite]
 
 
 class UserPatch(BaseModel):

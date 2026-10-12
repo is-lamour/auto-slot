@@ -1,11 +1,23 @@
-import { UserPlus } from "lucide-react";
+import { Copy, KeyRound, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { createTeamInvite, getTeam, revokeTeamInvite, updateTeamUser } from "@/api/admin";
+import {
+  createTeamInvite,
+  createTeamResetLink,
+  deleteTeamUser,
+  getTeam,
+  getTeamInviteLink,
+  reissueTeamInvite,
+  revokeTeamInvite,
+  updateTeamUser,
+} from "@/api/admin";
 import { ApiError } from "@/api/client";
 import { Modal } from "@/components/admin/Modal";
 import { PermissionPicker } from "@/components/admin/PermissionPicker";
 import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
+import { ActionMenu } from "@/components/superadmin/ActionMenu";
+import { InviteLinkModal } from "@/components/superadmin/InviteLinkModal";
 import { CopyButton } from "@/components/superadmin/shared";
+import { copyText } from "@/lib/tickets";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
@@ -220,6 +232,8 @@ function UserRow({
   onCancel,
   onSet,
   onEdit,
+  onResetPassword,
+  onDelete,
 }: {
   user: TeamUser;
   isSelf: boolean;
@@ -229,6 +243,8 @@ function UserRow({
   onCancel: () => void;
   onSet: (active: boolean) => void;
   onEdit: () => void;
+  onResetPassword: () => void;
+  onDelete: () => void;
 }) {
   return (
     <li className={`rounded-lg border border-border bg-surface p-3.5 ${user.is_active ? "" : "opacity-80"}`}>
@@ -262,6 +278,16 @@ function UserRow({
                 {t.dismiss}
               </Button>
             )}
+            {!confirming && (
+              <ActionMenu
+                label={t.actions(user.full_name)}
+                items={[
+                  // Уволенному пароль не сбрасывают: войти он всё равно не сможет
+                  ...(user.is_active ? [{ label: t.resetPassword, icon: <KeyRound />, onSelect: onResetPassword }] : []),
+                  { label: t.remove, icon: <Trash2 />, danger: true, onSelect: onDelete },
+                ]}
+              />
+            )}
           </div>
         )}
       </div>
@@ -282,9 +308,66 @@ function UserRow({
   );
 }
 
-function InviteRow({ invite, busy, onRevoke }: { invite: TeamInvite; busy: boolean; onRevoke: () => void }) {
+/** Подтверждение окончательного удаления сотрудника: напоминает про мягкий вариант — увольнение. */
+function DeleteUserModal({ user, onClose, onDeleted }: { user: TeamUser; onClose: () => void; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteTeamUser(user.id);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof ApiError ? describeError(err) : t.actionFailed);
+      setBusy(false);
+    }
+  }
+
+  // Пока идёт удаление, окно не закрывается: иначе результат остался бы неизвестен
+  const close = busy ? () => {} : onClose;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface p-3.5">
+    <Modal
+      title={t.removeTitle(user.full_name)}
+      onClose={close}
+      footer={
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="outline" size="md" disabled={busy} onClick={close} className="w-full sm:w-auto">
+            {t.cancel}
+          </Button>
+          <Button variant="danger" size="md" loading={busy} onClick={() => void confirm()} className="w-full sm:w-auto">
+            {busy ? t.removing : t.removeConfirm}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        <p>{t.removeText}</p>
+        <p className="text-muted-foreground">{t.removeHint}</p>
+        {error && <Alert>{error}</Alert>}
+      </div>
+    </Modal>
+  );
+}
+
+function InviteRow({
+  invite,
+  busy,
+  onCopy,
+  onReissue,
+  onRevoke,
+}: {
+  invite: TeamInvite;
+  busy: boolean;
+  onCopy: () => void;
+  onReissue: () => void;
+  onRevoke: () => void;
+}) {
+  // Приглашения владельцев выдаёт администратор платформы: их ссылку кабинет не показывает
+  const linkable = invite.role !== "OWNER";
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-surface p-3.5">
       <div className="min-w-0">
         <p className="truncate font-medium">
           {invite.full_name ?? invite.title ?? ta.roles[invite.role]}
@@ -298,9 +381,23 @@ function InviteRow({ invite, busy, onRevoke }: { invite: TeamInvite; busy: boole
           {invite.phone && ` · ${formatPhoneDisplay(invite.phone)}`} · {t.expires(formatUntil(invite.expires_at))}
         </p>
       </div>
-      <Button size="md" variant="ghost" disabled={busy} onClick={onRevoke}>
-        {t.revoke}
-      </Button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        {linkable && (
+          <>
+            <Button size="md" variant="outline" disabled={busy} onClick={onCopy}>
+              <Copy className="size-4" aria-hidden />
+              {t.copyLink}
+            </Button>
+            <Button size="md" variant="outline" disabled={busy} onClick={onReissue}>
+              <RefreshCw className="size-4" aria-hidden />
+              {t.newLink}
+            </Button>
+          </>
+        )}
+        <Button size="md" variant="ghost" disabled={busy} onClick={onRevoke}>
+          {t.revoke}
+        </Button>
+      </div>
     </li>
   );
 }
@@ -314,7 +411,26 @@ export default function TeamPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [link, setLink] = useState<{ title: string; url: string; expiresAt: string; note?: string } | null>(null);
+  const [removing, setRemoving] = useState<TeamUser | null>(null);
   const toast = useToast();
+
+  /** Ссылку берём с сервера и сразу кладём в буфер; если браузер не дал скопировать — показываем её в окне. */
+  async function copyInviteLink(invite: TeamInvite) {
+    setBusy(true);
+    setPageError(null);
+    try {
+      const res = await getTeamInviteLink(invite.id);
+      if (await copyText(res.invite_url)) toast.success(t.linkCopied);
+      else setLink({ title: t.linkAgainTitle, url: res.invite_url, expiresAt: res.expires_at });
+    } catch (err) {
+      // 409: приглашение создано до появления повторного показа — помогает только новая ссылка
+      if (err instanceof ApiError && err.status === 409) setPageError(t.linkLost);
+      else setPageError(`${t.actionFailed}: ${err instanceof ApiError ? describeError(err) : ""}`);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(action: () => Promise<unknown>, success?: string) {
     setBusy(true);
@@ -373,6 +489,18 @@ export default function TeamPage() {
                         )
                       }
                       onEdit={() => setEditing(u)}
+                      onResetPassword={() =>
+                        void run(async () => {
+                          const res = await createTeamResetLink(u.id);
+                          setLink({
+                            title: t.resetTitle(u.full_name),
+                            url: res.reset_url,
+                            expiresAt: res.expires_at,
+                            note: t.resetNote,
+                          });
+                        }, t.resetCreated)
+                      }
+                      onDelete={() => setRemoving(u)}
                     />
                   ))}
                 </ul>
@@ -383,7 +511,24 @@ export default function TeamPage() {
                 <h2 className="text-sm font-medium text-muted-foreground">{t.invites}</h2>
                 <ul className="space-y-2">
                   {invites.map((i) => (
-                    <InviteRow key={i.id} invite={i} busy={busy} onRevoke={() => void run(() => revokeTeamInvite(i.id), "Приглашение отозвано")} />
+                    <InviteRow
+                      key={i.id}
+                      invite={i}
+                      busy={busy}
+                      onCopy={() => void copyInviteLink(i)}
+                      onReissue={() =>
+                        void run(async () => {
+                          const res = await reissueTeamInvite(i.id);
+                          setLink({
+                            title: t.newLinkTitle,
+                            url: res.invite_url,
+                            expiresAt: res.expires_at,
+                            note: t.newLinkNote,
+                          });
+                        }, "Новая ссылка создана")
+                      }
+                      onRevoke={() => void run(() => revokeTeamInvite(i.id), "Приглашение отозвано")}
+                    />
                   ))}
                 </ul>
               </section>
@@ -399,6 +544,20 @@ export default function TeamPage() {
           onCreated={() => {
             reload();
             toast.success("Приглашение создано");
+          }}
+        />
+      )}
+      {link && (
+        <InviteLinkModal title={link.title} url={link.url} expiresAt={link.expiresAt} note={link.note} onClose={() => setLink(null)} />
+      )}
+      {removing && (
+        <DeleteUserModal
+          user={removing}
+          onClose={() => setRemoving(null)}
+          onDeleted={() => {
+            toast.success(t.removed(removing.full_name));
+            setRemoving(null);
+            reload();
           }}
         />
       )}

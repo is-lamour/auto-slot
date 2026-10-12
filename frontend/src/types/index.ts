@@ -540,3 +540,46 @@ export interface SuperadminInviteLink {
   invite_url: string;
   expires_at: string;
 }
+
+/* ── Восстановление доступа и раздел «Пользователи и доступы» (SYSTEM_CONTEXT.md, раздел 29) ── */
+
+/** Ссылка живого приглашения, показанная повторно */
+export type InviteLink = SuperadminInviteLink;
+
+/** Одноразовая ссылка сброса пароля: показывается один раз, действует 24 часа */
+export interface ResetPasswordLink {
+  reset_url: string;
+  expires_at: string;
+}
+
+export interface PasswordResetPreview {
+  full_name: string;
+}
+
+export interface ForgotPasswordResponse {
+  /** Один и тот же текст для любого номера */
+  message: string;
+}
+
+export interface SuperadminAccountUser extends TeamUser {
+  company_name?: string | null;
+}
+
+export interface SuperadminAccountInvite extends TeamInvite {
+  company_name?: string | null;
+  /** expired — срок вышел: перевыпустить или удалить */
+  status: "pending" | "expired";
+}
+
+export interface SuperadminAccounts {
+  users: SuperadminAccountUser[];
+  invites: SuperadminAccountInvite[];
+}
+
+export interface SuperadminAccountsFilter {
+  role?: UserRole;
+  organization_id?: string;
+  company_id?: string;
+  is_active?: boolean;
+  q?: string;
+}

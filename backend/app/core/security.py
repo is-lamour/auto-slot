@@ -98,6 +98,7 @@ class SessionClaims:
     subject_id: uuid.UUID
     is_user: bool
     impersonated: bool = False
+    token_version: int = 0  # tv; у JWT, выданных до появления версий, поля нет — это версия 0
 
 
 def create_user_token(
@@ -106,17 +107,20 @@ def create_user_token(
     role: str,
     company_id: uuid.UUID | None,
     organization_id: uuid.UUID | None,
+    token_version: int = 0,
     now: datetime | None = None,
     impersonated: bool = False,
 ) -> tuple[str, int]:
     """JWT сотрудника (v=2). role/company_id/organization_id — подсказка клиенту: сервер перечитывает их из БД
-    на каждом запросе, поэтому увольнение и смена роли действуют сразу. Возвращает (jwt, expires_in_seconds)."""
+    на каждом запросе, поэтому увольнение и смена роли действуют сразу. tv — версия сессий (users.token_version):
+    JWT со старой версией не принимается. Возвращает (jwt, expires_in_seconds)."""
     now = now or datetime.now(timezone.utc)
     ttl = _session_ttl(impersonated)
     payload = {
         "sub": str(user_id),
         "aud": AUDIENCE,
         "v": 2,
+        "tv": token_version,
         "role": role,
         "company_id": str(company_id) if company_id else None,
         "organization_id": str(organization_id) if organization_id else None,
@@ -135,9 +139,12 @@ def decode_session(token: str) -> SessionClaims:
             token, _secret(), algorithms=[ALGORITHM], audience=AUDIENCE, options={"require": ["exp", "sub"]}
         )
         return SessionClaims(
-            subject_id=uuid.UUID(payload["sub"]), is_user=payload.get("v") == 2, impersonated=bool(payload.get("imp"))
+            subject_id=uuid.UUID(payload["sub"]),
+            is_user=payload.get("v") == 2,
+            impersonated=bool(payload.get("imp")),
+            token_version=int(payload.get("tv", 0)),
         )
-    except (jwt.PyJWTError, ValueError, KeyError) as exc:
+    except (jwt.PyJWTError, ValueError, KeyError, TypeError) as exc:
         raise Unauthorized("Сессия недействительна или истекла") from exc
 
 

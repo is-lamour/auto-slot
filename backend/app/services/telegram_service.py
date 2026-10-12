@@ -343,5 +343,25 @@ class TelegramService:
                 )
                 await asyncio.sleep(delay)
 
+    async def send_password_reset(self, chat_id: int, full_name: str, reset_url: str) -> bool:
+        """Ссылка сброса пароля в личный чат сотрудника (id личного чата = id пользователя Telegram).
+        Никогда не бросает исключений: запрос «Забыли пароль?» отвечает одинаково при любом исходе."""
+        try:
+            if self.bot is None:
+                log.info("Telegram disabled: password reset link not sent")
+                return False
+            await self.bot.send_message(
+                chat_id,
+                f"🔐 <b>Сброс пароля — {e(full_name)}</b>\n\n"
+                f"{e(reset_url)}\n\n"
+                "Ссылка одноразовая и действует 24 часа. Никому её не пересылайте.\n"
+                "Если вы не запрашивали сброс, просто не открывайте её: пароль останется прежним.",
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            )
+            return True
+        except Exception:
+            log.exception("Cannot send password reset link to Telegram chat %s", chat_id)
+            return False
+
 
 telegram = TelegramService()

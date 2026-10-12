@@ -4,6 +4,7 @@
 Чужие записи неотличимы от несуществующих (404), как и везде в /admin/*.
 """
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -11,11 +12,13 @@ from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AdminPrincipal
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.permissions import ALL_PERMISSIONS, default_permissions
 from app.models import Invite, Organization, User, UserRole
 from app.schemas.team import InviteOut, TeamOut, UserOut, UserUpdate
 from app.services import auth_service
+
+log = logging.getLogger(__name__)
 
 
 def user_out(user: User, org_names: dict[uuid.UUID, str]) -> UserOut:
@@ -106,6 +109,7 @@ async def create_invite(
         raise NotFound("Филиал не найден")
     granted = default_permissions(role.value) if permissions is None else permissions
     ensure_can_grant(principal, granted)
+    # derive: ссылку можно показать повторно (токен считается из JWT_SECRET, в БД только его хэш)
     return await auth_service.issue_invite(
         session,
         role=role,
@@ -115,7 +119,40 @@ async def create_invite(
         full_name=full_name,
         title=title,
         permissions=granted,
+        derive=True,
     )
+
+
+async def _manageable_invite(session: AsyncSession, principal: AdminPrincipal, invite_id: uuid.UUID) -> Invite:
+    """Живое приглашение в зоне владельца, ссылку которого ему можно видеть (чужие id — 404).
+    Ссылка равна доступу: приглашения владельцев и права шире своих через кабинет не выдаются."""
+    now = datetime.now(timezone.utc)
+    invite = await session.scalar(
+        _live_invites(select(Invite).where(Invite.id == invite_id, _scope(Invite, principal)), now)
+    )
+    if invite is None:
+        raise NotFound("Приглашение не найдено или уже недействительно")
+    if invite.role == UserRole.OWNER:
+        raise Forbidden("Приглашения владельцев выдаёт только администратор платформы")
+    if invite.user_id is not None:
+        # «Вернуть доступ»: по этой ссылке задаётся пароль сотрудника — те же правила, что для сброса пароля
+        await _manageable_user(session, principal, invite.user_id)
+    ensure_can_grant(principal, list(invite.permissions or []))
+    return invite
+
+
+async def invite_link(session: AsyncSession, principal: AdminPrincipal, invite_id: uuid.UUID) -> tuple[Invite, str]:
+    """Повторно показать ссылку приглашения (409 — ссылку не восстановить, нужно перевыпустить)."""
+    invite = await _manageable_invite(session, principal, invite_id)
+    return invite, auth_service.recover_invite_token(invite)
+
+
+async def reissue_invite(
+    session: AsyncSession, principal: AdminPrincipal, invite_id: uuid.UUID
+) -> tuple[Invite, str]:
+    """Новая ссылка с новым сроком; прежняя перестаёт работать."""
+    invite = await _manageable_invite(session, principal, invite_id)
+    return await auth_service.reissue_invite(session, invite)
 
 
 async def revoke_invite(session: AsyncSession, principal: AdminPrincipal, invite_id: uuid.UUID) -> None:
@@ -134,10 +171,8 @@ def ensure_can_grant(principal: AdminPrincipal, permissions: list[str] | tuple[s
         raise Forbidden("Нельзя выдать права, которых нет у вас: " + ", ".join(sorted(extra)))
 
 
-async def update_user(
-    session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID, data: UserUpdate
-) -> User:
-    """Увольнение/восстановление, должность и права сотрудника в зоне владельца (чужие id — 404)."""
+async def _manageable_user(session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID) -> User:
+    """Сотрудник в зоне владельца, которым ему можно управлять (чужие id — 404)."""
     user = await session.scalar(select(User).where(User.id == user_id, _scope(User, principal)))
     if user is None:
         raise NotFound("Сотрудник не найден")
@@ -147,6 +182,14 @@ async def update_user(
         raise Forbidden("Владельца меняет только администратор платформы")
     # Тот, кто сам не владелец, не трогает сотрудников с правами шире своих
     ensure_can_grant(principal, list(user.permissions or []))
+    return user
+
+
+async def update_user(
+    session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID, data: UserUpdate
+) -> User:
+    """Увольнение/восстановление, должность и права сотрудника в зоне владельца (чужие id — 404)."""
+    user = await _manageable_user(session, principal, user_id)
 
     changes = data.model_dump(exclude_unset=True)
     if "permissions" in changes:
@@ -156,5 +199,28 @@ async def update_user(
         user.title = changes["title"]
     if "is_active" in changes:
         user.is_active = changes["is_active"]
+        if not user.is_active:
+            # Увольнение отзывает сессии: после восстановления старые JWT не оживают
+            await auth_service.revoke_sessions(session, user)
     await session.flush()
     return user
+
+
+async def delete_user(session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID) -> None:
+    """Удалить сотрудника навсегда (ошибочно добавленного). Мягкий вариант — увольнение (is_active=false)."""
+    user = await _manageable_user(session, principal, user_id)
+    log.warning(
+        "Team user deleted: id=%s org=%s by=%s", user.id, user.organization_id,
+        principal.user.id if principal.user else f"telegram:{principal.org.id}",
+    )
+    await auth_service.delete_user(session, user)
+
+
+async def reset_password_link(
+    session: AsyncSession, principal: AdminPrincipal, user_id: uuid.UUID
+) -> tuple[str, datetime]:
+    """Одноразовая ссылка сброса пароля сотрудника: владелец передаёт её лично (WhatsApp, Telegram)."""
+    user = await _manageable_user(session, principal, user_id)
+    if not user.is_active:
+        raise Conflict("Сотрудник уволен: сначала восстановите его")
+    return await auth_service.issue_password_reset(session, user)

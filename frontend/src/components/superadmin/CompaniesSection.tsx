@@ -1,6 +1,6 @@
 import { Link2, LogIn, Network, Pencil, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
-import { createResetInvite, getInviteLink, loginAsOwner, reissueInvite } from "@/api/superadmin";
+import { createResetPasswordLink, getInviteLink, loginAsOwner, reissueInvite } from "@/api/superadmin";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
@@ -99,10 +99,10 @@ export function CompaniesSection({ companies, orgs, onChanged, onCreateBranch }:
 
   const resetAccess = (c: SuperadminCompany, userId: string) =>
     act(`reset:${c.id}`, async () => {
-      const res = await createResetInvite(userId);
+      const res = await createResetPasswordLink(userId);
       setLink({
         title: `Вернуть доступ: ${c.name}`,
-        url: res.invite_url,
+        url: res.reset_url,
         expiresAt: res.expires_at,
         note: "По ссылке владелец задаст новый пароль; имя, номер и права останутся прежними.",
       });

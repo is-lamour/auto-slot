@@ -301,7 +301,7 @@ async def test_invite_link_requires_the_same_secret_and_a_live_invite(client, se
     assert (await client.get(f"{API}/invites/{created['id']}/link", headers=AUTH)).status_code == 409
     monkeypatch.setattr(get_settings(), "jwt_secret", SecretStr("j" * 40))
 
-    # приглашение, выданное владельцем (случайный токен), ссылку не восстанавливает
+    # приглашение владельца теперь тоже с пересчитываемым токеном (раздел 29): ссылку можно показать повторно
     w = await make_world(session)
     owner = await make_user(session, org=w.org, role=UserRole.OWNER)
     team = (
@@ -311,7 +311,8 @@ async def test_invite_link_requires_the_same_secret_and_a_live_invite(client, se
             headers=user_headers(owner),
         )
     ).json()
-    assert (await client.get(f"{API}/invites/{team['id']}/link", headers=AUTH)).status_code == 409
+    again = await client.get(f"{API}/invites/{team['id']}/link", headers=AUTH)
+    assert again.status_code == 200 and again.json()["invite_url"] == team["invite_url"]
 
     # использованное и неизвестное — 404
     await client.post(ACCEPT, json={"token": tok(created["invite_url"]), "full_name": "Нурлан", "phone": "+7 702 333 44 55", "password": PASSWORD})
