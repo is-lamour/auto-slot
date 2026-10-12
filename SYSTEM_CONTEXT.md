@@ -581,5 +581,9 @@ None new. Reset-link TTL (24 h) and the forgot-password limits are constants in 
 - Verified: the two unit suites, type check, build, migration round trip, and the existing Playwright suite (local Docker Postgres on `127.0.0.1:15433`: test DB `autoslot_test`, E2E DB via `E2E_DATABASE_URL=...15433/autoslot_e2e`).
 - NOT verified: the new flows end to end in a browser (Playwright has no scenario for them; they are covered by pytest and vitest only); a real Telegram message with a reset link from the live bot (covered with the fake bot only); the new screens on a real phone; production (nothing is deployed, the migration has not been applied there).
 
+### Delivery status (2026-10-12)
+- `feat/access-recovery` pushed to `origin` and merged into `main` by a local `git merge --no-ff` (merge commit `b5f8fdb`, pushed; `gh` is not installed on the work laptop, so no Pull Request was opened). No conflict: `chore/setup-ci-pipeline` (section 28) is still unmerged, the conflict at the end of this file will appear when that branch is merged.
+- **Production is NOT updated yet.** The work laptop has no SSH key for `deploy@89.207.253.46` (`Permission denied (publickey,password)`), so the owner runs the update by hand: `ssh deploy@89.207.253.46 "cd /opt/autoslot && bash scripts/update.sh"`. `update.sh` takes a `pre-update` dump first, then `git pull --ff-only` and `docker compose up -d --build` (migration `0016` is applied by the `migrate` service) and prints the rollback command. After it: check `/health`, a password login, "Команда" and the "Пользователи и доступы" tab; existing sessions must survive (JWTs without `tv` = version 0).
+
 ### Not in this sprint
 Changing one's own password from "Профиль"; e-mail / SMS recovery; an audit log of resets and deletions (server log only); revoking the legacy Telegram STO session through `token_version`; pagination of the users list; cleanup of expired invites and used tokens; E2E coverage of the new flows.
