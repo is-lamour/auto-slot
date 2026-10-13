@@ -33,6 +33,14 @@ x-backend: &backend
     ADMIN_SESSION_HOURS: ${ADMIN_SESSION_HOURS:-720}
     INVITE_TTL_HOURS: ${INVITE_TTL_HOURS:-48}
     IMPERSONATION_SESSION_HOURS: ${IMPERSONATION_SESSION_HOURS:-4}
+    # Публичный демо-вход с лендинга (POST /public/demo-login). ВАЖНО: файл .env в этот контейнер сам не попадает
+    # (у сервиса нет env_file), бэкенд видит только переменные из этого списка. Новая настройка из .env.prod.example
+    # начинает работать на сервере лишь после добавления сюда: без строки ниже DEMO_LOGIN_ENABLED=true в .env молча
+    # игнорируется (так и случилось: вход отвечал 404 при включённом флаге).
+    DEMO_LOGIN_ENABLED: ${DEMO_LOGIN_ENABLED:-false}
+    DEMO_ORG_SLUG: ${DEMO_ORG_SLUG:-test-sto}
+    DEMO_SESSION_HOURS: ${DEMO_SESSION_HOURS:-2}
+    DEMO_LINK_TTL_MINUTES: ${DEMO_LINK_TTL_MINUTES:-2}
     BOOKING_DAILY_LIMIT_PER_ORG: ${BOOKING_DAILY_LIMIT_PER_ORG:-80}
     # Технический чат для алертов (ошибки 500, сбой воркера); пусто — только логи
     ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}

@@ -725,3 +725,27 @@ Demo owner account, prices after the pilot, lead form / analytics events (the CT
 **Metrics:** backend pytest **907** (887 + 20: 18 new in `tests/test_demo_login.py`, 2 in `tests/test_seed.py`; whole suite green on the local Docker Postgres `localhost:15433/autoslot_test`), frontend vitest **504** (497 + 7: demo buttons, errors, 429, blocked pop-up, banner, `sessionFromMe`), `tsc --noEmit` clean, `npm run build` ok, `ruff` clean on the new files (the `B008` `Depends` defaults in `deps.py` are the old repo-wide style). Playwright E2E **14** not re-run (no existing scenario touches these screens). No migration.
 **Verified live (temporary uvicorn :8101 + Vite :5199 against the dev DB, stopped afterwards):** seed `--profile demo` on the existing `test-sto` created the 2 demo users and 9 demo bookings (a rerun added 0); in a mobile Chromium (390 px) landing -> tab "Для мастера" -> button -> new tab on `/admin` with the banner "Демо-режим…", only the "Записи" section, 4 bookings of today with masked phones; tab "Для владельца" -> `/admin` with Записи / Услуги / Посты / График / Команда / Настройки and the same bookings; "В архив" on a service showed "Не удалось сохранить: В демо-режиме изменение настроек недоступно" and the service stayed active.
 **NOT verified:** a real Telegram message from a demo action; production (flag off, station not seeded); the demo cabinet on a real phone; concurrent visitors on one account beyond the unit tests.
+
+## 32. Hotfix: `DEMO_LOGIN_ENABLED` never reached the production container (2026-10-13)
+**Branch:** `fix/demo-login-env`, cut from `main` (`1b40abc`).
+
+### Symptom and root cause
+After the release `1b40abc` `POST /api/v1/public/demo-login` answered `404 {"detail":"Не найдено"}` on production although the flag was "set to true"; inside the container `get_settings().demo_login_enabled` was `False`.
+- **`backend/app/core/config.py` was not the problem.** `demo_login_enabled: bool = False` is read by pydantic-settings from `os.environ` and from `.env`, names are case-insensitive, and `true / True / 1 / yes / on` are all parsed as `True` (now covered by tests).
+- **Real cause: the production stack never passes the variable to the container.** `docker-compose.prod.yml` (the file the server uses: `COMPOSE_FILE=docker-compose.prod.yml` in its `.env`) gives the `backend` / `migrate` services **no `env_file`**; they see **only the explicit `environment:` list** (`x-backend`). The server `.env` is used by Compose just to substitute `${VAR}` inside that file. `DEMO_LOGIN_ENABLED` and `DEMO_ORG_SLUG` were in the new `.env.example` / `.env.prod.example` (and the SYSTEM_CONTEXT instructions said "set it in `.env`") but **not** in the list, so they were silently dropped. The dev `docker-compose.yml` has `env_file: .env`, which is why nobody noticed locally.
+- The repository's `docker-compose.yml` and `docker-compose.override.yml` contained **no** `DEMO_*` lines (the override only remaps the DB port). Edits made to those two files on the server would not have helped anyway: with `COMPOSE_FILE=docker-compose.prod.yml` they are not used at all.
+- Smoke check note: `curl -d '{"role":"master"}'` needs `-H 'Content-Type: application/json'`, otherwise FastAPI answers 422 (not a 404).
+
+### Fix
+- `docker-compose.prod.yml`, `x-backend.environment`: `DEMO_LOGIN_ENABLED: ${DEMO_LOGIN_ENABLED:-false}`, `DEMO_ORG_SLUG: ${DEMO_ORG_SLUG:-test-sto}`, `DEMO_SESSION_HOURS: ${DEMO_SESSION_HOURS:-2}`, `DEMO_LINK_TTL_MINUTES: ${DEMO_LINK_TTL_MINUTES:-2}`, with a comment explaining the whitelist rule. Verified with `docker compose config`: `DEMO_LOGIN_ENABLED=true` in the environment renders `"true"` for both `migrate` and `backend`; unset renders `"false"`.
+- `docker-compose.yml` (dev): explicit `DEMO_LOGIN_ENABLED` and `DEMO_ORG_SLUG` lines (as requested; `env_file` already did this).
+- `.env.prod.example`: the four variables documented and the rule written next to them.
+- **Rule for the future:** every new setting that the owner is expected to switch through the server `.env` must be added to the `x-backend.environment` list of `docker-compose.prod.yml`, otherwise it is ignored.
+- Tests (`tests/test_config.py`, +16): the flag default and its truthy / falsy strings, `.env` file vs real environment precedence, and a **contract test** that the four `DEMO_*` names are present in the `x-backend` anchor of `docker-compose.prod.yml` (and the dev compose / `.env.prod.example`).
+
+**Metrics:** backend pytest `tests/test_config.py` + `tests/test_demo_login.py` **38 passed** (full suite 907 + 16 new in `test_config.py`, not re-run: the change is configuration only), frontend untouched (vitest 504), no migration.
+
+### Turning the demo on at production (order matters)
+1. Update the code (`bash scripts/update.sh`) so that the compose file passes the variables.
+2. Seed the station (idempotent): `docker compose run --rm backend python -m app.scripts.seed --slug test-sto --name "Демо СТО" --profile demo`. **No `--chat-id` on production** (the stub chat is for local use); bind a separate demo Telegram chat with the link the seed prints if Telegram messages from demo actions are wanted.
+3. Put `DEMO_LOGIN_ENABLED=true` into the server `.env` and recreate `backend` (`docker compose up -d backend`). `demo-login` answers `503 demo_unavailable` until step 2 was done.
