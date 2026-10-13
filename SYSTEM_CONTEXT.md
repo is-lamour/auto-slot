@@ -727,7 +727,7 @@ Demo owner account, prices after the pilot, lead form / analytics events (the CT
 **NOT verified:** a real Telegram message from a demo action; production (flag off, station not seeded); the demo cabinet on a real phone; concurrent visitors on one account beyond the unit tests.
 
 ## 32. Hotfix: `DEMO_LOGIN_ENABLED` never reached the production container (2026-10-13)
-**Branch:** `fix/demo-login-env`, cut from `main` (`1b40abc`).
+**Branch:** `fix/demo-login-env`, cut from `main` (`1b40abc`). Fix commit `3270084`; **merged into `main` by a local `git merge --no-ff` (merge commit `98d4cf5`, no conflicts) and pushed to `origin/main`. NOT deployed to production yet** (the owner runs the update, see below).
 
 ### Symptom and root cause
 After the release `1b40abc` `POST /api/v1/public/demo-login` answered `404 {"detail":"Не найдено"}` on production although the flag was "set to true"; inside the container `get_settings().demo_login_enabled` was `False`.
