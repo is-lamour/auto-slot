@@ -322,13 +322,16 @@ describe("цена и валюта из снимка записи", () => {
 });
 
 describe("главная страница", () => {
-  it("без демо-ссылки на несуществующее СТО", () => {
+  it("ссылки ведут только на разрешённые адреса: главная, демо-СТО, вход, WhatsApp и Telegram", () => {
     render(
       <MemoryRouter>
         <Landing />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("heading", { name: "AutoSlot" })).toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Онлайн-запись для автосервисов");
+    const allowed = /^(\/$|\/b\/test-sto|\/admin\/login|https:\/\/wa\.me\/77076501190\?text=|https:\/\/t\.me\/is_bss$|#)/;
+    for (const a of screen.getAllByRole("link")) {
+      expect(a.getAttribute("href")).toMatch(allowed);
+    }
   });
 });

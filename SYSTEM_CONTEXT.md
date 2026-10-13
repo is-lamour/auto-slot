@@ -6,7 +6,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 778 tests passing (see sections 21-22; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
-  - Frontend: 437 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Frontend: 497 tests passing (vitest; section 31 added 16), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -634,3 +634,42 @@ Options: `-Seed`, `-DryRun` (prints the plan, starts nothing), `-LanIp`, `-Backe
 
 ### Not in this sprint
 Audit table for manual password changes (server log line only, like the other superadmin actions); forcing a password change on first login; password strength meter; a Playwright scenario for the new screens.
+
+## 31. B2B landing page on `/` (2026-10-13)
+**Branch:** `feat/b2b-landing-page`, cut from `main` (`7b22af7`). **Not pushed, not merged, not deployed** (waiting for the owner's manual check and explicit approval).
+
+### What changed
+- The text stub on `/` is replaced by a conversion landing for car-service owners in Kazakhstan (calm, business-like tone). **Frontend only:** no backend change, no migration, no endpoint, no environment variable or flag, no new dependency. Existing routes (`/b/:slug`, `/admin`, `/admin/login`, `/superadmin`, `/auth/reset-password`) are untouched; `App.tsx` was not edited.
+- `pages/Landing.tsx` composes the sections inside `.client-ui` (same light/dark tokens and yellow brand as the booking page; reused `lucide-react`, Tailwind tokens, no extra CSS).
+
+### Components (`frontend/src/components/landing/`)
+| File | Role |
+|---|---|
+| `config.ts` | **Single source** of contacts, links, anchors: `DEMO_SLUG = "test-sto"`, `DEMO_BOOKING_PATH`, WhatsApp `+7 707 650 1190` (`whatsappUrl(text)`), Telegram `@is_bss`, `SECTION_IDS`, `NAV_ITEMS` |
+| `LandingHeader.tsx` | Sticky header. Below `md`: logo + WhatsApp icon + "Вход для СТО" (no burger). From `md`: anchors Возможности `#features`, Демо `#demo`, Выгода `#how`, Тарифы `#pricing` |
+| `HeroSection.tsx` | H1/subtitle from the brief; primary CTA opens `/b/test-sto` in a new tab; secondary scrolls to `#contact`; static "booking confirmed" card |
+| `RoleDemoSection.tsx` | Tabs (`role=tablist`, arrow keys / Home / End): client, master (Telegram notification card in the **real bot format** of `render_booking_message` + `booking_keyboard`), owner (static dashboard preview) |
+| `HowItWorksSection.tsx`, `FeaturesGrid.tsx`, `PricingSection.tsx` | 3 steps, 3 features, pilot offer |
+| `CtaContactSection.tsx`, `LandingFooter.tsx` | WhatsApp / Telegram buttons; copyright, Алматы, link to `/admin/login` only (no link to `/superadmin`) |
+| `LinkButton.tsx`, `Section.tsx`, `KzPlateStatic.tsx`, `icons.tsx`, `scroll.ts` | link-as-button (internal path -> SPA `Link`), section frame (`scroll-mt-16`), static KZ plate, Telegram icon, smooth scroll honouring `prefers-reduced-motion` |
+Other edits: `booking/ContactIcons.tsx` now **exports** `WhatsAppIcon`; `frontend/index.html` got `description` and `og:*` meta; `README.md` mentions the new `-Seed` behaviour.
+
+### Decisions taken with the owner (2026-10-13)
+1. Demo slug is `test-sto`, defined once in `config.ts`. Locally `start-dev.cmd -Seed` now also runs `seed --slug test-sto --name "Демо СТО"` (idempotent). **Production: `test-sto` must exist there** (the owner confirmed it should; not verified by the assistant). Demo bookings made from the landing create real bookings and a Telegram notification for whoever is bound to that station.
+2. There is no demo owner account. "Посмотреть демо-кабинет" opens WhatsApp with the text "Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot"; the owner tab shows a static preview.
+3. Pricing: "14 дней бесплатного тестового периода", no card, setup help; conditions after the pilot are discussed individually per number of bays. **No prices are shown.**
+4. The old guard test "no links on `/`" (it prevented a demo link to a non-existent station) is replaced in `sprint-guards.test.tsx` by a check that every link on `/` is one of: `/`, `/b/test-sto`, `/admin/login`, `wa.me/77076501190`, `t.me/is_bss`, `#anchor`.
+
+### Verified
+- vitest **497** (481 + 16 new in `src/test/landing.test.tsx`; the guard test in `sprint-guards.test.tsx` was rewritten, count unchanged), `tsc --noEmit` clean, `npm run build` succeeds.
+- New tests cover: exact WhatsApp URL from the brief, demo CTA `href` / `target=_blank` / `rel`, secondary CTA scroll (smooth, and instant under reduced motion), contact block links, header WhatsApp, SPA navigation to `/admin/login`, no `/superadmin` link, every nav anchor resolves to a section and scrolls to it, the three role tabs (content, bot card, owner CTA), keyboard navigation, pricing text without prices, steps/features, `/` renders the landing and an unknown path still gives the 404 page.
+- Screenshots of `/` at 360, 390, 768 and 1280 px were taken with Playwright against the Vite dev server and looked correct (no horizontal overflow, tabs fit in one row at 360 px). They are not committed.
+
+### NOT verified
+- Real phone over Wi-Fi and real WhatsApp / Telegram deep links (owner's manual check via `.\start-dev.cmd -Seed`).
+- Dark theme visually (token-based, not inspected); Lighthouse / SEO / OG preview in a messenger.
+- Backend pytest (**880**) and Playwright E2E (**14**) were not re-run: nothing they cover was touched.
+- Production: `test-sto` presence and the deploy.
+
+### Not in this sprint
+Demo owner account, prices after the pilot, lead form / analytics events (the CTA elements carry `data-cta` attributes for later), a Playwright scenario for the landing, `og:image`.

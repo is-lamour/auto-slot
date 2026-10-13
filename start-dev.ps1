@@ -8,7 +8,7 @@
 # .env не меняется. Файл сохранён в UTF-8 с BOM — иначе Windows PowerShell 5.1 портит кириллицу.
 #
 # Параметры:
-#   -Seed          накатить демо-данные (СТО nomad-auto; идемпотентно)
+#   -Seed          накатить демо-данные (СТО nomad-auto и демо-СТО test-sto для лендинга; идемпотентно)
 #   -DryRun        только показать, что будет сделано (IP, порты, ссылки), ничего не запуская
 #   -LanIp <ip>    указать адрес вручную, если автоопределение выбрало не тот адаптер
 #   -BackendPort / -FrontendPort   порты (по умолчанию 8000 и 5173)
@@ -212,6 +212,9 @@ if ($rc -ne 0) { Fail "Миграции не накатились (см. выв�
 if ($Seed) {
     Step "Демо-данные (python -m app.scripts.seed)…"
     & $VenvPython -m app.scripts.seed
+    if ($LASTEXITCODE -ne 0) { Fail "Сид завершился с ошибкой (см. вывод выше)." }
+    # Демо-СТО для кнопок лендинга (/b/test-sto; slug задан в frontend/src/components/landing/config.ts)
+    & $VenvPython -m app.scripts.seed --slug test-sto --name "Демо СТО"
     if ($LASTEXITCODE -ne 0) { Fail "Сид завершился с ошибкой (см. вывод выше)." }
 }
 

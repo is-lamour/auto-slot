@@ -1,0 +1,218 @@
+import { ArrowUpRight } from "lucide-react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cn } from "@/lib/cn";
+import { LinkButton } from "./LinkButton";
+import { Section, SectionHeading } from "./Section";
+import { DEMO_BOOKING_PATH, SECTION_IDS, WHATSAPP_OWNER_DEMO_URL } from "./config";
+
+type RoleId = "client" | "master" | "owner";
+
+interface Role {
+  id: RoleId;
+  /** Полное название: подпись вкладки на ≥ sm и accessible name */
+  label: string;
+  /** Короткая подпись, чтобы три вкладки помещались в 360 px */
+  short: string;
+  description: string;
+  cta: { label: string; href: string };
+  visual: ReactNode;
+}
+
+/* ── Превью: статичные, оформлены токенами проекта ───────────────────────── */
+
+const ClientPreview = () => (
+  <div aria-hidden className="mx-auto w-full max-w-xs rounded-2xl border border-border bg-surface p-4 shadow-lift">
+    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Запись · шаг 2 из 3</p>
+    <p className="mt-2 font-semibold">Замена масла и фильтров</p>
+    <p className="text-sm text-muted-foreground">30 мин · Подъёмник 2</p>
+    <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm font-medium">
+      {["10:00", "10:30", "11:00", "11:30", "12:00", "14:00"].map((t) => (
+        <span
+          key={t}
+          className={cn("rounded-lg border border-border py-2", t === "11:00" && "border-brand bg-brand text-brand-foreground")}
+        >
+          {t}
+        </span>
+      ))}
+    </div>
+    <div className="mt-4 flex h-12 items-center justify-center rounded-lg bg-brand font-semibold text-brand-foreground">
+      Записаться
+    </div>
+  </div>
+);
+
+/** Повторяет формат реального сообщения бота (render_booking_message + booking_keyboard). */
+const MasterPreview = () => (
+  <figure aria-label="Пример уведомления Telegram-бота" className="mx-auto w-full max-w-xs">
+    <div className="rounded-2xl rounded-bl-md border border-border bg-surface p-4 shadow-lift">
+      <p className="text-xs font-semibold text-[#1a86bb]">AutoSlot · бот</p>
+      <div className="mt-2 space-y-1 text-sm leading-snug">
+        <p className="font-semibold">🔔 Новая запись на СТО: Nomad Auto!</p>
+        <p>Услуга: Замена масла и фильтров (30 мин)</p>
+        <p>Время: Сегодня, 14:30 - 15:00</p>
+        <p>Авто: Toyota Camry, 123 ABC 02</p>
+        <p>Клиент: Асхат (+7 701 000 00 00)</p>
+        <p>Пост: Подъёмник 2</p>
+      </div>
+    </div>
+    <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-center text-sm font-medium">
+      <span className="rounded-lg border border-border bg-surface py-2">✅ Подтвердить</span>
+      <span className="rounded-lg border border-border bg-surface py-2">❌ Отклонить</span>
+      <span className="col-span-2 rounded-lg border border-border bg-surface py-2">💬 Написать в WhatsApp</span>
+    </div>
+  </figure>
+);
+
+const BAYS = [
+  { name: "Подъёмник 1", load: 85 },
+  { name: "Подъёмник 2", load: 60 },
+  { name: "Диагностика", load: 40 },
+  { name: "Развал-схождение", load: 25 },
+];
+
+const OwnerPreview = () => (
+  <div aria-hidden className="mx-auto w-full max-w-sm rounded-2xl border border-border bg-surface p-4 shadow-lift">
+    <div className="grid grid-cols-2 gap-3">
+      <div className="rounded-lg bg-muted p-3">
+        <p className="text-xs text-muted-foreground">Записей сегодня</p>
+        <p className="text-2xl font-semibold">12</p>
+      </div>
+      <div className="rounded-lg bg-muted p-3">
+        <p className="text-xs text-muted-foreground">Свободных окон</p>
+        <p className="text-2xl font-semibold">5</p>
+      </div>
+    </div>
+    <p className="mt-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">Загрузка постов</p>
+    <ul className="mt-2 space-y-3">
+      {BAYS.map((b) => (
+        <li key={b.name}>
+          <div className="flex justify-between text-sm">
+            <span>{b.name}</span>
+            <span className="font-medium">{b.load}%</span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-brand" style={{ width: `${b.load}%` }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  </div>
+);
+
+const ROLES: Role[] = [
+  {
+    id: "client",
+    label: "Для клиента",
+    short: "Клиент",
+    description:
+      "Выбор услуги, поста и времени за 40 секунд со смартфона без установки приложений. Ссылка открывается прямо из 2ГИС, Instagram или WhatsApp.",
+    cta: { label: "Открыть демо-запись клиента", href: DEMO_BOOKING_PATH },
+    visual: <ClientPreview />,
+  },
+  {
+    id: "master",
+    label: "Для мастера",
+    short: "Мастер",
+    description:
+      "Чистый список записей на смену в телефоне и мгновенные уведомления в Telegram о новом клиенте: без звонков и бумажных журналов.",
+    cta: { label: "Открыть демо-запись клиента", href: DEMO_BOOKING_PATH },
+    visual: <MasterPreview />,
+  },
+  {
+    id: "owner",
+    label: "Для владельца / управляющего",
+    short: "Владелец",
+    description:
+      "Общая загрузка всех постов, контроль записей, управление расписанием и командой: с телефона, в любой момент.",
+    cta: { label: "Посмотреть демо-кабинет", href: WHATSAPP_OWNER_DEMO_URL },
+    visual: <OwnerPreview />,
+  },
+];
+
+export function RoleDemoSection() {
+  const [active, setActive] = useState<RoleId>("client");
+  const uid = useId();
+  const tabRefs = useRef<Partial<Record<RoleId, HTMLButtonElement | null>>>({});
+  const role = ROLES.find((r) => r.id === active)!;
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = ROLES.findIndex((r) => r.id === active);
+    let next = i;
+    if (e.key === "ArrowRight") next = (i + 1) % ROLES.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + ROLES.length) % ROLES.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = ROLES.length - 1;
+    else return;
+    e.preventDefault();
+    setActive(ROLES[next].id);
+    tabRefs.current[ROLES[next].id]?.focus();
+  };
+
+  return (
+    <Section id={SECTION_IDS.demo} className="border-y border-border bg-surface/60">
+      <SectionHeading
+        title="Система глазами каждого участника"
+        lead="Посмотрите, как AutoSlot выглядит для клиента, мастера и владельца: выберите роль."
+      />
+
+      <div
+        role="tablist"
+        aria-label="Роль"
+        onKeyDown={onKeyDown}
+        className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 md:inline-grid"
+      >
+        {ROLES.map((r) => {
+          const selected = r.id === active;
+          return (
+            <button
+              key={r.id}
+              ref={(el) => {
+                tabRefs.current[r.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${uid}-tab-${r.id}`}
+              aria-selected={selected}
+              aria-controls={`${uid}-panel-${r.id}`}
+              aria-label={r.label}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setActive(r.id)}
+              className={cn(
+                "min-h-11 rounded-lg px-2 text-sm font-medium transition sm:px-4 sm:text-[15px]",
+                selected ? "bg-surface text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span className="sm:hidden">{r.short}</span>
+              <span className="hidden sm:inline">{r.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        key={role.id}
+        role="tabpanel"
+        id={`${uid}-panel-${role.id}`}
+        aria-labelledby={`${uid}-tab-${role.id}`}
+        tabIndex={0}
+        className="mt-6 grid animate-fade-up gap-8 rounded-2xl md:mt-8 lg:grid-cols-2 lg:items-center lg:gap-12"
+      >
+        <div>
+          <h3 className="text-xl font-semibold md:text-2xl">{role.label}</h3>
+          <p className="mt-3 text-base text-muted-foreground md:text-lg">{role.description}</p>
+          <LinkButton
+            href={role.cta.href}
+            target="_blank"
+            variant={role.id === "owner" ? "whatsapp" : "primary"}
+            data-cta={`demo-${role.id}`}
+            className="mt-6 w-full sm:w-auto"
+          >
+            {role.cta.label}
+            <ArrowUpRight className="size-5" aria-hidden />
+          </LinkButton>
+        </div>
+        {role.visual}
+      </div>
+    </Section>
+  );
+}
