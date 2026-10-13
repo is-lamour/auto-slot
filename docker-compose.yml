@@ -27,6 +27,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-autoslot}:${POSTGRES_PASSWORD:-autoslot}@db:5432/${POSTGRES_DB:-autoslot}
       # Обычно берётся из .env; run-mobile-test.cmd подставляет сюда адрес туннеля Cloudflare
       ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://localhost:5173}
+      # Публичный демо-вход с лендинга: из .env, по умолчанию выключен (сид: --profile demo)
+      DEMO_LOGIN_ENABLED: ${DEMO_LOGIN_ENABLED:-false}
+      DEMO_ORG_SLUG: ${DEMO_ORG_SLUG:-test-sto}
     depends_on:
       db:
         condition: service_healthy
