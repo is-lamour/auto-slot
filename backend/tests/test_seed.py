@@ -69,6 +69,7 @@ async def test_demo_station_widget_is_open_and_full_booking_cycle_works(client, 
     assert diag_slots[-1] == "19:00"  # 40 минут должны уложиться до 20:00
     assert await slots_for(client, SUNDAY, oil["id"]) == []
 
+    before = await count(session, Booking)  # профиль demo уже положил демо-записи на сегодня и завтра
     r = await client.post(
         f"{BASE}/book",
         json={
@@ -81,7 +82,7 @@ async def test_demo_station_widget_is_open_and_full_booking_cycle_works(client, 
         },
     )
     assert r.status_code == 201, r.text
-    assert await count(session, Booking) == 1
+    assert await count(session, Booking) == before + 1
     assert "10:00" in await slots_for(client, TUESDAY, oil["id"])  # три поста: слот остаётся свободным
 
 
@@ -135,3 +136,32 @@ async def test_default_profile_is_unchanged(session):
     assert [(r.start_time, r.end_time) for r in monday] == [(dt.time(9), dt.time(13)), (dt.time(14), dt.time(20))]
     org = await session.scalar(select(Organization))
     assert org.telegram_chat_id is None  # без --chat-id привязки нет, как и раньше
+
+
+async def test_demo_profile_creates_demo_users_and_bookings_idempotently(session):
+    from app.models import User
+    from app.services import demo_service
+
+    res = await ensure_station(session, SLUG, "Демо СТО", profile="demo", chat_id=STUB_CHAT)
+    assert res.demo_users and res.demo_bookings == 9
+
+    users = (await session.scalars(select(User).order_by(User.phone))).all()
+    assert [(u.full_name, u.role.value) for u in users] == [("Демо-владелец", "OWNER"), ("Демо-мастер", "MASTER")]
+    assert all(u.organization_id == res.org.id and u.is_active for u in users)
+    assert all(u.password_hash.startswith("$2") for u in users)  # случайный пароль: войти по паролю нельзя
+
+    again = await ensure_station(session, SLUG, "Демо СТО", profile="demo", chat_id=STUB_CHAT)
+    assert again.demo_users and again.demo_bookings == 0
+    assert await count(session, User) == 2
+    demo_rows = await session.scalar(
+        select(func.count()).select_from(Booking).where(Booking.client_phone.like(f"{demo_service.DEMO_PHONE_PREFIX}%"))
+    )
+    assert demo_rows == 9
+
+
+async def test_default_profile_creates_no_demo_users(session):
+    from app.models import User
+
+    res = await ensure_station(session, "nomad-auto", "Nomad Auto")
+    assert not res.demo_users
+    assert await count(session, User) == 0

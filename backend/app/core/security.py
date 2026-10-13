@@ -74,8 +74,10 @@ def is_valid_superadmin_token(token: str, key: str) -> bool:
     return hmac.compare_digest(str(payload.get("kfp", "")), _superadmin_key_fingerprint(key))
 
 
-def _session_ttl(impersonated: bool) -> timedelta:
+def _session_ttl(impersonated: bool, demo: bool = False) -> timedelta:
     settings = get_settings()
+    if demo:
+        return timedelta(hours=settings.demo_session_hours)
     return timedelta(hours=settings.impersonation_session_hours if impersonated else settings.admin_session_hours)
 
 
@@ -99,6 +101,7 @@ class SessionClaims:
     is_user: bool
     impersonated: bool = False
     token_version: int = 0  # tv; у JWT, выданных до появления версий, поля нет — это версия 0
+    demo: bool = False  # публичная демо-сессия с лендинга: ограниченные права (см. api/deps.py)
 
 
 def create_user_token(
@@ -110,12 +113,14 @@ def create_user_token(
     token_version: int = 0,
     now: datetime | None = None,
     impersonated: bool = False,
+    demo: bool = False,
 ) -> tuple[str, int]:
     """JWT сотрудника (v=2). role/company_id/organization_id — подсказка клиенту: сервер перечитывает их из БД
     на каждом запросе, поэтому увольнение и смена роли действуют сразу. tv — версия сессий (users.token_version):
     JWT со старой версией не принимается. Возвращает (jwt, expires_in_seconds)."""
     now = now or datetime.now(timezone.utc)
-    ttl = _session_ttl(impersonated)
+    impersonated = impersonated or demo  # демо-сессия — вкладочная, с отметкой imp
+    ttl = _session_ttl(impersonated, demo)
     payload = {
         "sub": str(user_id),
         "aud": AUDIENCE,
@@ -129,6 +134,8 @@ def create_user_token(
     }
     if impersonated:
         payload["imp"] = True
+    if demo:
+        payload["demo"] = True
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM), int(ttl.total_seconds())
 
 
@@ -143,6 +150,7 @@ def decode_session(token: str) -> SessionClaims:
             is_user=payload.get("v") == 2,
             impersonated=bool(payload.get("imp")),
             token_version=int(payload.get("tv", 0)),
+            demo=bool(payload.get("demo")),
         )
     except (jwt.PyJWTError, ValueError, KeyError, TypeError) as exc:
         raise Unauthorized("Сессия недействительна или истекла") from exc

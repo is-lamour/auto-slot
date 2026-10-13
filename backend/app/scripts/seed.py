@@ -5,6 +5,8 @@
 Профили данных (применяются только при создании СТО):
   default — 3 поста, 5 услуг, график Пн–Сб 09:00–20:00 с обедом (так создаётся «Nomad Auto»);
   demo    — для публичного демо с лендинга (/b/test-sto): 3 поста, 4 популярные услуги, Пн–Сб 09:00–20:00 без перерыва.
+            Профиль demo ещё и (идемпотентно, даже для уже существующего СТО) создаёт «Демо-владельца» и «Демо-мастера»
+            (вход с лендинга по POST /public/demo-login, нужен DEMO_LOGIN_ENABLED=true) и демо-записи на сегодня и завтра.
 
 Идемпотентен: если СТО со slug уже есть, данные не пересоздаются, печатается ссылка привязки Telegram.
 Виджет записи открыт только у СТО с привязанным Telegram-чатом (`online_booking`), поэтому `--chat-id`
@@ -24,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import database
 from app.core.config import get_settings
 from app.models import Organization, ScheduleRule, Service, WorkBay
+from app.services import demo_service
 
 # (название, описание, цена в тенге, длительность в минутах)
 ServiceRow = tuple[str, str | None, int, int]
@@ -71,6 +74,8 @@ class SeedResult:
     created: bool
     chat_bound: bool = False  # чат привязан именно этим запуском
     chat_conflict: bool = False  # --chat-id уже занят другой станцией (уникальный индекс)
+    demo_users: bool = False  # профиль demo: демо-сотрудники на месте (созданы сейчас или уже были)
+    demo_bookings: int = 0  # сколько демо-записей создано этим запуском
 
 
 async def ensure_station(
@@ -118,6 +123,10 @@ async def ensure_station(
         else:
             org.telegram_chat_id = chat_id
             result.chat_bound = True
+    if profile == "demo":
+        await demo_service.ensure_demo_users(session, org)
+        result.demo_users = True
+        result.demo_bookings = await demo_service.ensure_demo_bookings(session, org)
     await session.commit()
     return result
 
@@ -138,6 +147,10 @@ async def seed(slug: str, name: str, profile: str = "default", chat_id: int | No
     elif result.chat_conflict:
         print(f"ВНИМАНИЕ: чат {chat_id} уже привязан к другой станции, у {slug} привязка не заполнена")
     print(f"Онлайн-запись: {'открыта' if online else 'ЗАКРЫТА — не привязан Telegram'}")
+    if result.demo_users:
+        print(f"Демо-кабинеты: Демо-владелец и Демо-мастер готовы, демо-записей добавлено: {result.demo_bookings}")
+        if not settings.demo_login_enabled:
+            print("ВНИМАНИЕ: DEMO_LOGIN_ENABLED=false, кнопки лендинга «Войти в демо-кабинет» не работают")
     if not online:
         if settings.telegram_bot_username:
             print(f"Привязка Telegram: https://t.me/{settings.telegram_bot_username}?start={token}")

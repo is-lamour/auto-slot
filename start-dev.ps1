@@ -200,6 +200,8 @@ $origins = @("http://localhost:$FrontendPort", "http://127.0.0.1:$FrontendPort")
 if ($lan) { $origins += "http://$($lan.Ip):$FrontendPort" }
 $env:CORS_ORIGINS = "[" + (($origins | ForEach-Object { '"' + $_ + '"' }) -join ",") + "]"
 $env:PYTHONPATH = $BackendDir
+# Публичный вход в демо-кабинеты с лендинга (кнопки «Войти в демо-кабинет»): только локально; на проде включается в .env осознанно
+$env:DEMO_LOGIN_ENABLED = "true"
 
 # --- Миграции и сид ---
 Step "Миграции (alembic upgrade head)…"

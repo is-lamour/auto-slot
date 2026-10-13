@@ -12,8 +12,8 @@ export const TELEGRAM_URL = "https://t.me/is_bss";
 export const whatsappUrl = (text: string) => `https://wa.me/77076501190?text=${encodeURIComponent(text)}`;
 
 export const WHATSAPP_CONNECT_URL = whatsappUrl("Здравствуйте! Хочу подключить AutoSlot");
-export const WHATSAPP_OWNER_DEMO_URL = whatsappUrl("Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot");
-export const WHATSAPP_MASTER_DEMO_URL = whatsappUrl("Здравствуйте! Хочу посмотреть, как мастер получает записи в AutoSlot");
+/** Запасной путь, если демо-кабинет недоступен (ошибка сервера, лимит): показать вживую в WhatsApp */
+export const WHATSAPP_DEMO_FALLBACK_URL = whatsappUrl("Здравствуйте! Хочу посмотреть демо-кабинет AutoSlot");
 
 export const SECTION_IDS = {
   features: "features",

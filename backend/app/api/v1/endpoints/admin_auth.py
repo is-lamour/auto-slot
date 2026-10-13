@@ -46,7 +46,9 @@ async def verify_magic_link(
     target = await auth_service.consume_login_token(session, payload.token)
     await session.commit()
     if target.user is not None:
-        token, expires_in = auth_service.token_for_user(target.user, impersonated=target.impersonated)
+        token, expires_in = auth_service.token_for_user(
+            target.user, impersonated=target.impersonated, demo=target.demo
+        )
     else:
         token, expires_in = create_access_token(target.org.id, impersonated=target.impersonated)  # type: ignore[union-attr]
     return AccessToken(
@@ -160,6 +162,7 @@ async def me(
         permissions=[p for p in ALL_PERMISSIONS if p in principal.permissions],
         telegram_linked=bool(user and user.telegram_user_id),
         impersonated=principal.impersonated,
+        demo=principal.demo,
         user=(
             AdminUserRef(id=user.id, full_name=user.full_name, phone=user.phone, role=user.role, title=user.title)
             if user

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,8 +9,7 @@ import {
   NAV_ITEMS,
   SECTION_IDS,
   WHATSAPP_CONNECT_URL,
-  WHATSAPP_MASTER_DEMO_URL,
-  WHATSAPP_OWNER_DEMO_URL,
+  WHATSAPP_DEMO_FALLBACK_URL,
 } from "@/components/landing/config";
 import Landing from "@/pages/Landing";
 
@@ -46,8 +45,8 @@ describe("лендинг: ссылки и контакты", () => {
     expect(DEMO_SLUG).toBe("test-sto");
     expect(DEMO_BOOKING_PATH).toBe("/b/test-sto");
     expect(WHATSAPP_CONNECT_URL).toBe(WHATSAPP_URL_FROM_BRIEF);
-    expect(decodeURIComponent(WHATSAPP_OWNER_DEMO_URL.split("text=")[1])).toBe(
-      "Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot",
+    expect(decodeURIComponent(WHATSAPP_DEMO_FALLBACK_URL.split("text=")[1])).toBe(
+      "Здравствуйте! Хочу посмотреть демо-кабинет AutoSlot",
     );
   });
 
@@ -135,7 +134,7 @@ describe("лендинг: демо по ролям", () => {
     expect(cta).toHaveAttribute("target", "_blank");
   });
 
-  it("вкладка мастера: карточка Telegram и смена, без ссылки на клиентский виджет, кнопка ведёт в WhatsApp", async () => {
+  it("вкладка мастера: карточка Telegram, смена и кнопка входа в демо-кабинет (не ссылка на виджет)", async () => {
     renderLanding();
     await userEvent.click(screen.getByRole("tab", { name: "Для мастера" }));
     expect(screen.getByRole("tab", { name: "Для мастера" })).toHaveAttribute("aria-selected", "true");
@@ -147,25 +146,19 @@ describe("лендинг: демо по ролям", () => {
     expect(card).toHaveTextContent("Подтвердить");
     expect(within(panel).getByRole("region", { name: "Пример списка записей на смену" })).toHaveTextContent("Моя смена");
 
-    const links = within(panel).getAllByRole("link");
-    expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAttribute("href", WHATSAPP_MASTER_DEMO_URL);
-    expect(links[0]).toHaveAttribute("target", "_blank");
-    expect(panel.querySelector('a[href^="/b/"]')).toBeNull();
-    expect(decodeURIComponent(WHATSAPP_MASTER_DEMO_URL.split("text=")[1])).toBe(
-      "Здравствуйте! Хочу посмотреть, как мастер получает записи в AutoSlot",
-    );
+    expect(within(panel).getByRole("button", { name: /Войти в демо-кабинет мастера/ })).toBeInTheDocument();
+    expect(within(panel).getByText("Уведомления также приходят в Telegram")).toBeInTheDocument();
+    expect(within(panel).queryAllByRole("link")).toHaveLength(0); // ни /b/test-sto, ни WhatsApp
   });
 
-  it("вкладка владельца: превью загрузки постов и кнопка демо-кабинета в WhatsApp", async () => {
+  it("вкладка владельца: превью загрузки постов и кнопка входа в демо-кабинет владельца", async () => {
     renderLanding();
     await userEvent.click(screen.getByRole("tab", { name: "Для владельца / управляющего" }));
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getByText(/Общая загрузка всех постов/)).toBeInTheDocument();
     expect(panel).toHaveTextContent("Загрузка постов");
-    const cta = within(panel).getByRole("link", { name: /Посмотреть демо-кабинет/ });
-    expect(cta).toHaveAttribute("href", WHATSAPP_OWNER_DEMO_URL);
-    expect(cta).toHaveAttribute("target", "_blank");
+    expect(within(panel).getByRole("button", { name: /Войти в демо-кабинет владельца/ })).toBeInTheDocument();
+    expect(within(panel).queryAllByRole("link")).toHaveLength(0);
   });
 
   it("стрелки переключают вкладки по кругу и переносят фокус", async () => {
@@ -210,5 +203,81 @@ describe("лендинг: содержимое секций и маршруты"
     render(<App />);
     expect(screen.getByRole("heading", { name: "Страница не найдена" })).toBeInTheDocument();
     window.history.pushState({}, "", "/");
+  });
+});
+
+describe("лендинг: вход в демо-кабинеты", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  function stubTab() {
+    const tab = {
+      opener: "x" as unknown,
+      document: { title: "", body: { textContent: "" } },
+      location: { href: "" },
+      close: vi.fn(),
+    };
+    const open = vi.fn(() => tab);
+    vi.stubGlobal("open", open);
+    return { tab, open };
+  }
+
+  const tabNames = { master: "Для мастера", owner: "Для владельца / управляющего" } as const;
+
+  for (const [role, label] of [
+    ["master", /Войти в демо-кабинет мастера/],
+    ["owner", /Войти в демо-кабинет владельца/],
+  ] as const) {
+    it(`клик «${role}» запрашивает demo-login и открывает кабинет в новой вкладке`, async () => {
+      const { tab, open } = stubTab();
+      const fetchMock = vi.fn(async () => json(200, { login_url: "/admin/auth?token=abc123", expires_in_minutes: 2 }));
+      vi.stubGlobal("fetch", fetchMock);
+      renderLanding();
+      if (role !== "master") await userEvent.click(screen.getByRole("tab", { name: tabNames[role] }));
+      else await userEvent.click(screen.getByRole("tab", { name: tabNames.master }));
+
+      await userEvent.click(screen.getByRole("button", { name: label }));
+
+      await waitFor(() => expect(tab.location.href).toBe("/admin/auth?token=abc123"));
+      expect(open).toHaveBeenCalledWith("", "_blank"); // вкладка открывается синхронно по клику
+      expect(tab.opener).toBeNull();
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/v1/public/demo-login");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(String(init.body))).toEqual({ role });
+    });
+  }
+
+  it("ошибка сервера: вкладка закрывается, показывается понятный текст и запасной WhatsApp", async () => {
+    const { tab } = stubTab();
+    vi.stubGlobal("fetch", vi.fn(async () => json(503, { detail: "x", code: "demo_unavailable" })));
+    renderLanding();
+    await userEvent.click(screen.getByRole("tab", { name: tabNames.owner }));
+    await userEvent.click(screen.getByRole("button", { name: /Войти в демо-кабинет владельца/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Демо-кабинет сейчас недоступен");
+    expect(tab.close).toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Показать демо в WhatsApp" })).toHaveAttribute("href", WHATSAPP_DEMO_FALLBACK_URL);
+    expect(screen.getByRole("button", { name: /Войти в демо-кабинет владельца/ })).toBeEnabled();
+  });
+
+  it("лимит запросов (429) объясняется отдельным текстом", async () => {
+    stubTab();
+    vi.stubGlobal("fetch", vi.fn(async () => json(429, { detail: "Слишком много", code: "rate_limited" })));
+    renderLanding();
+    await userEvent.click(screen.getByRole("tab", { name: tabNames.master }));
+    await userEvent.click(screen.getByRole("button", { name: /Войти в демо-кабинет мастера/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Слишком много попыток");
+  });
+
+  it("если браузер заблокировал новую вкладку, даётся ссылка для ручного открытия", async () => {
+    vi.stubGlobal("open", vi.fn(() => null));
+    vi.stubGlobal("fetch", vi.fn(async () => json(200, { login_url: "/admin/auth?token=zzz", expires_in_minutes: 2 })));
+    renderLanding();
+    await userEvent.click(screen.getByRole("tab", { name: tabNames.master }));
+    await userEvent.click(screen.getByRole("button", { name: /Войти в демо-кабинет мастера/ }));
+    const link = await screen.findByRole("link", { name: "Открыть демо-кабинет" });
+    expect(link).toHaveAttribute("href", "/admin/auth?token=zzz");
+    expect(link).toHaveAttribute("target", "_blank");
   });
 });

@@ -74,6 +74,7 @@ class AdminMe(AdminOrganization):
     permissions: list[str] = Field(description="Что разрешено; у владельца и Telegram-сессии — все права")
     telegram_linked: bool = Field(default=False, description="Telegram-аккаунт сотрудника привязан (вход через бота)")
     impersonated: bool = Field(default=False, description="Сессия поддержки (вход суперадмина)")
+    demo: bool = Field(default=False, description="Публичная демо-сессия с лендинга: настройки менять нельзя")
     user: AdminUserRef | None = Field(description="null — вход по ссылке из Telegram (без сотрудника в БД)")
     company: CompanyRef | None
     branches: list[BranchRef] = Field(description="Филиалы, между которыми можно переключаться")

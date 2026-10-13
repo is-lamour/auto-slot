@@ -1,14 +1,15 @@
+import re
 import uuid
 from dataclasses import dataclass
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.errors import Forbidden, Unauthorized
-from app.core.permissions import ALL_PERMISSIONS
+from app.core.permissions import ALL_PERMISSIONS, CLIENTS_VIEW_PHONE
 from app.core.security import decode_session
 from app.models import Organization, User, UserRole
 
@@ -31,6 +32,29 @@ class PermissionDenied(Forbidden):
     code = "permission_denied"
 
 
+class DemoForbidden(Forbidden):
+    code = "demo_forbidden"
+
+
+DEMO_FORBIDDEN_MESSAGE = "В демо-режиме изменение настроек недоступно"
+# Что демо-сессии (JWT с claim demo) МОЖНО менять: статусы записей и быстрые записи. Всё остальное, что не читает
+# (GET/HEAD/OPTIONS), запрещено по умолчанию: новый изменяющий эндпоинт автоматически закрыт для демо.
+_DEMO_WRITE_ALLOWED = (
+    ("POST", re.compile(r"/admin/bookings/quick$")),
+    ("PATCH", re.compile(r"/admin/bookings/[0-9a-fA-F-]{36}/status$")),
+)
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def ensure_demo_may(request: Request) -> None:
+    if request.method in _SAFE_METHODS:
+        return
+    path = request.url.path
+    if any(request.method == m and rx.search(path) for m, rx in _DEMO_WRITE_ALLOWED):
+        return
+    raise DemoForbidden(DEMO_FORBIDDEN_MESSAGE)
+
+
 @dataclass
 class AdminPrincipal:
     """Кто делает запрос и в контексте какого филиала.
@@ -46,6 +70,7 @@ class AdminPrincipal:
     branch_ids: list[uuid.UUID]  # филиалы, доступные пользователю (активные)
     permissions: frozenset[str] = frozenset(ALL_PERMISSIONS)  # OWNER и Telegram-сессия: всё
     impersonated: bool = False  # вход суперадмина (режим поддержки)
+    demo: bool = False  # публичная демо-сессия: телефоны клиентов скрыты, настройки менять нельзя
 
     def has(self, permission: str) -> bool:
         return permission in self.permissions
@@ -91,12 +116,20 @@ def _user_permissions(user: User) -> frozenset[str]:
     return frozenset(user.permissions or ())
 
 
+def _session_permissions(user: User, demo: bool) -> frozenset[str]:
+    """Права сессии. В демо у посетителей общий аккаунт, а записи в нём могут содержать чужие телефоны
+    (демо-запись через виджет): право clients:view_phone снимается, на клиент уходит маска."""
+    perms = _user_permissions(user)
+    return perms - {CLIENTS_VIEW_PHONE} if demo else perms
+
+
 async def _user_principal(
     session: AsyncSession,
     user_id: uuid.UUID,
     requested: uuid.UUID | None,
     impersonated: bool,
     token_version: int = 0,
+    demo: bool = False,
 ) -> AdminPrincipal:
     user = await session.get(User, user_id)
     # Уволенный сотрудник теряет доступ немедленно, даже с неистёкшим JWT.
@@ -110,7 +143,7 @@ async def _user_principal(
             raise Unauthorized(SESSION_INVALID)
         return AdminPrincipal(
             org=org, role=user.role, user=user, company_id=org.company_id, branch_ids=[org.id],
-            permissions=_user_permissions(user), impersonated=impersonated,
+            permissions=_session_permissions(user, demo), impersonated=impersonated, demo=demo,
         )
 
     # Владелец всей сети: филиалы берём из БД, а не из токена — привязка СТО к сети может поменяться
@@ -131,11 +164,12 @@ async def _user_principal(
             raise ForbiddenBranch("Филиал недоступен")
     return AdminPrincipal(
         org=org, role=user.role, user=user, company_id=user.company_id, branch_ids=[b.id for b in branches],
-        permissions=_user_permissions(user), impersonated=impersonated,
+        permissions=_session_permissions(user, demo), impersonated=impersonated, demo=demo,
     )
 
 
 async def get_principal(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     session: AsyncSession = Depends(get_session),
     x_organization_id: str | None = Header(
@@ -147,9 +181,16 @@ async def get_principal(
     if credentials is None:
         raise Unauthorized("Требуется вход")
     claims = decode_session(credentials.credentials)
+    if claims.demo:
+        ensure_demo_may(request)  # до обращений к БД: лишнее изменение отвергается сразу
     if claims.is_user:
         return await _user_principal(
-            session, claims.subject_id, _parse_branch(x_organization_id), claims.impersonated, claims.token_version
+            session,
+            claims.subject_id,
+            _parse_branch(x_organization_id),
+            claims.impersonated,
+            claims.token_version,
+            claims.demo,
         )
     principal = await _legacy_principal(session, claims.subject_id)
     principal.impersonated = claims.impersonated

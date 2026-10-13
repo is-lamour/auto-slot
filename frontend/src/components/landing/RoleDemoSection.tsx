@@ -1,9 +1,11 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Send } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { DemoRole } from "@/api/public";
 import { cn } from "@/lib/cn";
+import { DemoLoginButton } from "./DemoLoginButton";
 import { LinkButton } from "./LinkButton";
 import { Section, SectionHeading } from "./Section";
-import { DEMO_BOOKING_PATH, SECTION_IDS, WHATSAPP_MASTER_DEMO_URL, WHATSAPP_OWNER_DEMO_URL } from "./config";
+import { DEMO_BOOKING_PATH, SECTION_IDS } from "./config";
 
 type RoleId = "client" | "master" | "owner";
 
@@ -14,7 +16,10 @@ interface Role {
   /** Короткая подпись, чтобы три вкладки помещались в 360 px */
   short: string;
   description: string;
-  cta: { label: string; href: string };
+  /** link — обычная ссылка (демо-запись клиента); demo — вход в реальный демо-кабинет через POST /public/demo-login */
+  cta: { kind: "link"; label: string; href: string } | { kind: "demo"; label: string; role: DemoRole };
+  /** Короткая пометка рядом с кнопкой */
+  note?: string;
   visual: ReactNode;
 }
 
@@ -145,7 +150,7 @@ const ROLES: Role[] = [
     short: "Клиент",
     description:
       "Выбор услуги, поста и времени за 40 секунд со смартфона без установки приложений. Ссылка открывается прямо из 2ГИС, Instagram или WhatsApp.",
-    cta: { label: "Открыть демо-запись клиента", href: DEMO_BOOKING_PATH },
+    cta: { kind: "link", label: "Открыть демо-запись клиента", href: DEMO_BOOKING_PATH },
     visual: <ClientPreview />,
   },
   {
@@ -154,7 +159,8 @@ const ROLES: Role[] = [
     short: "Мастер",
     description:
       "Чистый список записей на смену в телефоне и мгновенные уведомления в Telegram о новом клиенте: без звонков и бумажных журналов.",
-    cta: { label: "Показать кабинет мастера в WhatsApp", href: WHATSAPP_MASTER_DEMO_URL },
+    cta: { kind: "demo", label: "Войти в демо-кабинет мастера", role: "master" },
+    note: "Уведомления также приходят в Telegram",
     visual: <MasterPreview />,
   },
   {
@@ -163,7 +169,8 @@ const ROLES: Role[] = [
     short: "Владелец",
     description:
       "Общая загрузка всех постов, контроль записей, управление расписанием и командой: с телефона, в любой момент.",
-    cta: { label: "Посмотреть демо-кабинет", href: WHATSAPP_OWNER_DEMO_URL },
+    cta: { kind: "demo", label: "Войти в демо-кабинет владельца", role: "owner" },
+    note: "Посты, журнал записей и услуги. Без пароля и регистрации",
     visual: <OwnerPreview />,
   },
 ];
@@ -239,16 +246,28 @@ export function RoleDemoSection() {
         <div>
           <h3 className="text-xl font-semibold md:text-2xl">{role.label}</h3>
           <p className="mt-3 text-base text-muted-foreground md:text-lg">{role.description}</p>
-          <LinkButton
-            href={role.cta.href}
-            target="_blank"
-            variant={role.id === "client" ? "primary" : "whatsapp"}
-            data-cta={`demo-${role.id}`}
-            className="mt-6 w-full sm:w-auto"
-          >
-            {role.cta.label}
-            <ArrowUpRight className="size-5" aria-hidden />
-          </LinkButton>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+            {role.cta.kind === "demo" ? (
+              <DemoLoginButton role={role.cta.role} label={role.cta.label} />
+            ) : (
+              <LinkButton
+                href={role.cta.href}
+                target="_blank"
+                variant="primary"
+                data-cta={`demo-${role.id}`}
+                className="w-full sm:w-auto"
+              >
+                {role.cta.label}
+                <ArrowUpRight className="size-5" aria-hidden />
+              </LinkButton>
+            )}
+            {role.note && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                {role.id === "master" && <Send className="size-4 shrink-0" aria-hidden />}
+                {role.note}
+              </p>
+            )}
+          </div>
         </div>
         {role.visual}
       </div>

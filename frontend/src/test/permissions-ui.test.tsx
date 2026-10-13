@@ -434,4 +434,20 @@ describe("режим поддержки в кабинете", () => {
     await screen.findByRole("heading", { name: /Сегодня/ });
     expect(screen.queryByText(/Режим поддержки/)).not.toBeInTheDocument();
   });
+
+  it("публичная демо-сессия с лендинга: плашка «Демо-режим», а не режима поддержки", async () => {
+    mockApi(
+      meRoute(meWith({ impersonated: true, demo: true, role: "OWNER", permissions: [...ALL_PERMISSIONS] })),
+      (c) => (c.path === "/admin/bookings" ? json(200, []) : undefined),
+      refs,
+    );
+    renderAt("/admin");
+    expect(await screen.findByText(/Демо-режим: изменение настроек СТО отключено/)).toBeInTheDocument();
+    expect(screen.queryByText(/Режим поддержки/)).not.toBeInTheDocument();
+  });
+
+  it("sessionFromMe читает demo; у старого ответа без поля сессия не демо", () => {
+    expect(sessionFromMe(meWith({ demo: true })).demo).toBe(true);
+    expect(sessionFromMe(meWith({})).demo).toBe(false);
+  });
 });

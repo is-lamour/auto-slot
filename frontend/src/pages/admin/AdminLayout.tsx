@@ -1,4 +1,4 @@
-import { LifeBuoy, LogOut, UserRound } from "lucide-react";
+import { Eye, LifeBuoy, LogOut, UserRound } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Navigate, Outlet } from "react-router-dom";
 import { getMe } from "@/api/admin";
@@ -119,13 +119,22 @@ export default function AdminLayout() {
             </button>
           </div>
         </div>
-        {headerSession?.impersonated && (
+        {headerSession?.demo ? (
           <div role="status" className="border-t border-border bg-brand/15 px-4 py-2 text-sm">
             <p className="mx-auto flex max-w-3xl items-center gap-2">
-              <LifeBuoy className="size-4 shrink-0" aria-hidden />
-              <span>{ta.support.banner(headerSession.userName)}</span>
+              <Eye className="size-4 shrink-0" aria-hidden />
+              <span>{ta.demo.banner}</span>
             </p>
           </div>
+        ) : (
+          headerSession?.impersonated && (
+            <div role="status" className="border-t border-border bg-brand/15 px-4 py-2 text-sm">
+              <p className="mx-auto flex max-w-3xl items-center gap-2">
+                <LifeBuoy className="size-4 shrink-0" aria-hidden />
+                <span>{ta.support.banner(headerSession.userName)}</span>
+              </p>
+            </div>
+          )
         )}
         <AdminNav session={headerSession} />
       </header>
