@@ -13,6 +13,7 @@ export const whatsappUrl = (text: string) => `https://wa.me/77076501190?text=${e
 
 export const WHATSAPP_CONNECT_URL = whatsappUrl("Здравствуйте! Хочу подключить AutoSlot");
 export const WHATSAPP_OWNER_DEMO_URL = whatsappUrl("Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot");
+export const WHATSAPP_MASTER_DEMO_URL = whatsappUrl("Здравствуйте! Хочу посмотреть, как мастер получает записи в AutoSlot");
 
 export const SECTION_IDS = {
   features: "features",

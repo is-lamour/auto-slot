@@ -5,7 +5,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
-  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 778 tests passing (see sections 21-22; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
+  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 887 tests passing (section 31 added 7 in `tests/test_seed.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
   - Frontend: 497 tests passing (vitest; section 31 added 16), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
@@ -655,8 +655,8 @@ Audit table for manual password changes (server log line only, like the other su
 Other edits: `booking/ContactIcons.tsx` now **exports** `WhatsAppIcon`; `frontend/index.html` got `description` and `og:*` meta; `README.md` mentions the new `-Seed` behaviour.
 
 ### Decisions taken with the owner (2026-10-13)
-1. Demo slug is `test-sto`, defined once in `config.ts`. Locally `start-dev.cmd -Seed` now also runs `seed --slug test-sto --name "Демо СТО"` (idempotent). **Production: `test-sto` must exist there** (the owner confirmed it should; not verified by the assistant). Demo bookings made from the landing create real bookings and a Telegram notification for whoever is bound to that station.
-2. There is no demo owner account. "Посмотреть демо-кабинет" opens WhatsApp with the text "Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot"; the owner tab shows a static preview.
+1. Demo slug is `test-sto`, defined once in `config.ts`. Locally `start-dev.cmd -Seed` also seeds it (see "Follow-up" below: profile `demo` and a stub Telegram chat are required, otherwise the widget is closed). **Production: `test-sto` must exist there** (the owner confirmed it should; not verified by the assistant). Demo bookings made from the landing create real bookings and a Telegram notification for whoever is bound to that station.
+2. There is no demo owner account. "Посмотреть демо-кабинет" (owner) and "Показать кабинет мастера в WhatsApp" (master) open WhatsApp with the text "Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot"; the owner tab shows a static preview.
 3. Pricing: "14 дней бесплатного тестового периода", no card, setup help; conditions after the pilot are discussed individually per number of bays. **No prices are shown.**
 4. The old guard test "no links on `/`" (it prevented a demo link to a non-existent station) is replaced in `sprint-guards.test.tsx` by a check that every link on `/` is one of: `/`, `/b/test-sto`, `/admin/login`, `wa.me/77076501190`, `t.me/is_bss`, `#anchor`.
 
@@ -673,3 +673,23 @@ Other edits: `booking/ContactIcons.tsx` now **exports** `WhatsAppIcon`; `fronten
 
 ### Not in this sprint
 Demo owner account, prices after the pilot, lead form / analytics events (the CTA elements carry `data-cta` attributes for later), a Playwright scenario for the landing, `og:image`.
+
+### Follow-up (2026-10-13): `/b/test-sto` showed "Онлайн-запись временно недоступна"
+**Root cause (the first diagnosis, "no bays/services/schedule", was wrong: the seed always created them):** the widget is open only when the station has a linked Telegram chat — `online_booking = org.telegram_chat_id is not None` (`api/v1/endpoints/public.py`), and `booking_service.create_booking` refuses without it (`OnlineBookingUnavailable`). The seed never set `telegram_chat_id`. (`e2e_prepare.py` sets it for E2E.)
+
+**Fix, backend (`backend/app/scripts/seed.py`, no migration, no endpoint, no env var):**
+- New `ensure_station(session, slug, name, *, profile, chat_id)` (testable without the engine) + CLI flags `--profile default|demo` and `--chat-id N`.
+- Profile `demo` (only applied when the station is created): bays "Подъёмник 1", "Подъёмник 2", "Пост диагностики"; services "Замена масла и фильтра" 12000 ₸ / 30 min, "Диагностика ходовой части" 6000 ₸ / 40 min, "Замена тормозных колодок" 15000 ₸ / 60 min, "Переобувка R16–R17" 14000 ₸ / 60 min; Mon–Sat 09:00–20:00 without a lunch break, Sunday off, `slot_step_minutes` 30 (model default). Profile `default` (nomad-auto) is unchanged.
+- `--chat-id` **only fills an empty** `telegram_chat_id`; an existing binding is never overwritten; a chat already used by another station is reported ("ВНИМАНИЕ …") and does not crash (unique index). A rerun never recreates bays/services/rules.
+- The seed prints "Онлайн-запись: открыта / ЗАКРЫТА — не привязан Telegram" and the bind link only for an unbound station.
+- `start-dev.ps1 -Seed` runs `seed --slug test-sto --name "Демо СТО" --profile demo --chat-id 900000002` (stub chat; E2E uses `900000001`). nomad-auto is seeded as before, **without** a chat (its widget stays closed locally until you bind it).
+- **Caveat:** an already existing local `test-sto` keeps the data it was created with (profile `default`: 3 bays "Подъемник/Яма", 5 services, lunch break) and only gets the chat. For the new demo data, delete the station in `/superadmin` and rerun `-Seed`.
+- **Caveat:** with a real `TELEGRAM_BOT_TOKEN` in `.env`, a booking on the stub chat succeeds, but the notification fails: `ERROR ... Telegram API error while notifying about booking` with a traceback, repeated by the background `retry_undelivered`. This is log noise locally, not a user-visible error. Production must be bound to a real chat through the bot link printed by the seed (**not** the stub).
+
+**Fix, landing ("Для мастера" tab):** no link to `/b/test-sto` any more; a Telegram bot card (real format) plus a static "Моя смена · сегодня" list; the button "Показать кабинет мастера в WhatsApp" opens WhatsApp with "Здравствуйте! Хочу посмотреть, как мастер получает записи в AutoSlot" (`WHATSAPP_MASTER_DEMO_URL` in `config.ts`). Client tab keeps `/b/test-sto`; owner tab keeps the dashboard preview + WhatsApp.
+
+**Metrics:** backend pytest **887** (880 + 7 new in `tests/test_seed.py`, whole suite green on the local Docker Postgres `localhost:15433/autoslot_test`), frontend vitest **497** (one landing test rewritten, count unchanged), `tsc --noEmit` clean. Playwright E2E **14** not re-run (the seed CLI got only additive flags; `e2e_prepare` calls it with `--slug` as before).
+
+**Verified live (local stack, temporary uvicorn :8101 + Vite :5199, dev DB `autoslot` on :15433, both stopped afterwards):** the seed output above, `GET /public/test-sto` -> `online_booking: true`, 5 services, 20 slots 09:00–19:30 (the existing station keeps the lunch break); in a mobile Chromium (390 px) the landing client tab opened `/b/test-sto` in a new tab, no "временно недоступна" banner, service -> date/time -> name/phone/car/plate -> "Заявка отправлена" (booking is `pending`: `auto_confirm` is off). The test booking was deleted from the dev DB afterwards.
+**NOT verified:** the `demo` profile on a real browser session (covered by pytest through the HTTP API: 22 slots 09:00–19:30, 40-min diagnostics up to 19:00, a booking returns 201); a real Telegram message to a real chat; production (`test-sto` there must be bound to a real chat).
+

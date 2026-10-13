@@ -8,7 +8,7 @@
 # .env не меняется. Файл сохранён в UTF-8 с BOM — иначе Windows PowerShell 5.1 портит кириллицу.
 #
 # Параметры:
-#   -Seed          накатить демо-данные (СТО nomad-auto и демо-СТО test-sto для лендинга; идемпотентно)
+#   -Seed          накатить демо-данные (СТО nomad-auto и демо-СТО test-sto с профилем demo и чатом-заглушкой для лендинга; идемпотентно)
 #   -DryRun        только показать, что будет сделано (IP, порты, ссылки), ничего не запуская
 #   -LanIp <ip>    указать адрес вручную, если автоопределение выбрало не тот адаптер
 #   -BackendPort / -FrontendPort   порты (по умолчанию 8000 и 5173)
@@ -214,7 +214,9 @@ if ($Seed) {
     & $VenvPython -m app.scripts.seed
     if ($LASTEXITCODE -ne 0) { Fail "Сид завершился с ошибкой (см. вывод выше)." }
     # Демо-СТО для кнопок лендинга (/b/test-sto; slug задан в frontend/src/components/landing/config.ts)
-    & $VenvPython -m app.scripts.seed --slug test-sto --name "Демо СТО"
+    # profile demo: посты, услуги и график для живой записи; --chat-id: чат-заглушка (без привязанного Telegram виджет закрыт,
+    # «Онлайн-запись временно недоступна»). Уже созданной станции чат только дозаполняется, данные не пересоздаются.
+    & $VenvPython -m app.scripts.seed --slug test-sto --name "Демо СТО" --profile demo --chat-id 900000002
     if ($LASTEXITCODE -ne 0) { Fail "Сид завершился с ошибкой (см. вывод выше)." }
 }
 

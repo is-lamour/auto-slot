@@ -9,6 +9,7 @@ import {
   NAV_ITEMS,
   SECTION_IDS,
   WHATSAPP_CONNECT_URL,
+  WHATSAPP_MASTER_DEMO_URL,
   WHATSAPP_OWNER_DEMO_URL,
 } from "@/components/landing/config";
 import Landing from "@/pages/Landing";
@@ -134,7 +135,7 @@ describe("лендинг: демо по ролям", () => {
     expect(cta).toHaveAttribute("target", "_blank");
   });
 
-  it("вкладка мастера: список записей и карточка уведомления бота", async () => {
+  it("вкладка мастера: карточка Telegram и смена, без ссылки на клиентский виджет, кнопка ведёт в WhatsApp", async () => {
     renderLanding();
     await userEvent.click(screen.getByRole("tab", { name: "Для мастера" }));
     expect(screen.getByRole("tab", { name: "Для мастера" })).toHaveAttribute("aria-selected", "true");
@@ -144,6 +145,16 @@ describe("лендинг: демо по ролям", () => {
     const card = within(panel).getByRole("figure", { name: "Пример уведомления Telegram-бота" });
     expect(card).toHaveTextContent("Новая запись на СТО");
     expect(card).toHaveTextContent("Подтвердить");
+    expect(within(panel).getByRole("region", { name: "Пример списка записей на смену" })).toHaveTextContent("Моя смена");
+
+    const links = within(panel).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", WHATSAPP_MASTER_DEMO_URL);
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(panel.querySelector('a[href^="/b/"]')).toBeNull();
+    expect(decodeURIComponent(WHATSAPP_MASTER_DEMO_URL.split("text=")[1])).toBe(
+      "Здравствуйте! Хочу посмотреть, как мастер получает записи в AutoSlot",
+    );
   });
 
   it("вкладка владельца: превью загрузки постов и кнопка демо-кабинета в WhatsApp", async () => {

@@ -3,7 +3,7 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "rea
 import { cn } from "@/lib/cn";
 import { LinkButton } from "./LinkButton";
 import { Section, SectionHeading } from "./Section";
-import { DEMO_BOOKING_PATH, SECTION_IDS, WHATSAPP_OWNER_DEMO_URL } from "./config";
+import { DEMO_BOOKING_PATH, SECTION_IDS, WHATSAPP_MASTER_DEMO_URL, WHATSAPP_OWNER_DEMO_URL } from "./config";
 
 type RoleId = "client" | "master" | "owner";
 
@@ -42,8 +42,8 @@ const ClientPreview = () => (
 );
 
 /** Повторяет формат реального сообщения бота (render_booking_message + booking_keyboard). */
-const MasterPreview = () => (
-  <figure aria-label="Пример уведомления Telegram-бота" className="mx-auto w-full max-w-xs">
+const TelegramCard = () => (
+  <figure aria-label="Пример уведомления Telegram-бота" className="w-full">
     <div className="rounded-2xl rounded-bl-md border border-border bg-surface p-4 shadow-lift">
       <p className="text-xs font-semibold text-[#1a86bb]">AutoSlot · бот</p>
       <div className="mt-2 space-y-1 text-sm leading-snug">
@@ -61,6 +61,45 @@ const MasterPreview = () => (
       <span className="col-span-2 rounded-lg border border-border bg-surface py-2">💬 Написать в WhatsApp</span>
     </div>
   </figure>
+);
+
+const SHIFT = [
+  { time: "09:00", service: "Диагностика ходовой части", bay: "Подъёмник 1", status: "Выполнено", done: true },
+  { time: "11:30", service: "Замена тормозных колодок", bay: "Подъёмник 2", status: "Подтверждена", done: false },
+  { time: "14:30", service: "Замена масла и фильтров", bay: "Подъёмник 2", status: "Новая", done: false },
+];
+
+/** «Список записей на смену»: то, что мастер видит в телефоне. Статичное превью. */
+const ShiftCard = () => (
+  <section aria-label="Пример списка записей на смену" className="w-full rounded-2xl border border-border bg-surface p-4 shadow-card">
+    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Моя смена · сегодня</p>
+    <ul className="mt-3 divide-y divide-border">
+      {SHIFT.map((b) => (
+        <li key={b.time} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+          <span className="w-12 shrink-0 text-base font-semibold">{b.time}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium leading-snug">{b.service}</span>
+            <span className="block text-xs text-muted-foreground">{b.bay}</span>
+          </span>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
+              b.done ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
+            )}
+          >
+            {b.status}
+          </span>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
+const MasterPreview = () => (
+  <div className="mx-auto w-full max-w-xs space-y-4">
+    <TelegramCard />
+    <ShiftCard />
+  </div>
 );
 
 const BAYS = [
@@ -115,7 +154,7 @@ const ROLES: Role[] = [
     short: "Мастер",
     description:
       "Чистый список записей на смену в телефоне и мгновенные уведомления в Telegram о новом клиенте: без звонков и бумажных журналов.",
-    cta: { label: "Открыть демо-запись клиента", href: DEMO_BOOKING_PATH },
+    cta: { label: "Показать кабинет мастера в WhatsApp", href: WHATSAPP_MASTER_DEMO_URL },
     visual: <MasterPreview />,
   },
   {
@@ -203,7 +242,7 @@ export function RoleDemoSection() {
           <LinkButton
             href={role.cta.href}
             target="_blank"
-            variant={role.id === "owner" ? "whatsapp" : "primary"}
+            variant={role.id === "client" ? "primary" : "whatsapp"}
             data-cta={`demo-${role.id}`}
             className="mt-6 w-full sm:w-auto"
           >
