@@ -15,6 +15,15 @@ export const getOrganization = (slug: string) =>
 /** Витрина сети по её slug (404 — такой сети нет или в ней нет действующих филиалов). */
 export const getCompany = (slug: string) => request<CompanyPublic>(`/public-companies/${encodeURIComponent(slug)}`);
 
+export type DemoRole = "master" | "owner";
+
+/** Лендинг: одноразовая ссылка входа в демо-кабинет мастера или владельца (относительный путь /admin/auth?token=…). */
+export const demoLogin = (role: DemoRole) =>
+  request<{ login_url: string; expires_in_minutes: number }>("/public/demo-login", {
+    method: "POST",
+    body: JSON.stringify({ role }),
+  });
+
 export const createBooking = (slug: string, payload: BookingCreate) =>
   request<BookingCreated>(`/public/${encodeURIComponent(slug)}/book`, {
     method: "POST",

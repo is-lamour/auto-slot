@@ -385,6 +385,8 @@ export interface AdminMe extends AdminOrganization {
   telegram_linked?: boolean;
   /** Сессия поддержки (вход суперадмина) */
   impersonated?: boolean;
+  /** Публичная демо-сессия с лендинга: настройки менять нельзя, телефоны клиентов скрыты */
+  demo?: boolean;
   /** null — вход по ссылке из Telegram (сотрудника в БД нет, права владельца СТО) */
   user?: AdminUserRef | null;
   company?: { id: string; name: string } | null;

@@ -39,6 +39,13 @@ class Settings(BaseSettings):
     invite_ttl_hours: int = 48
     # Сессия «вход как владелец/СТО» из суперадминки: короткая, живёт только во вкладке браузера
     impersonation_session_hours: int = 4
+    # --- Публичный вход в демо-кабинеты с лендинга (POST /public/demo-login) ---------------
+    # Выключено по умолчанию: вход без пароля в реальное СТО включается осознанно (локально — start-dev.ps1,
+    # на проде — .env). Пользователей создаёт только сид (--profile demo), эндпоинт их не создаёт.
+    demo_login_enabled: bool = False
+    demo_org_slug: str = "test-sto"
+    demo_session_hours: int = 2
+    demo_link_ttl_minutes: int = 2
     # Стоимость bcrypt. В тестах понижается (BCRYPT_ROUNDS=4), в проде оставить 12
     bcrypt_rounds: int = 12
 

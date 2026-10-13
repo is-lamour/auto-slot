@@ -5,8 +5,8 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
-  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 778 tests passing (see sections 21-22; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
-  - Frontend: 437 tests passing (vitest), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 907 tests passing (section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
+  - Frontend: 504 tests passing (vitest; section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -634,3 +634,89 @@ Options: `-Seed`, `-DryRun` (prints the plan, starts nothing), `-LanIp`, `-Backe
 
 ### Not in this sprint
 Audit table for manual password changes (server log line only, like the other superadmin actions); forcing a password change on first login; password strength meter; a Playwright scenario for the new screens.
+
+## 31. B2B landing page on `/` (2026-10-13)
+**Branch:** `feat/b2b-landing-page`, cut from `main` (`7b22af7`). **Not pushed, not merged, not deployed** (waiting for the owner's manual check and explicit approval).
+
+### What changed
+- The text stub on `/` is replaced by a conversion landing for car-service owners in Kazakhstan (calm, business-like tone). **Frontend only:** no backend change, no migration, no endpoint, no environment variable or flag, no new dependency. Existing routes (`/b/:slug`, `/admin`, `/admin/login`, `/superadmin`, `/auth/reset-password`) are untouched; `App.tsx` was not edited.
+- `pages/Landing.tsx` composes the sections inside `.client-ui` (same light/dark tokens and yellow brand as the booking page; reused `lucide-react`, Tailwind tokens, no extra CSS).
+
+### Components (`frontend/src/components/landing/`)
+| File | Role |
+|---|---|
+| `config.ts` | **Single source** of contacts, links, anchors: `DEMO_SLUG = "test-sto"`, `DEMO_BOOKING_PATH`, WhatsApp `+7 707 650 1190` (`whatsappUrl(text)`), Telegram `@is_bss`, `SECTION_IDS`, `NAV_ITEMS` |
+| `LandingHeader.tsx` | Sticky header. Below `md`: logo + WhatsApp icon + "Вход для СТО" (no burger). From `md`: anchors Возможности `#features`, Демо `#demo`, Выгода `#how`, Тарифы `#pricing` |
+| `HeroSection.tsx` | H1/subtitle from the brief; primary CTA opens `/b/test-sto` in a new tab; secondary scrolls to `#contact`; static "booking confirmed" card |
+| `RoleDemoSection.tsx` | Tabs (`role=tablist`, arrow keys / Home / End): client, master (Telegram notification card in the **real bot format** of `render_booking_message` + `booking_keyboard`), owner (static dashboard preview) |
+| `HowItWorksSection.tsx`, `FeaturesGrid.tsx`, `PricingSection.tsx` | 3 steps, 3 features, pilot offer |
+| `CtaContactSection.tsx`, `LandingFooter.tsx` | WhatsApp / Telegram buttons; copyright, Алматы, link to `/admin/login` only (no link to `/superadmin`) |
+| `LinkButton.tsx`, `Section.tsx`, `KzPlateStatic.tsx`, `icons.tsx`, `scroll.ts` | link-as-button (internal path -> SPA `Link`), section frame (`scroll-mt-16`), static KZ plate, Telegram icon, smooth scroll honouring `prefers-reduced-motion` |
+Other edits: `booking/ContactIcons.tsx` now **exports** `WhatsAppIcon`; `frontend/index.html` got `description` and `og:*` meta; `README.md` mentions the new `-Seed` behaviour.
+
+### Decisions taken with the owner (2026-10-13)
+1. Demo slug is `test-sto`, defined once in `config.ts`. Locally `start-dev.cmd -Seed` also seeds it (see "Follow-up" below: profile `demo` and a stub Telegram chat are required, otherwise the widget is closed). **Production: `test-sto` must exist there** (the owner confirmed it should; not verified by the assistant). Demo bookings made from the landing create real bookings and a Telegram notification for whoever is bound to that station.
+2. There is no demo owner account. "Посмотреть демо-кабинет" (owner) and "Показать кабинет мастера в WhatsApp" (master) open WhatsApp with the text "Здравствуйте! Хочу посмотреть демо-кабинет владельца AutoSlot"; the owner tab shows a static preview.
+3. Pricing: "14 дней бесплатного тестового периода", no card, setup help; conditions after the pilot are discussed individually per number of bays. **No prices are shown.**
+4. The old guard test "no links on `/`" (it prevented a demo link to a non-existent station) is replaced in `sprint-guards.test.tsx` by a check that every link on `/` is one of: `/`, `/b/test-sto`, `/admin/login`, `wa.me/77076501190`, `t.me/is_bss`, `#anchor`.
+
+### Verified
+- vitest **497** (481 + 16 new in `src/test/landing.test.tsx`; the guard test in `sprint-guards.test.tsx` was rewritten, count unchanged), `tsc --noEmit` clean, `npm run build` succeeds.
+- New tests cover: exact WhatsApp URL from the brief, demo CTA `href` / `target=_blank` / `rel`, secondary CTA scroll (smooth, and instant under reduced motion), contact block links, header WhatsApp, SPA navigation to `/admin/login`, no `/superadmin` link, every nav anchor resolves to a section and scrolls to it, the three role tabs (content, bot card, owner CTA), keyboard navigation, pricing text without prices, steps/features, `/` renders the landing and an unknown path still gives the 404 page.
+- Screenshots of `/` at 360, 390, 768 and 1280 px were taken with Playwright against the Vite dev server and looked correct (no horizontal overflow, tabs fit in one row at 360 px). They are not committed.
+
+### NOT verified
+- Real phone over Wi-Fi and real WhatsApp / Telegram deep links (owner's manual check via `.\start-dev.cmd -Seed`).
+- Dark theme visually (token-based, not inspected); Lighthouse / SEO / OG preview in a messenger.
+- Backend pytest (**880**) and Playwright E2E (**14**) were not re-run: nothing they cover was touched.
+- Production: `test-sto` presence and the deploy.
+
+### Not in this sprint
+Demo owner account, prices after the pilot, lead form / analytics events (the CTA elements carry `data-cta` attributes for later), a Playwright scenario for the landing, `og:image`.
+
+### Follow-up (2026-10-13): `/b/test-sto` showed "Онлайн-запись временно недоступна"
+**Root cause (the first diagnosis, "no bays/services/schedule", was wrong: the seed always created them):** the widget is open only when the station has a linked Telegram chat — `online_booking = org.telegram_chat_id is not None` (`api/v1/endpoints/public.py`), and `booking_service.create_booking` refuses without it (`OnlineBookingUnavailable`). The seed never set `telegram_chat_id`. (`e2e_prepare.py` sets it for E2E.)
+
+**Fix, backend (`backend/app/scripts/seed.py`, no migration, no endpoint, no env var):**
+- New `ensure_station(session, slug, name, *, profile, chat_id)` (testable without the engine) + CLI flags `--profile default|demo` and `--chat-id N`.
+- Profile `demo` (only applied when the station is created): bays "Подъёмник 1", "Подъёмник 2", "Пост диагностики"; services "Замена масла и фильтра" 12000 ₸ / 30 min, "Диагностика ходовой части" 6000 ₸ / 40 min, "Замена тормозных колодок" 15000 ₸ / 60 min, "Переобувка R16–R17" 14000 ₸ / 60 min; Mon–Sat 09:00–20:00 without a lunch break, Sunday off, `slot_step_minutes` 30 (model default). Profile `default` (nomad-auto) is unchanged.
+- `--chat-id` **only fills an empty** `telegram_chat_id`; an existing binding is never overwritten; a chat already used by another station is reported ("ВНИМАНИЕ …") and does not crash (unique index). A rerun never recreates bays/services/rules.
+- The seed prints "Онлайн-запись: открыта / ЗАКРЫТА — не привязан Telegram" and the bind link only for an unbound station.
+- `start-dev.ps1 -Seed` runs `seed --slug test-sto --name "Демо СТО" --profile demo --chat-id 900000002` (stub chat; E2E uses `900000001`). nomad-auto is seeded as before, **without** a chat (its widget stays closed locally until you bind it).
+- **Caveat:** an already existing local `test-sto` keeps the data it was created with (profile `default`: 3 bays "Подъемник/Яма", 5 services, lunch break) and only gets the chat. For the new demo data, delete the station in `/superadmin` and rerun `-Seed`.
+- **Caveat:** with a real `TELEGRAM_BOT_TOKEN` in `.env`, a booking on the stub chat succeeds, but the notification fails: `ERROR ... Telegram API error while notifying about booking` with a traceback, repeated by the background `retry_undelivered`. This is log noise locally, not a user-visible error. Production must be bound to a real chat through the bot link printed by the seed (**not** the stub).
+
+**Fix, landing ("Для мастера" tab):** no link to `/b/test-sto` any more; a Telegram bot card (real format) plus a static "Моя смена · сегодня" list; the button "Показать кабинет мастера в WhatsApp" opens WhatsApp with "Здравствуйте! Хочу посмотреть, как мастер получает записи в AutoSlot" (`WHATSAPP_MASTER_DEMO_URL` in `config.ts`). Client tab keeps `/b/test-sto`; owner tab keeps the dashboard preview + WhatsApp.
+
+**Metrics:** backend pytest **887** (880 + 7 new in `tests/test_seed.py`, whole suite green on the local Docker Postgres `localhost:15433/autoslot_test`), frontend vitest **497** (one landing test rewritten, count unchanged), `tsc --noEmit` clean. Playwright E2E **14** not re-run (the seed CLI got only additive flags; `e2e_prepare` calls it with `--slug` as before).
+
+**Verified live (local stack, temporary uvicorn :8101 + Vite :5199, dev DB `autoslot` on :15433, both stopped afterwards):** the seed output above, `GET /public/test-sto` -> `online_booking: true`, 5 services, 20 slots 09:00–19:30 (the existing station keeps the lunch break); in a mobile Chromium (390 px) the landing client tab opened `/b/test-sto` in a new tab, no "временно недоступна" banner, service -> date/time -> name/phone/car/plate -> "Заявка отправлена" (booking is `pending`: `auto_confirm` is off). The test booking was deleted from the dev DB afterwards.
+**NOT verified:** the `demo` profile on a real browser session (covered by pytest through the HTTP API: 22 slots 09:00–19:30, 40-min diagnostics up to 19:00, a booking returns 201); a real Telegram message to a real chat; production (`test-sto` there must be bound to a real chat).
+
+
+### Follow-up 2 (2026-10-13): public demo cabinets from the landing (`POST /api/v1/public/demo-login`)
+**Why:** sending the owner / master to WhatsApp broke the funnel. The tabs "Для мастера" and "Для владельца" now have a real button ("Войти в демо-кабинет мастера / владельца") that opens the **real** `/admin` of the demo station in a new tab without a password.
+
+**Backend (no migration: `admin_login_tokens.purpose` is a plain `VARCHAR(20)`, `"demo"` fits):**
+| Piece | Behaviour |
+|---|---|
+| `POST /api/v1/public/demo-login` `{"role": "master"\|"owner"}` -> `{login_url, expires_in_minutes}` | `login_url` is a **relative** `/admin/auth?token=...` (opens on the same site). `extra=forbid`, other roles -> 422. **20 requests/min per IP** (`rate_limit("demo_login")`). Registered before `public.router` (`/public/demo-login` is not a slug). File `api/v1/endpoints/public_demo.py`. |
+| Flag `DEMO_LOGIN_ENABLED` (default **false**) | Off -> 404 (the route looks missing). `DEMO_ORG_SLUG=test-sto`, `DEMO_SESSION_HOURS=2`, `DEMO_LINK_TTL_MINUTES=2` (all in `core/config.py`, documented in `.env.example` / `.env.prod.example`). `start-dev.ps1` sets `DEMO_LOGIN_ENABLED=true` for the child processes only (`.env` untouched). |
+| Users | Created **only by the seed** (`--profile demo`): "Демо-владелец" `+70000000001` (OWNER of the single station) and "Демо-мастер" `+70000000002` (MASTER: `bookings:read/write/cancel`). Random bcrypt password nobody knows -> password login is impossible. The endpoint never creates users: not seeded / user disabled / station disabled -> **503 `demo_unavailable`**. |
+| Token | New `PURPOSE_DEMO` (in `LOGIN_PURPOSES`), `auth_service.issue_demo_token`: unlike `issue_user_token` it does **not** delete other visitors' pending links (the account is shared); only used / expired demo tokens are cleaned. One-time, 2 min. Exchanged by the usual `verify-magic-link` into a **tab session** JWT with `imp=true` **and** `demo=true`, TTL `DEMO_SESSION_HOURS` (2 h), role from the DB as always. `AdminMe` got `demo`. |
+| Guard (`api/deps.py`, default-deny) | For a JWT with `demo`, `get_principal` rejects every non-GET/HEAD/OPTIONS request except `POST /admin/bookings/quick` and `PATCH /admin/bookings/<uuid>/status` with **403 `demo_forbidden`**, "В демо-режиме изменение настроек недоступно". A **new** mutating endpoint is therefore closed for demo automatically. Blocked: organization, services, bays, schedule + exceptions, team / invites / reset links, Telegram link. |
+| Phones | `clients:view_phone` is removed from a demo session's permissions (also for the OWNER): the existing masking is used (`client_phone_hidden`, `+700••••••01`). Reason: bookings made through the public widget carry visitors' real phones and the demo account is shared. |
+| Demo bookings | `demo_service.ensure_demo_bookings` runs on every demo-login (idempotent): 5 for today + 4 for tomorrow from a template, statuses `completed` / `confirmed` ("В работе") / `pending` ("Ожидает"). They are recognised by the fake phone prefix `+7000000`. A slot already taken by a demo booking is skipped; **if visitors processed every booking of a day (no pending / confirmed left), that day is recreated**; visitors' own bookings are untouched; a bay conflict is skipped (SAVEPOINT). `source=manual_admin` and `notified_at` set -> the Telegram retry worker never announces them. The demo station gets `pending_timeout_minutes=1440` so "Ожидает" does not flip by timer. |
+| Seed | `--profile demo` additionally runs `ensure_demo_users` + `ensure_demo_bookings` (also for an **existing** station) and prints "Демо-кабинеты: ... демо-записей добавлено: N" and a warning when the flag is off. |
+
+**Frontend:** `api/public.ts: demoLogin`, `components/landing/DemoLoginButton.tsx` (opens the new tab **synchronously** on click, `opener=null`, then navigates it; on error closes it and shows a text + "Показать демо в WhatsApp"; blocked pop-up -> a manual link; 429 / 503 / network have their own texts), `RoleDemoSection` (master: button + note "Уведомления также приходят в Telegram"; owner: button + "Посты, журнал записей и услуги. Без пароля и регистрации"), `AdminLayout` banner "Демо-режим: изменение настроек СТО отключено. Записи и статусы можно менять." instead of the support banner. `config.ts`: `WHATSAPP_MASTER_DEMO_URL` / `WHATSAPP_OWNER_DEMO_URL` replaced by one `WHATSAPP_DEMO_FALLBACK_URL`.
+
+**Security notes (read before enabling on production):**
+- It is a **passwordless public entry into a real station of the production DB**. Keep `DEMO_LOGIN_ENABLED=false` until the station `test-sto` exists there, is seeded with `--profile demo` and is bound to a **separate demo Telegram chat** (status changes and quick bookings in the demo cabinet send real Telegram messages to the bound chat; the local stub chat produces log noise only).
+- The demo account is shared: concurrent visitors see each other's status changes and quick bookings (the "recreate when processed" rule resets a day only when nothing is pending / confirmed). There is no scheduled reset of other data.
+- Visitors can still create quick bookings with any text in client name / comment (visible to the next visitor); phones entered there are masked.
+- The IP rate limiter is in-memory per process (like the others).
+
+**Metrics:** backend pytest **907** (887 + 20: 18 new in `tests/test_demo_login.py`, 2 in `tests/test_seed.py`; whole suite green on the local Docker Postgres `localhost:15433/autoslot_test`), frontend vitest **504** (497 + 7: demo buttons, errors, 429, blocked pop-up, banner, `sessionFromMe`), `tsc --noEmit` clean, `npm run build` ok, `ruff` clean on the new files (the `B008` `Depends` defaults in `deps.py` are the old repo-wide style). Playwright E2E **14** not re-run (no existing scenario touches these screens). No migration.
+**Verified live (temporary uvicorn :8101 + Vite :5199 against the dev DB, stopped afterwards):** seed `--profile demo` on the existing `test-sto` created the 2 demo users and 9 demo bookings (a rerun added 0); in a mobile Chromium (390 px) landing -> tab "Для мастера" -> button -> new tab on `/admin` with the banner "Демо-режим…", only the "Записи" section, 4 bookings of today with masked phones; tab "Для владельца" -> `/admin` with Записи / Услуги / Посты / График / Команда / Настройки and the same bookings; "В архив" on a service showed "Не удалось сохранить: В демо-режиме изменение настроек недоступно" and the service stayed active.
+**NOT verified:** a real Telegram message from a demo action; production (flag off, station not seeded); the demo cabinet on a real phone; concurrent visitors on one account beyond the unit tests.

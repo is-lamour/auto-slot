@@ -41,9 +41,10 @@ def build_login_url(token: str) -> str:
 
 PURPOSE_LOGIN = "login"  # вход по ссылке из бота
 PURPOSE_IMPERSONATE = "impersonate"  # вход суперадмина: короткая вкладочная сессия
+PURPOSE_DEMO = "demo"  # публичный вход в демо-кабинет с лендинга (POST /public/demo-login)
 PURPOSE_TELEGRAM_LINK = "telegram_link"  # привязка Telegram-аккаунта к сотруднику (не вход)
 PURPOSE_PASSWORD_RESET = "password_reset"  # одноразовая ссылка сброса пароля (не вход)
-LOGIN_PURPOSES = (PURPOSE_LOGIN, PURPOSE_IMPERSONATE)
+LOGIN_PURPOSES = (PURPOSE_LOGIN, PURPOSE_IMPERSONATE, PURPOSE_DEMO)
 TELEGRAM_LINK_PREFIX = "ulink_"  # t.me/<бот>?start=ulink_<токен>
 TELEGRAM_LINK_TTL_MINUTES = 15
 PASSWORD_RESET_TTL_MINUTES = 24 * 60
@@ -58,8 +59,13 @@ class LoginTarget:
     user: User | None = None
 
     @property
+    def demo(self) -> bool:
+        return self.purpose == PURPOSE_DEMO
+
+    @property
     def impersonated(self) -> bool:
-        return self.purpose == PURPOSE_IMPERSONATE
+        # демо-сессия тоже вкладочная и с отметкой imp, но с ограниченными правами (claim demo)
+        return self.purpose in (PURPOSE_IMPERSONATE, PURPOSE_DEMO)
 
     @property
     def session(self) -> str:
@@ -117,6 +123,32 @@ async def issue_user_token(
     )
     await session.flush()
     return token, ttl
+
+
+async def issue_demo_token(
+    session: AsyncSession, user: User, *, ttl_minutes: int, now: datetime | None = None
+) -> str:
+    """Одноразовая ссылка в демо-кабинет. Токены других посетителей НЕ гасятся (пользователь общий, ссылок
+    одновременно может быть много); чистим только использованные и просроченные, чтобы таблица не росла."""
+    now = now or datetime.now(timezone.utc)
+    await session.execute(
+        delete(AdminLoginToken).where(
+            AdminLoginToken.user_id == user.id,
+            AdminLoginToken.purpose == PURPOSE_DEMO,
+            (AdminLoginToken.used_at.is_not(None)) | (AdminLoginToken.expires_at <= now),
+        )
+    )
+    token = new_magic_token()
+    session.add(
+        AdminLoginToken(
+            user_id=user.id,
+            purpose=PURPOSE_DEMO,
+            token_hash=hash_token(token),
+            expires_at=now + timedelta(minutes=ttl_minutes),
+        )
+    )
+    await session.flush()
+    return token
 
 
 async def _live_token_row(
@@ -250,7 +282,7 @@ async def user_can_login(session: AsyncSession, user: User) -> bool:
     )
 
 
-def token_for_user(user: User, *, impersonated: bool = False) -> tuple[str, int]:
+def token_for_user(user: User, *, impersonated: bool = False, demo: bool = False) -> tuple[str, int]:
     return create_user_token(
         user.id,
         role=user.role.value,
@@ -258,6 +290,7 @@ def token_for_user(user: User, *, impersonated: bool = False) -> tuple[str, int]
         organization_id=user.organization_id,
         token_version=user.token_version or 0,
         impersonated=impersonated,
+        demo=demo,
     )
 
 

@@ -60,6 +60,8 @@ export interface AdminSession {
   telegramLinked: boolean;
   /** Сессия поддержки (вход суперадмина) */
   impersonated: boolean;
+  /** Публичная демо-сессия с лендинга */
+  demo: boolean;
 }
 
 export const hasPermission = (s: Pick<AdminSession, "permissions">, p: PermissionCode) => s.permissions.includes(p);
@@ -82,5 +84,6 @@ export function sessionFromMe(me: AdminMe): AdminSession {
     branches: me.branches?.length ? me.branches : [{ id: me.id, name: me.name, slug: me.slug }],
     telegramLinked: me.telegram_linked ?? false,
     impersonated: me.impersonated ?? false,
+    demo: me.demo ?? false,
   };
 }

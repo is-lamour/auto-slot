@@ -1,11 +1,26 @@
+import { CtaContactSection } from "@/components/landing/CtaContactSection";
+import { FeaturesGrid } from "@/components/landing/FeaturesGrid";
+import { HeroSection } from "@/components/landing/HeroSection";
+import { HowItWorksSection } from "@/components/landing/HowItWorksSection";
+import { LandingFooter } from "@/components/landing/LandingFooter";
+import { LandingHeader } from "@/components/landing/LandingHeader";
+import { PricingSection } from "@/components/landing/PricingSection";
+import { RoleDemoSection } from "@/components/landing/RoleDemoSection";
+
+/** Корневой маршрут «/»: B2B-лендинг для владельцев автосервисов. Оформление .client-ui, как у страницы записи. */
 export default function Landing() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-[30rem] flex-col justify-center gap-5 px-4 pb-16">
-      <h1 className="text-3xl font-semibold tracking-tight">AutoSlot</h1>
-      <p className="text-muted-foreground">
-        Страница записи у каждого СТО своя: <code className="rounded bg-muted px-1.5 py-0.5 text-sm">/b/название-сто</code>.
-        Ссылку на неё владелец ставит в профиль 2ГИС и Instagram.
-      </p>
-    </main>
+    <div className="client-ui min-h-dvh overflow-x-clip">
+      <LandingHeader />
+      <main>
+        <HeroSection />
+        <FeaturesGrid />
+        <RoleDemoSection />
+        <HowItWorksSection />
+        <PricingSection />
+        <CtaContactSection />
+      </main>
+      <LandingFooter />
+    </div>
   );
 }
