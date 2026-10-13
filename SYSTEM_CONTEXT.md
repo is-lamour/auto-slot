@@ -6,7 +6,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 907 tests passing (section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
-  - Frontend: 504 tests passing (vitest; section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Frontend: 545 tests passing (vitest; section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -40,7 +40,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - **Public Widget (`/b/:slug`):**
   - 3-step mobile booking flow + ticket confirmation screen (.ics export).
   - Kazakhstan license plate input component.
-  - Dynamic theming via CSS variables (`brand`, `radius`), dark mode support.
+  - Dynamic theming via CSS variables (`brand`, `radius`), light / dark / system color scheme with a user switch (section 33).
   - Localization support (`strings.ts`, ready for Kazakh/Russian). 50 tests passing.
 - **Client tickets:** page `/b/:slug/t/:token` (`pages/client/TicketPage.tsx`) — status, copy link, two-step cancel. `Success` component is shared by "just booked" and the ticket page. Tickets are kept per slug in `localStorage` (`autoslot:tickets:{slug}`, `lib/tickets.ts`); `TicketBanner` on the service step shows "У вас есть запись …" for upcoming ones; with several, "и ещё N" + button "Все записи (N)" opens `TicketsSheet` (Modal) listing every active ticket, each linking to its own `/b/:slug/t/:token`; closed tickets are pruned when the ticket page loads.
   - "Позже" date-strip button verified in headless Chrome at 390 and 1280 px: not cropped (trailing spacer works).
@@ -771,3 +771,51 @@ The owner confirmed the same in the browser on `https://autoslot.kz` (landing, b
 - **Which Telegram chat `test-sto` is bound to on production** (the seed says the widget is open, so a chat is bound; its kind was not checked). If it is the working chat, demo actions send real messages there: rebind to a separate demo chat (superadmin: reset the Telegram binding, bind with the bot link; the client widget `/b/test-sto` is closed while nothing is bound, the demo cabinets still open).
 - No Playwright scenario for the landing and the demo login; no `og:image`; no scheduled reset of demo data (the account is shared); prices after the pilot are not shown; the in-memory per-process rate limiter (as the others).
 
+## 33. Color scheme switch: light / dark / system (2026-10-13)
+**Branch:** `main` (committed directly to `main`; not yet pushed / deployed when this was written). Frontend only: **no backend, API, DB, migration, environment-variable or Caddy change.**
+
+### What changed
+The user can choose the color scheme explicitly (`light`, `dark`, `system`); the choice is kept in the browser and applies on `/`, `/b/:slug`, `/b/:slug/t/:token`, the company page `/b/:company`, `/admin/login`, `/admin` and the superadmin panel `/superadmin` (header, next to "Новое СТО" / "Выйти"). Other pages (`/invite/accept`, `/auth/reset-password`, `/superadmin/login`, `/admin/auth`) have no switch but follow the saved choice / the OS because the mechanism is document-wide.
+- **Naming.** `colorScheme` (not `theme`: `OrgTheme`, `theme_brand`, `theme_radius` and `lib/theme.ts` are the station branding and were not renamed). Values `'light' | 'dark' | 'system'`, default `'system'`.
+- **Storage.** `localStorage["autoslot_color_scheme"]`, nothing else, nothing sent to the server. Invalid value or an unavailable storage -> `system` (writes fall back to an in-memory value until reload). The switch makes no network request, so the demo policy (`403 demo_forbidden`) does not touch it.
+- **Mechanism.** The *resolved* scheme is the `data-color-scheme="light|dark"` attribute on `<html>`. `src/index.css` selectors are `:root[data-color-scheme="dark"]` and `:root[data-color-scheme="dark"] .client-ui` instead of `@media (prefers-color-scheme: dark)`. There is deliberately **no media-query fallback**: without JS the SPA does not work anyway, and the init script and the provider always set the attribute.
+- **No FOUC under CSP.** `frontend/public/color-scheme-init.js` is a classic blocking `<script src="/color-scheme-init.js">` in `<head>` (after the `theme-color` meta; **no inline script**, Caddy CSP `script-src 'self'` is unchanged). It reads the storage, asks `matchMedia`, sets the attribute and `theme-color` before the first paint. It is copied by Vite as-is (unhashed; Caddy serves it through the SPA `handle` block with `Cache-Control: no-cache`).
+- **`theme-color`.** One `<meta name="theme-color">` without `media` (the two media-based tags could not follow an explicit choice). Content: `#eeeff0` (light) / `#121416` (dark), defined in both `public/color-scheme-init.js` and `lib/colorScheme.ts` (`THEME_COLORS`).
+- **Reaction to the OS.** With `system`, `ColorSchemeProvider` listens to `matchMedia('(prefers-color-scheme: dark)')` `change` and switches without reload; with an explicit choice the OS is ignored. A `storage` event (another tab, also `clear()`) re-reads the choice.
+
+### Files
+| File | Role |
+|---|---|
+| `frontend/public/color-scheme-init.js` | Pre-hydration script (ES5, no imports). **Must stay in sync with `lib/colorScheme.ts`** (key, values, colors); a parity test enforces it |
+| `src/lib/colorScheme.ts` | Types, key, `readStoredColorScheme`, `resolveColorScheme`, `applyColorScheme` (attribute + meta), tiny external store, `watchColorSchemeEnvironment` |
+| `src/lib/useColorScheme.ts` | `useColorScheme()` -> `{ colorScheme, resolved, setColorScheme }` (`useSyncExternalStore`; works even without the provider) |
+| `src/components/ui/ColorSchemeProvider.tsx` | Applies the attribute/meta on change, subscribes to the OS and `storage`; wraps everything in `App.tsx` (outside `ErrorBoundary`) |
+| `src/components/ui/ColorSchemeSwitcher.tsx` | Icon button + 3-item menu (`menuitemradio`, arrows / Home / End / Esc / outside click); labels in `t.colorScheme` (`strings.ts`) |
+| `src/components/booking/ClientTopBar.tsx` | Top row of the client pages: optional "back" link on the left, switch on the right; present in every state (loading, error, 404) |
+| `src/lib/theme.ts` | `themeStyle(theme, scheme = "light")`, new `hslToRgb`, `brandForScheme`, `BRAND_MIN_CONTRAST` |
+| `LandingHeader.tsx`, `AdminLayout.tsx` (right cluster), `LoginPage.tsx`, `SuperadminPage.tsx` (header button group), `BookingPage.tsx`, `TicketPage.tsx`, `CompanyPage.tsx` | Where the switch is placed |
+| `src/components/admin/Modal.tsx` | Backdrop `bg-foreground/50` -> `bg-black/50` (in the dark scheme `foreground` is light, so the scrim washed the page out to grey; in the light scheme the result is practically the same) and `ring-1 ring-border` on the dialog so it separates from the dark page. Affects every admin / superadmin modal |
+| `SettingsPage.tsx` | The branding preview passes the current scheme to `themeStyle` |
+
+- Landing header: below 400 px only the logo mark is shown (the "AutoSlot" word is `hidden min-[400px]:inline`, the link keeps `aria-label`), otherwise logo + WhatsApp + "Вход для СТО" + switch do not fit 360 px.
+
+### Superadmin panel in both schemes
+- No component under `components/superadmin` or `pages/Superadmin*` has hard-coded colors: everything goes through the tokens, so tables, badges, the "•••" menu, forms and toasts follow the scheme with no per-component work. The only visible defect was the grey modal scrim (fixed above, in the shared `Modal`).
+- Measured on the production build in Chromium (one-off script, not committed) for dark / light x 1280 / 390 px: registry of stations, the "•••" menu, the "Новое СТО" modal, "Сети" and "Пользователи и доступы" tabs. For every visible text node the effective background (alpha composited through the ancestors) was compared with the text color: **0 elements below 4.5:1 (3:1 for large text)**; the checker itself was sanity-tested on known-bad text and flags it. No horizontal overflow, no CSP errors, switching from the header applies in place. The switch button fits next to "Новое СТО" / "Выйти" at 390 px (it wraps to its own row with them, as the group already did).
+
+### Brand contrast (decision)
+- Text on a brand fill was already safe in both schemes: `brandForeground()` picks ink or white by contrast with the fill itself (worst case ~4.1:1, tested over a hue / saturation / lightness sweep).
+- The real problem is the *fill and border itself against the page* in the dark scheme (a navy or black brand merges with the surface: buttons, `border-brand` / `ring-brand` of the selected service and slot). **Dark scheme only:** `themeStyle` raises the HSL lightness (hue and saturation kept) until the contrast with the lightest dark surface (`216 12% 12%`) is >= 3:1 and recomputes `--brand-foreground` from the adjusted color. A bright brand is returned untouched.
+- **Deliberate deviation from the first plan:** no darkening on the light side. The default yellow `#ffc400` has only ~1.4:1 against the light background, so a 3:1 rule there would turn the brand of most stations into ochre. Light behaviour is exactly as before. To change it, extend `brandForScheme`.
+- Intentionally fixed colors (not scheme-dependent): the white license plates (`KzPlate`, `KzPlateStatic`, the plate in `BookingCard`), WhatsApp / Telegram buttons.
+
+### Tests and checks
+- **vitest 545** (504 + 41 in the new `src/test/color-scheme.test.tsx`): storage read / garbage / throwing storage and in-memory fallback, resolution, `applyColorScheme`; **parity of `public/color-scheme-init.js` with the TS logic** (5 stored values x 2 OS states, no `matchMedia`, broken storage); first load follows the OS; explicit choice ignores the OS; live reaction to the OS under `system`; `storage` event and `clear()`; unsubscribed on unmount; no `fetch` on switching; menu roles / `aria-checked` / keyboard; switch present on landing, `/admin/login`, `/superadmin` header, booking page (with the brand adjustment in the dark scheme), ticket page (also in the error state), `ClientTopBar`; `themeStyle` contrast rules and text contrast sweep. `tsc --noEmit` clean, `npm run build` succeeds (`dist/index.html` keeps the classic script before the module bundle, `dist/color-scheme-init.js` present).
+- **One-off check (not committed), Chromium against `vite preview` of the production build with the exact CSP from the Caddyfile injected via `page.route`: 29 / 29 passed:** the attribute is set before the first paint (`first-paint` timestamp), no CSP violation or page error on `/`, `/b/:slug`, ticket, `/admin/login`, `/admin`; OS dark + empty storage -> dark; OS dark + saved `light` -> light and survives a reload; menu choice persists in `localStorage`; `system` follows the OS live; no horizontal overflow of the landing at 360 / 390 / 1280 px; screenshots looked right.
+- **NOT verified:** the real Caddy (the CSP header was emulated; `/color-scheme-init.js` falling through to the SPA block with `no-cache` is read from the Caddyfile, not observed); production; Playwright E2E **14** and backend pytest **907** were not re-run (nothing they cover was touched); a page-by-page visual audit of every admin (non-superadmin) screen in the dark scheme (the tokens themselves are unchanged, only the way the scheme is selected); a real iOS / Android browser (`theme-color` of the address bar).
+
+### Known limits / follow-ups
+- `color-scheme-init.js` is not content-hashed: after an edit, browsers revalidate it (Caddy `no-cache`), but keep the two implementations in sync by hand (the parity test fails if they drift).
+- `theme-color` is the admin background for every page; the client pages (`.client-ui`) are slightly different shades. Per-route values are possible if it matters.
+- `ring-black/5` on the banner and logo is invisible in the dark scheme (cosmetic).
+- No Playwright scenario for the switch (only the one-off run above).

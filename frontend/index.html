@@ -3,8 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#eeeff0" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#121416" media="(prefers-color-scheme: dark)" />
+    <!-- Один тег без media: его content переключает color-scheme-init.js и ColorSchemeProvider (учёт выбора пользователя) -->
+    <meta name="theme-color" content="#eeeff0" />
+    <!-- Обычный блокирующий скрипт из public/: ставит data-color-scheme до отрисовки (без вспышки), CSP script-src 'self' его допускает -->
+    <script src="/color-scheme-init.js"></script>
     <title>AutoSlot — онлайн-запись на СТО</title>
     <meta name="description" content="Онлайн-запись для автосервисов Казахстана: заявки из 2ГИС и Instagram прямо в Telegram. 14 дней бесплатно." />
     <meta property="og:type" content="website" />

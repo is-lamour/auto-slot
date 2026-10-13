@@ -5,7 +5,11 @@
 /* ── Дизайн-токены ─────────────────────────────────────────────────────────
    Нейтральная база «бетон + асфальт» и один акцент — бренд СТО.
    Бренд и радиус переопределяются на корневом элементе страницы записи
-   (см. lib/theme.ts), всё остальное остаётся нейтральным. */
+   (см. lib/theme.ts), всё остальное остаётся нейтральным.
+
+   Тёмная схема включается атрибутом data-color-scheme="dark" на <html> (его ставит public/color-scheme-init.js
+   до отрисовки, дальше — ColorSchemeProvider), а не media-запросом: так работает и явный выбор пользователя.
+   Фолбэка на prefers-color-scheme нет сознательно: без JS приложение не работает, а атрибут ставится всегда. */
 :root {
   --background: 210 6% 93%;
   --surface: 0 0% 100%;
@@ -21,18 +25,16 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: 216 14% 8%;
-    --surface: 216 12% 12%;
-    --foreground: 210 8% 93%;
-    --muted: 216 10% 16%;
-    --muted-foreground: 215 8% 64%;
-    --border: 216 10% 21%;
-    --danger: 0 80% 68%;
-    --success: 152 50% 55%;
-    color-scheme: dark;
-  }
+:root[data-color-scheme="dark"] {
+  --background: 216 14% 8%;
+  --surface: 216 12% 12%;
+  --foreground: 210 8% 93%;
+  --muted: 216 10% 16%;
+  --muted-foreground: 215 8% 64%;
+  --border: 216 10% 21%;
+  --danger: 0 80% 68%;
+  --success: 152 50% 55%;
+  color-scheme: dark;
 }
 
 /* ── Клиентская часть (страница записи и талон) ──────────────────────────────
@@ -56,18 +58,16 @@
   color: hsl(var(--foreground));
 }
 
-@media (prefers-color-scheme: dark) {
-  .client-ui {
-    --background: 222 18% 7%;
-    --surface: 222 16% 11%;
-    --foreground: 210 10% 94%;
-    --muted: 222 14% 15%;
-    --muted-foreground: 218 9% 64%;
-    --border: 222 12% 20%;
-    --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.4), 0 12px 28px -14px hsl(0 0% 0% / 0.7);
-    --shadow-lift: 0 2px 4px hsl(0 0% 0% / 0.45), 0 20px 36px -14px hsl(0 0% 0% / 0.8);
-    --shadow-btn: inset 0 1px 0 hsl(0 0% 100% / 0.18), 0 10px 20px -10px hsl(var(--brand) / 0.55);
-  }
+:root[data-color-scheme="dark"] .client-ui {
+  --background: 222 18% 7%;
+  --surface: 222 16% 11%;
+  --foreground: 210 10% 94%;
+  --muted: 222 14% 15%;
+  --muted-foreground: 218 9% 64%;
+  --border: 222 12% 20%;
+  --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.4), 0 12px 28px -14px hsl(0 0% 0% / 0.7);
+  --shadow-lift: 0 2px 4px hsl(0 0% 0% / 0.45), 0 20px 36px -14px hsl(0 0% 0% / 0.8);
+  --shadow-btn: inset 0 1px 0 hsl(0 0% 100% / 0.18), 0 10px 20px -10px hsl(var(--brand) / 0.55);
 }
 
 @layer base {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { getCompany } from "@/api/public";
+import { ClientTopBar } from "@/components/booking/ClientTopBar";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -39,7 +40,8 @@ export default function CompanyPage({ slug }: { slug: string }) {
 
   return (
     <div className="client-ui min-h-dvh">
-      <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4 py-8">
+      <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4 pb-8">
+        <ClientTopBar className="pb-4" />
         {state.status === "loading" && (
           <div className="space-y-3" aria-busy="true" aria-label="Загрузка">
             <Skeleton className="h-9 w-3/5" />

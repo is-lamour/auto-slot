@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { cancelTicket, getTicket } from "@/api/public";
+import { ClientTopBar } from "@/components/booking/ClientTopBar";
 import { OrgHeader, OrgHeaderSkeleton } from "@/components/booking/OrgHeader";
 import { Success } from "@/components/booking/Success";
 import { Alert } from "@/components/ui/Alert";
@@ -11,6 +12,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { t } from "@/lib/strings";
 import { removeTicket, saveTicket, ticketUrl } from "@/lib/tickets";
 import { resolveTheme, themeStyle } from "@/lib/theme";
+import { useColorScheme } from "@/lib/useColorScheme";
 import { useTicketPolling } from "@/lib/useTicketPolling";
 import type { BookingPublic } from "@/types";
 import { useOrganization } from "./useOrganization";
@@ -82,12 +84,14 @@ export default function TicketPage() {
     }
   };
 
-  const rootStyle = themeStyle(resolveTheme(org?.theme, new URLSearchParams()));
+  const { resolved: colorScheme } = useColorScheme();
+  const rootStyle = themeStyle(resolveTheme(org?.theme, new URLSearchParams()), colorScheme);
   const notFound = ticket.status === "error" && ticket.error.status === 404;
 
   return (
     <div style={rootStyle} className="client-ui min-h-dvh">
       <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4">
+        <ClientTopBar />
         {org ? <OrgHeader org={org} /> : <OrgHeaderSkeleton />}
 
         <main className="flex-1 pb-8">

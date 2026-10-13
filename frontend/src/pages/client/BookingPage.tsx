@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { ApiError } from "@/api/client";
 import { createBooking, invalidateSlots } from "@/api/public";
 import { BottomBar } from "@/components/booking/BottomBar";
+import { ClientTopBar } from "@/components/booking/ClientTopBar";
 import { OrgHeader, OrgHeaderSkeleton } from "@/components/booking/OrgHeader";
 import { Progress, STEPS, type Step } from "@/components/booking/Progress";
 import { StepDetails, type FormErrors, type FormValues } from "@/components/booking/StepDetails";
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDateRelative, todayInTz } from "@/lib/dates";
 import { formatDuration, formatPhoneDisplay, formatPrice } from "@/lib/format";
+import { useColorScheme } from "@/lib/useColorScheme";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For } from "@/lib/phone";
 import { t } from "@/lib/strings";
 import { removeTicket, saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
@@ -175,7 +177,8 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
     if (booking.status !== "confirmed") removeTicket(slug, result?.manage_token ?? ""); // отклонена / отменена — убираем из «Ваших записей»
   });
 
-  const rootStyle = themeStyle(resolveTheme(org?.theme, search));
+  const { resolved: colorScheme } = useColorScheme();
+  const rootStyle = themeStyle(resolveTheme(org?.theme, search), colorScheme);
 
   // ── действия ──────────────────────────────────────────────────────────────
   const pickService = (s: ServicePublic) => {
@@ -271,11 +274,13 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
   return (
     <div style={rootStyle} className="client-ui min-h-dvh">
       <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4">
-        {fromCompany && step === "service" && (
-          <Link to={`/b/${encodeURIComponent(fromCompany)}`} className="pt-4 text-sm font-medium text-muted-foreground hover:text-foreground">
-            ← {t.company.back}
-          </Link>
-        )}
+        <ClientTopBar>
+          {fromCompany && step === "service" && (
+            <Link to={`/b/${encodeURIComponent(fromCompany)}`} className="font-medium text-muted-foreground hover:text-foreground">
+              ← {t.company.back}
+            </Link>
+          )}
+        </ClientTopBar>
         {state.status === "loading" && (
           <>
             <OrgHeaderSkeleton />

@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import { createLoginLink, listCompanies, listOrganizations, logout, SUPERADMIN_UNAUTHORIZED } from "@/api/superadmin";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { ColorSchemeSwitcher } from "@/components/ui/ColorSchemeSwitcher";
 import { Input } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
@@ -191,7 +192,8 @@ export default function SuperadminPage() {
           <h1 className="text-2xl font-semibold">Суперадмин AutoSlot</h1>
           <p className="text-sm text-muted-foreground">Все подключённые СТО. Страница не для клиентов.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ColorSchemeSwitcher className="size-11 border border-border bg-surface" />
           {orgs && tab === "orgs" && (
             <Button size="md" onClick={() => setModal({ kind: "create" })}>
               <Plus className="size-4" aria-hidden />

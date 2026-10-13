@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { OrgTheme } from "@/types";
+import type { ResolvedColorScheme } from "./colorScheme";
 
 /* Кастомизация оформления СТО. Сейчас тема приходит из org.theme (когда backend начнёт её отдавать)
    или из ?brand=RRGGBB — удобно показать владельцу, как будет выглядеть его цвет.
@@ -36,6 +37,16 @@ const luminance = ([r, g, b]: [number, number, number]) => {
 
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
+/** hsl(h, s%, l%) → RGB 0–255 (обратное к rgbToHsl). */
+export function hslToRgb([h, s, l]: [number, number, number]): [number, number, number] {
+  const sn = s / 100, ln = l / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = ln - c / 2;
+  const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor((((h % 360) + 360) % 360) / 60) % 6];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
 const INK_HSL = "216 12% 12%";
 const INK_LUM = luminance([27, 30, 34]);
 const WHITE_HSL = "0 0% 100%";
@@ -52,11 +63,35 @@ const RADIUS: Record<NonNullable<OrgTheme["radius"]>, string> = {
   round: "1.25rem",
 };
 
-/** Тема → CSS-переменные для корневого элемента страницы. Невалидные значения игнорируются. */
-export function themeStyle(theme?: OrgTheme | null): CSSProperties {
+/** Минимальный контраст заливки и рамки бренда с поверхностью (WCAG 1.4.11, нетекстовые элементы). */
+export const BRAND_MIN_CONTRAST = 3;
+/** Самая светлая тёмная поверхность интерфейса: --surface админки в index.css (216 12% 12%); у .client-ui она темнее. */
+const DARK_SURFACE_LUM = luminance(hslToRgb([216, 12, 12]));
+
+/** Тёмная схема: слишком тёмный бренд (тёмно-синий, чёрный) сливается с поверхностью — кнопка и рамка выбранного
+    пункта пропадают. Поднимаем светлоту HSL (оттенок и насыщенность те же), пока контраст не станет ≥ 3:1.
+    Достаточно светлый бренд возвращается как есть.
+
+    Для светлой схемы подстройки нет сознательно: стандартный жёлтый #ffc400 на светлом фоне даёт ~1,4:1, и правило
+    3:1 перекрасило бы в охру бренд большинства СТО. Читаемость текста на заливке от схемы не зависит —
+    brandForeground() выбирает тёмный или белый по контрасту с самой заливкой. */
+export function brandForScheme(rgb: [number, number, number], scheme: ResolvedColorScheme): [number, number, number] {
+  if (scheme !== "dark" || contrast(luminance(rgb), DARK_SURFACE_LUM) >= BRAND_MIN_CONTRAST) return rgb;
+  const [h, s, l] = rgbToHsl(rgb);
+  for (let next = l + 0.5; next <= 100; next += 0.5) {
+    const candidate = hslToRgb([h, s, next]);
+    if (contrast(luminance(candidate), DARK_SURFACE_LUM) >= BRAND_MIN_CONTRAST) return candidate;
+  }
+  return [255, 255, 255];
+}
+
+/** Тема → CSS-переменные для корневого элемента страницы. Невалидные значения игнорируются.
+    scheme — реально показанная схема (useColorScheme().resolved): от неё зависит подстройка бренда. */
+export function themeStyle(theme?: OrgTheme | null, scheme: ResolvedColorScheme = "light"): CSSProperties {
   const style: Record<string, string> = {};
-  const rgb = theme?.brand ? parseHex(theme.brand) : null;
-  if (rgb) {
+  const parsed = theme?.brand ? parseHex(theme.brand) : null;
+  if (parsed) {
+    const rgb = brandForScheme(parsed, scheme);
     const [h, s, l] = rgbToHsl(rgb);
     style["--brand"] = `${h} ${s}% ${l}%`;
     style["--brand-foreground"] = brandForeground(rgb);

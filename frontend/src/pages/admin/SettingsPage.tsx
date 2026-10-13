@@ -11,6 +11,7 @@ import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { ta } from "@/lib/adminStrings";
 import { cn } from "@/lib/cn";
+import { useColorScheme } from "@/lib/useColorScheme";
 import { isImageSrc } from "@/lib/image";
 import { CURRENCIES, formatMoney, type CurrencyCode } from "@/lib/currency";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, splitE164, toE164For } from "@/lib/phone";
@@ -28,7 +29,8 @@ type Errors = Partial<Record<SettingsField, string>>;
 const normalizeBrand = (v: string) => (v.startsWith("#") || v === "" ? v : `#${v}`);
 
 function Preview({ name, address, brand, radius, logo, banner, currency }: { name: string; address: string; brand: string; radius: AdminTheme["radius"]; logo: string; banner: string; currency: CurrencyCode }) {
-  const style = themeStyle({ brand: parseHex(brand) ? brand : undefined, radius: radius ?? undefined });
+  const { resolved: colorScheme } = useColorScheme();
+  const style = themeStyle({ brand: parseHex(brand) ? brand : undefined, radius: radius ?? undefined }, colorScheme);
   return (
     <div
       aria-label={t.preview}

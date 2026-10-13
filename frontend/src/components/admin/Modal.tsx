@@ -56,7 +56,7 @@ export function Modal({ title, onClose, children, footer }: Props) {
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-40 flex h-dvh items-end justify-center bg-foreground/50 sm:items-center sm:p-4"
+      className="fixed inset-x-0 top-0 z-40 flex h-dvh items-end justify-center bg-black/50 sm:items-center sm:p-4"
       style={viewport}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
@@ -64,7 +64,7 @@ export function Modal({ title, onClose, children, footer }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[92%] w-full max-w-lg flex-col rounded-t-2xl bg-background shadow-xl sm:rounded-2xl"
+        className="flex max-h-[92%] w-full max-w-lg flex-col rounded-t-2xl bg-background shadow-xl ring-1 ring-border sm:rounded-2xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold">

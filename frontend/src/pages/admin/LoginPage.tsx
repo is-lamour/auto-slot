@@ -6,6 +6,7 @@ import { ApiError } from "@/api/client";
 import { getPublicConfig } from "@/api/public";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { ColorSchemeSwitcher } from "@/components/ui/ColorSchemeSwitcher";
 import { Field, Input } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { setToken } from "@/lib/adminSession";
@@ -87,9 +88,12 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-10">
-      <span className="flex size-12 items-center justify-center rounded-lg bg-brand text-brand-foreground">
-        <Send className="size-6" aria-hidden />
-      </span>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex size-12 items-center justify-center rounded-lg bg-brand text-brand-foreground">
+          <Send className="size-6" aria-hidden />
+        </span>
+        <ColorSchemeSwitcher className="border border-border bg-surface" />
+      </div>
       <h1 className="text-2xl font-semibold">{ta.login.title}</h1>
       {expired && <Alert tone="info">{ta.login.expired}</Alert>}
       {state?.passwordChanged && <Alert tone="info">{ta.login.passwordChanged}</Alert>}

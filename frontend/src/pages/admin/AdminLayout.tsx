@@ -7,6 +7,7 @@ import { AdminNav } from "@/components/admin/AdminNav";
 import { BranchSwitcher } from "@/components/admin/BranchSwitcher";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { ColorSchemeSwitcher } from "@/components/ui/ColorSchemeSwitcher";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { sessionFromMe, type AdminSession } from "@/lib/adminAccess";
 import { clearToken, getBranch, getToken, setBranch, subscribeToken } from "@/lib/adminSession";
@@ -99,6 +100,7 @@ export default function AdminLayout() {
             <p className="truncate font-semibold">{shown ? shown.name : "AutoSlot"}</p>
           )}
           <div className="flex shrink-0 items-center gap-1">
+            <ColorSchemeSwitcher className="size-9" />
             {headerSession?.userId && (
               <Link
                 to="/admin/profile"

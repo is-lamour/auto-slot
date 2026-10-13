@@ -1,6 +1,7 @@
 import { CalendarClock } from "lucide-react";
 import { Link } from "react-router-dom";
 import { WhatsAppIcon } from "@/components/booking/ContactIcons";
+import { ColorSchemeSwitcher } from "@/components/ui/ColorSchemeSwitcher";
 import { LinkButton } from "./LinkButton";
 import { LOGIN_PATH, NAV_ITEMS, WHATSAPP_CONNECT_URL } from "./config";
 import { scrollToSection } from "./scroll";
@@ -14,7 +15,8 @@ export function LandingHeader() {
           <span aria-hidden className="flex size-8 items-center justify-center rounded-md bg-brand text-brand-foreground">
             <CalendarClock className="size-5" />
           </span>
-          AutoSlot
+          {/* На самых узких экранах остаётся только значок: иначе шапка с выбором схемы не помещается в 360 px */}
+          <span className="hidden min-[400px]:inline">AutoSlot</span>
         </Link>
 
         <nav aria-label="Разделы страницы" className="ml-6 hidden items-center gap-1 md:flex">
@@ -48,6 +50,7 @@ export function LandingHeader() {
           <LinkButton href={LOGIN_PATH} variant="outline" size="md" className="px-3 sm:px-4">
             Вход для СТО
           </LinkButton>
+          <ColorSchemeSwitcher className="size-11 rounded-full border border-border bg-surface" />
         </div>
       </div>
     </header>
