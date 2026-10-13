@@ -636,7 +636,12 @@ Options: `-Seed`, `-DryRun` (prints the plan, starts nothing), `-LanIp`, `-Backe
 Audit table for manual password changes (server log line only, like the other superadmin actions); forcing a password change on first login; password strength meter; a Playwright scenario for the new screens.
 
 ## 31. B2B landing page on `/` (2026-10-13)
-**Branch:** `feat/b2b-landing-page`, cut from `main` (`7b22af7`). **Not pushed, not merged, not deployed** (waiting for the owner's manual check and explicit approval).
+**Branch:** `feat/b2b-landing-page`, cut from `main` (`7b22af7`). The owner checked it by hand in a browser (2026-10-13, "всё проверено"). **Merged into `main` by a local `git merge --no-ff` (merge commit `237374d`, no conflicts) and pushed to `origin/main`. NOT deployed to production yet** (see "Delivery status" below).
+
+### Delivery status (2026-10-13)
+- `main` = `237374d` (+ this docs commit). Production still runs `eb52337` (section 30). **No migration** in this release (head stays `0016`); new environment variables are optional and default to off: `DEMO_LOGIN_ENABLED=false`, `DEMO_ORG_SLUG=test-sto`, `DEMO_SESSION_HOURS=2`, `DEMO_LINK_TTL_MINUTES=2`.
+- **What the landing does on production right after the update, with the defaults:** `/` shows the landing; "Попробовать демо-запись" opens `/b/test-sto`, which is a 404 page until a station with that slug exists there; "Войти в демо-кабинет …" shows "Демо-кабинет сейчас недоступен" with the WhatsApp fallback (the endpoint answers 404 while the flag is off). To switch the demo on: seed `test-sto` with `--profile demo`, bind it to a separate demo Telegram chat, then set `DEMO_LOGIN_ENABLED=true` in the server `.env` (see "Security notes" in the follow-up below).
+- Update command (the usual one; the assistant cannot ssh from the work laptop): `ssh root@89.207.253.46 "su - deploy -c 'cd /opt/autoslot && bash scripts/update.sh'"`.
 
 ### What changed
 - The text stub on `/` is replaced by a conversion landing for car-service owners in Kazakhstan (calm, business-like tone). **Frontend only:** no backend change, no migration, no endpoint, no environment variable or flag, no new dependency. Existing routes (`/b/:slug`, `/admin`, `/admin/login`, `/superadmin`, `/auth/reset-password`) are untouched; `App.tsx` was not edited.
