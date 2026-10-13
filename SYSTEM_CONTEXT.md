@@ -636,10 +636,10 @@ Options: `-Seed`, `-DryRun` (prints the plan, starts nothing), `-LanIp`, `-Backe
 Audit table for manual password changes (server log line only, like the other superadmin actions); forcing a password change on first login; password strength meter; a Playwright scenario for the new screens.
 
 ## 31. B2B landing page on `/` (2026-10-13)
-**Branch:** `feat/b2b-landing-page`, cut from `main` (`7b22af7`). The owner checked it by hand in a browser (2026-10-13, "всё проверено"). **Merged into `main` by a local `git merge --no-ff` (merge commit `237374d`, no conflicts) and pushed to `origin/main`. NOT deployed to production yet** (see "Delivery status" below).
+**Branch:** `feat/b2b-landing-page`, cut from `main` (`7b22af7`). The owner checked it by hand in a browser (2026-10-13, "всё проверено"). **Merged into `main` by a local `git merge --no-ff` (merge commit `237374d`, no conflicts) and pushed to `origin/main`. Deployed to production together with the section 32 hotfix** (see "Production update" at the end of section 32).
 
 ### Delivery status (2026-10-13)
-- `main` = `237374d` (+ this docs commit). Production still runs `eb52337` (section 30). **No migration** in this release (head stays `0016`); new environment variables are optional and default to off: `DEMO_LOGIN_ENABLED=false`, `DEMO_ORG_SLUG=test-sto`, `DEMO_SESSION_HOURS=2`, `DEMO_LINK_TTL_MINUTES=2`.
+- `main` = `237374d` (+ this docs commit). Production ran `eb52337` (section 30) until the 2026-10-13 update recorded in section 32. **No migration** in this release (head stays `0016`); new environment variables are optional and default to off: `DEMO_LOGIN_ENABLED=false`, `DEMO_ORG_SLUG=test-sto`, `DEMO_SESSION_HOURS=2`, `DEMO_LINK_TTL_MINUTES=2`.
 - **What the landing does on production right after the update, with the defaults:** `/` shows the landing; "Попробовать демо-запись" opens `/b/test-sto`, which is a 404 page until a station with that slug exists there; "Войти в демо-кабинет …" shows "Демо-кабинет сейчас недоступен" with the WhatsApp fallback (the endpoint answers 404 while the flag is off). To switch the demo on: seed `test-sto` with `--profile demo`, bind it to a separate demo Telegram chat, then set `DEMO_LOGIN_ENABLED=true` in the server `.env` (see "Security notes" in the follow-up below).
 - Update command (the usual one; the assistant cannot ssh from the work laptop): `ssh root@89.207.253.46 "su - deploy -c 'cd /opt/autoslot && bash scripts/update.sh'"`.
 
@@ -727,7 +727,7 @@ Demo owner account, prices after the pilot, lead form / analytics events (the CT
 **NOT verified:** a real Telegram message from a demo action; production (flag off, station not seeded); the demo cabinet on a real phone; concurrent visitors on one account beyond the unit tests.
 
 ## 32. Hotfix: `DEMO_LOGIN_ENABLED` never reached the production container (2026-10-13)
-**Branch:** `fix/demo-login-env`, cut from `main` (`1b40abc`). Fix commit `3270084`; **merged into `main` by a local `git merge --no-ff` (merge commit `98d4cf5`, no conflicts) and pushed to `origin/main`. NOT deployed to production yet** (the owner runs the update, see below).
+**Branch:** `fix/demo-login-env`, cut from `main` (`1b40abc`). Fix commit `3270084`; **merged into `main` by a local `git merge --no-ff` (merge commit `98d4cf5`, no conflicts) and pushed to `origin/main`. NOT deployed to production yet** (see "Production update" below: deployed 2026-10-13).
 
 ### Symptom and root cause
 After the release `1b40abc` `POST /api/v1/public/demo-login` answered `404 {"detail":"Не найдено"}` on production although the flag was "set to true"; inside the container `get_settings().demo_login_enabled` was `False`.
@@ -749,3 +749,25 @@ After the release `1b40abc` `POST /api/v1/public/demo-login` answered `404 {"det
 1. Update the code (`bash scripts/update.sh`) so that the compose file passes the variables.
 2. Seed the station (idempotent): `docker compose run --rm backend python -m app.scripts.seed --slug test-sto --name "Демо СТО" --profile demo`. **No `--chat-id` on production** (the stub chat is for local use); bind a separate demo Telegram chat with the link the seed prints if Telegram messages from demo actions are wanted.
 3. Put `DEMO_LOGIN_ENABLED=true` into the server `.env` and recreate `backend` (`docker compose up -d backend`). `demo-login` answers `503 demo_unavailable` until step 2 was done.
+
+### Production update (2026-10-13 16:39 Almaty): `1b40abc` -> `86e98dd`
+- **Production is updated to `86e98dd`** (landing + passwordless demo cabinets + the compose fix). The owner ran the usual `ssh root@89.207.253.46 "su - deploy -c 'cd /opt/autoslot && ... bash scripts/update.sh'"` from the work laptop (the assistant has no ssh access). `update.sh` took the dump `/opt/autoslot-backups/autoslot-2026-10-13_163903-pre-update.dump` (39678 bytes, local only, no S3 copy: `BACKUP_S3_REMOTE` is not set), fast-forwarded `1b40abc -> 86e98dd`, rebuilt `backend` and `caddy` (frontend inside the caddy image), `migrate` exited cleanly (**no new migration**, head stays `0016`), `backend` became healthy, `db` was not touched (up for 4 days). Rollback (printed by the script): `git checkout 1b40abc && bash scripts/restore.sh /opt/autoslot-backups/autoslot-2026-10-13_163903-pre-update.dump && docker compose up -d --build`.
+- A harmless slip in the first command: the `git stash push -- ... docker-compose.override.yml` part failed (`pathspec ... did not match`: the override file is not tracked on the server), so nothing was stashed; the fast-forward was not blocked, i.e. the server checkout had no local edits of tracked files.
+- `DEMO_LOGIN_ENABLED=true` was already in the server `.env`; after this release the prod compose passes it to the container (the fix above). `test-sto` already existed on production, seeded with the `demo` profile. The owner re-ran the seed on production (`seed --slug test-sto --name Demo-STO --profile demo`, no `--chat-id`): "Уже существует", "Онлайн-запись: открыта", "демо-записей добавлено: 0" (idempotent; the printed name comes from the CLI argument, the real station name is "Демо СТО").
+
+**Production smoke checks (from outside, 2026-10-13; read-only apart from the one-time demo links they issue):**
+| Check | Result |
+|---|---|
+| `GET https://autoslot.kz/health` | 200 `{"status":"ok"}` |
+| `GET /api/v1/public/test-sto` | 200, "Демо СТО", `online_booking: true`, services of the `demo` profile |
+| `POST /api/v1/public/demo-login` `{"role":"master"}` / `{"role":"owner"}` (with `Content-Type: application/json`) | 200 `{"login_url":"/admin/auth?token=...","expires_in_minutes":2}` |
+| `verify-magic-link` + `GET /admin/auth/me`, master | `role=MASTER`, `demo=true`, `impersonated=true`, permissions `bookings:read/write/cancel`, user "Демо-мастер" |
+| Same, owner | `role=OWNER`, `demo=true`, `impersonated=true`, no `clients:view_phone`, user "Демо-владелец" |
+| `GET /admin/bookings` for today (both roles) | 5 demo bookings with statuses `completed` / `confirmed` / `pending`, `client_phone_hidden=true` on all |
+| `PATCH /admin/organization` in a demo session (both roles) | **403** (settings are protected) |
+The owner confirmed the same in the browser on `https://autoslot.kz` (landing, both demo tabs, protected settings).
+
+**Still open (not verified / decisions):**
+- **Which Telegram chat `test-sto` is bound to on production** (the seed says the widget is open, so a chat is bound; its kind was not checked). If it is the working chat, demo actions send real messages there: rebind to a separate demo chat (superadmin: reset the Telegram binding, bind with the bot link; the client widget `/b/test-sto` is closed while nothing is bound, the demo cabinets still open).
+- No Playwright scenario for the landing and the demo login; no `og:image`; no scheduled reset of demo data (the account is shared); prices after the pilot are not shown; the in-memory per-process rate limiter (as the others).
+
