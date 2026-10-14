@@ -1,5 +1,6 @@
 import { Globe, Phone } from "lucide-react";
 import type { ReactElement } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { type ContactLink, contactLinks } from "@/lib/contacts";
 import type { OrganizationPublic } from "@/types";
@@ -29,9 +30,10 @@ const ICONS: Record<ContactLink["id"], (p: { className?: string }) => ReactEleme
 
 /** Компактный ряд круглых кнопок-иконок для всех заполненных контактов СТО. */
 export function ContactIcons({ org, className }: { org: OrganizationPublic; className?: string }) {
-  const links = contactLinks(org, org.name);
+  const { t, i18n } = useTranslation("common");
+  const links = contactLinks(org, org.name, i18n.language === "kk" ? "kk" : "ru");
   return (
-    <nav aria-label="Контакты" className={cn("flex flex-wrap items-center gap-2", className)}>
+    <nav aria-label={t("contacts.label")} className={cn("flex flex-wrap items-center gap-2", className)}>
       {links.map((l) => {
         const Icon = ICONS[l.id];
         const external = l.href.startsWith("http");

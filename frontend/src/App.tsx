@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { RequireRole } from "@/components/admin/RequireRole";
 import { ColorSchemeProvider } from "@/components/ui/ColorSchemeProvider";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { LanguageProvider } from "@/components/ui/LanguageProvider";
 import { ToastProvider } from "@/components/ui/Toast";
 import InviteAcceptPage from "@/pages/InviteAcceptPage";
 import Landing from "@/pages/Landing";
@@ -27,6 +28,7 @@ export default function App() {
   return (
     <ColorSchemeProvider>
     <BrowserRouter>
+      <LanguageProvider>
       <ErrorBoundary>
         <ToastProvider>
         <Routes>
@@ -54,6 +56,7 @@ export default function App() {
         </Routes>
         </ToastProvider>
       </ErrorBoundary>
+      </LanguageProvider>
     </BrowserRouter>
     </ColorSchemeProvider>
   );

@@ -1,8 +1,8 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { COLOR_SCHEMES } from "@/lib/colorScheme";
-import { t } from "@/lib/strings";
 import { useColorScheme } from "@/lib/useColorScheme";
 
 const ICONS = { light: Sun, dark: Moon, system: Monitor } as const;
@@ -10,6 +10,7 @@ const ICONS = { light: Sun, dark: Moon, system: Monitor } as const;
 /** Компактный выбор цветовой схемы: кнопка-иконка и меню из трёх пунктов (WAI-ARIA menu button + menuitemradio).
     Иконка на кнопке — текущий выбор пользователя (а не то, во что превратилась «Системная»). */
 export function ColorSchemeSwitcher({ className }: { className?: string }) {
+  const { t } = useTranslation("common");
   const { colorScheme, setColorScheme } = useColorScheme();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -70,7 +71,7 @@ export function ColorSchemeSwitcher({ className }: { className?: string }) {
       <button
         ref={trigger}
         type="button"
-        aria-label={`${t.colorScheme.label}: ${t.colorScheme[colorScheme]}`}
+        aria-label={`${t("colorScheme.label")}: ${t(`colorScheme.${colorScheme}`)}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -94,7 +95,7 @@ export function ColorSchemeSwitcher({ className }: { className?: string }) {
           ref={menu}
           id={menuId}
           role="menu"
-          aria-label={t.colorScheme.label}
+          aria-label={t("colorScheme.label")}
           onKeyDown={onMenuKeyDown}
           className="absolute right-0 top-full z-50 mt-1.5 min-w-[11rem] rounded-lg border border-border bg-surface p-1 text-foreground shadow-lg"
         >
@@ -115,7 +116,7 @@ export function ColorSchemeSwitcher({ className }: { className?: string }) {
                 className="flex h-11 w-full items-center gap-2.5 rounded-md px-3 text-left text-[15px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
               >
                 <ItemIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="flex-1">{t.colorScheme[scheme]}</span>
+                <span className="flex-1">{t(`colorScheme.${scheme}`)}</span>
                 {selected && <Check className="size-4 shrink-0" aria-hidden />}
               </button>
             );

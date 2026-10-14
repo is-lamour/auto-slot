@@ -1,10 +1,11 @@
 import { CheckCircle2, Clock3, Copy, Phone, Share2, XCircle } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { formatClock, formatDateLong, isoToDate } from "@/lib/dates";
 import { formatPhoneDisplay, formatPrice } from "@/lib/format";
-import { t } from "@/lib/strings";
 import { copyText } from "@/lib/tickets";
 import type { BookingPublic } from "@/types";
 import { AddressLink } from "./AddressLink";
@@ -22,38 +23,39 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 type Look = { title: string; text: string; icon: "ok" | "wait" | "off" };
 
-function look(status: BookingPublic["status"]): Look {
+function look(status: BookingPublic["status"], t: TFunction<"client">): Look {
   switch (status) {
     case "confirmed":
-      return { title: t.done.confirmedTitle, text: t.done.confirmedText, icon: "ok" };
+      return { title: t("done.confirmedTitle"), text: t("done.confirmedText"), icon: "ok" };
     case "cancelled":
-      return { title: t.ticket.cancelledTitle, text: t.ticket.cancelledText, icon: "off" };
+      return { title: t("ticket.cancelledTitle"), text: t("ticket.cancelledText"), icon: "off" };
     case "rejected":
-      return { title: t.ticket.rejectedTitle, text: t.ticket.rejectedText, icon: "off" };
+      return { title: t("ticket.rejectedTitle"), text: t("ticket.rejectedText"), icon: "off" };
     case "completed":
-      return { title: t.ticket.completedTitle, text: t.ticket.completedText, icon: "ok" };
+      return { title: t("ticket.completedTitle"), text: t("ticket.completedText"), icon: "ok" };
     default:
-      return { title: t.done.pendingTitle, text: t.done.pendingText, icon: "wait" };
+      return { title: t("done.pendingTitle"), text: t("done.pendingText"), icon: "wait" };
   }
 }
 
 /** Кнопка с двойным подтверждением: на телефоне confirm() неудобен, а случайный тап по «Отменить» дорог. */
 function CancelButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
+  const { t } = useTranslation("client");
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (!asking)
     return (
       <Button variant="ghost" className="w-full text-danger" onClick={() => setAsking(true)}>
-        {t.ticket.cancel}
+        {t("ticket.cancel")}
       </Button>
     );
   return (
     <div className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
-      <p className="text-sm font-medium">{t.ticket.cancelAsk}</p>
+      <p className="text-sm font-medium">{t("ticket.cancelAsk")}</p>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="outline" size="md" disabled={busy} onClick={() => setAsking(false)}>
-          {t.ticket.cancelNo}
+          {t("ticket.cancelNo")}
         </Button>
         <Button
           size="md"
@@ -69,7 +71,7 @@ function CancelButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
             }
           }}
         >
-          {busy ? t.ticket.cancelling : t.ticket.cancelYes}
+          {busy ? t("ticket.cancelling") : t("ticket.cancelYes")}
         </Button>
       </div>
     </div>
@@ -79,6 +81,7 @@ function CancelButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
 /** Ссылка на талон живёт только на этом устройстве (и часто — во встроенном браузере Instagram/2ГИС),
     поэтому главное действие — унести её к себе: системное «Поделиться», а где его нет — WhatsApp. */
 function ShareLink({ url, text }: { url: string; text: string }) {
+  const { t } = useTranslation("client");
   const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   return (
@@ -91,7 +94,7 @@ function ShareLink({ url, text }: { url: string; text: string }) {
           onClick={() => void navigator.share({ title: text, text, url }).catch(() => {})}
         >
           <Share2 className="size-4" aria-hidden />
-          {t.ticket.share}
+          {t("ticket.share")}
         </Button>
       ) : (
         <a
@@ -101,7 +104,7 @@ function ShareLink({ url, text }: { url: string; text: string }) {
           className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-5 text-base font-medium shadow-card transition-colors hover:bg-muted"
         >
           <Share2 className="size-4" aria-hidden />
-          {t.ticket.shareWhatsapp}
+          {t("ticket.shareWhatsapp")}
         </a>
       )}
       <Button
@@ -110,18 +113,18 @@ function ShareLink({ url, text }: { url: string; text: string }) {
         onClick={async () => setState((await copyText(url)) ? "copied" : "manual")}
       >
         <Copy className="size-4" aria-hidden />
-        {state === "copied" ? t.ticket.copied : t.ticket.copyLink}
+        {state === "copied" ? t("ticket.copied") : t("ticket.copyLink")}
       </Button>
       {state === "manual" && (
         <input
           readOnly
           value={url}
-          aria-label={t.ticket.copyManual}
+          aria-label={t("ticket.copyManual")}
           onFocus={(e) => e.currentTarget.select()}
           className="h-11 w-full rounded-lg border border-border bg-surface px-3 text-sm"
         />
       )}
-      <p className="text-center text-xs text-muted-foreground">{t.ticket.linkHint}</p>
+      <p className="text-center text-xs text-muted-foreground">{t("ticket.linkHint")}</p>
     </div>
   );
 }
@@ -134,9 +137,9 @@ export function Success({
   currency,
   city,
   onAgain,
-  againLabel = t.bookAgain,
   linkUrl,
   onCancel,
+  againLabel,
 }: {
   booking: BookingPublic;
   timezone: string;
@@ -151,7 +154,8 @@ export function Success({
   /** Передан — для активной записи доступна отмена. */
   onCancel?: () => Promise<void>;
 }) {
-  const { title, text, icon } = look(booking.status);
+  const { t } = useTranslation("client");
+  const { title, text, icon } = look(booking.status, t);
   const active = booking.status === "pending" || booking.status === "confirmed";
   const car = booking.car_brand_model;
   const plate = booking.car_plate ?? "";
@@ -190,15 +194,15 @@ export function Success({
         </div>
 
         <dl className="divide-y divide-border/60 px-5 py-3">
-          <Row label="Услуга">{booking.service_name}</Row>
-          <Row label="Когда">
+          <Row label={t("rows.service")}>{booking.service_name}</Row>
+          <Row label={t("rows.when")}>
             <span className="block first-letter:uppercase">{formatDateLong(date)}</span>
             {from} – {to}
           </Row>
-          <Row label="Где">
+          <Row label={t("rows.where")}>
             <AddressLink address={booking.organization_address} city={city} align="right" icon={false} className="text-right" />
           </Row>
-          <Row label="Авто">
+          <Row label={t("rows.car")}>
             {car}
             {plate && (
               <>
@@ -209,7 +213,7 @@ export function Success({
               </>
             )}
           </Row>
-          <Row label="Стоимость">{formatPrice(booking.service_price, booking.currency ?? currency)}</Row>
+          <Row label={t("rows.price")}>{formatPrice(booking.service_price, booking.currency ?? currency)}</Row>
         </dl>
       </article>
 
@@ -220,10 +224,10 @@ export function Success({
         <a
           href={`tel:${booking.organization_phone}`}
           className="inline-flex h-12 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 text-[15px] font-medium transition-colors hover:bg-muted"
-          aria-label={`${t.call} ${formatPhoneDisplay(booking.organization_phone)}`}
+          aria-label={`${t("call")} ${formatPhoneDisplay(booking.organization_phone)}`}
         >
           <Phone className="size-4" aria-hidden />
-          {t.call}
+          {t("call")}
         </a>
         <CalendarMenu
           event={{
@@ -232,19 +236,23 @@ export function Success({
             startIso: booking.start_time,
             endIso: booking.end_time,
             location: booking.organization_address,
-            description: `Телефон СТО: ${booking.organization_phone}`,
+            description: t("calendar.eventDescription", { phone: booking.organization_phone }),
           }}
         />
       </div>
       {linkUrl && (
         <ShareLink
           url={linkUrl}
-          text={t.ticket.shareText(booking.organization_name, booking.service_name, `${formatDateLong(date)}, ${from}`)}
+          text={t("ticket.shareText", {
+            org: booking.organization_name,
+            service: booking.service_name,
+            when: `${formatDateLong(date)}, ${from}`,
+          })}
         />
       )}
       {onCancel && active && <CancelButton onConfirm={onCancel} />}
       <Button variant={active ? "ghost" : "primary"} className="w-full" onClick={onAgain}>
-        {againLabel}
+        {againLabel ?? t("bookAgain")}
       </Button>
     </div>
   );

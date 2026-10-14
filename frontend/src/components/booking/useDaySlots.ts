@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getSlotsRange, peekSlots, SLOTS_RANGE_MAX } from "@/api/public";
 import { ApiError } from "@/api/client";
+import { translate } from "@/i18n";
 import { addDays } from "@/lib/dates";
 import type { ISODate } from "@/types";
 
@@ -41,7 +42,7 @@ export function useDaySlots(slug: string, serviceId: string, dates: ISODate[]) {
       getSlotsRange(slug, serviceId, chunk[0], chunk.length)
         .then((byDate): DayState[] => chunk.map((d) => ({ status: "ready", slots: byDate[d] ?? [] })))
         .catch((e): DayState[] => {
-          const error = e instanceof ApiError ? e : new ApiError(0, "unknown", "Не удалось загрузить время");
+          const error = e instanceof ApiError ? e : new ApiError(0, "unknown", translate("time.loadFailed", { ns: "client" }));
           return chunk.map(() => ({ status: "error", error }));
         })
         .then((states) => {

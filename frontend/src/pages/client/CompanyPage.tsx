@@ -1,5 +1,6 @@
 import { MapPin, Phone, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { getCompany } from "@/api/public";
@@ -8,13 +9,15 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatPhoneDisplay } from "@/lib/format";
-import { t } from "@/lib/strings";
+import { translate } from "@/i18n";
+import { localizeApiError } from "@/lib/apiErrors";
 import type { CompanyPublic } from "@/types";
 
 type State = { status: "loading" } | { status: "ready"; company: CompanyPublic } | { status: "error"; error: ApiError };
 
 /** Витрина сети: карточки филиалов. Тап ведёт на обычную страницу записи именно этого филиала. */
 export default function CompanyPage({ slug }: { slug: string }) {
+  const { t } = useTranslation(["client", "common"]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
@@ -27,7 +30,7 @@ export default function CompanyPage({ slug }: { slug: string }) {
       .catch(
         (e) =>
           alive &&
-          setState({ status: "error", error: e instanceof ApiError ? e : new ApiError(0, "unknown", "Не удалось загрузить страницу") }),
+          setState({ status: "error", error: e instanceof ApiError ? e : new ApiError(0, "unknown", translate("errors.loadPage", { ns: "client" })) }),
       );
     return () => {
       alive = false;
@@ -35,15 +38,15 @@ export default function CompanyPage({ slug }: { slug: string }) {
   }, [slug, nonce]);
 
   useEffect(() => {
-    if (state.status === "ready") document.title = `${state.company.name} — онлайн-запись`;
-  }, [state]);
+    if (state.status === "ready") document.title = t("booking.title", { org: state.company.name });
+  }, [state, t]);
 
   return (
     <div className="client-ui min-h-dvh">
       <div className="mx-auto flex min-h-dvh w-full max-w-[30rem] flex-col px-4 pb-8">
         <ClientTopBar className="pb-4" />
         {state.status === "loading" && (
-          <div className="space-y-3" aria-busy="true" aria-label="Загрузка">
+          <div className="space-y-3" aria-busy="true" aria-label={t("common:loading")}>
             <Skeleton className="h-9 w-3/5" />
             <Skeleton className="h-24" />
             <Skeleton className="h-24" />
@@ -53,15 +56,15 @@ export default function CompanyPage({ slug }: { slug: string }) {
         {state.status === "error" &&
           (state.error.status === 404 ? (
             <div className="flex flex-1 flex-col justify-center gap-4 pb-16">
-              <h1 className="text-2xl font-semibold tracking-tight">{t.errors.notFoundTitle}</h1>
-              <p className="text-muted-foreground">{t.errors.notFoundText}</p>
+              <h1 className="text-2xl font-semibold tracking-tight">{t("errors.notFoundTitle")}</h1>
+              <p className="text-muted-foreground">{t("errors.notFoundText")}</p>
             </div>
           ) : (
             <div className="flex flex-1 flex-col justify-center gap-4 pb-16">
-              <Alert>{state.error.message}</Alert>
+              <Alert>{localizeApiError(state.error)}</Alert>
               <Button variant="outline" onClick={reload}>
                 <RotateCw className="size-4" aria-hidden />
-                {t.retry}
+                {t("retry")}
               </Button>
             </div>
           ))}
@@ -70,9 +73,9 @@ export default function CompanyPage({ slug }: { slug: string }) {
           <main className="space-y-5">
             <header className="space-y-1">
               <h1 className="text-balance text-[1.7rem] font-semibold leading-tight tracking-tight">{state.company.name}</h1>
-              <p className="text-muted-foreground">{t.company.pick}</p>
+              <p className="text-muted-foreground">{t("company.pick")}</p>
             </header>
-            <ul aria-label={t.company.branchesLabel} className="space-y-3">
+            <ul aria-label={t("company.branchesLabel")} className="space-y-3">
               {state.company.branches.map((b) => (
                 <li key={b.slug}>
                   <Link
@@ -93,14 +96,14 @@ export default function CompanyPage({ slug }: { slug: string }) {
                     </span>
                     {!b.online_booking && (
                       <span className="mt-2 inline-block rounded-sm bg-muted px-2 py-0.5 text-xs font-medium">
-                        {t.company.closed}
+                        {t("company.closed")}
                       </span>
                     )}
                   </Link>
                 </li>
               ))}
             </ul>
-            <p className="text-sm text-muted-foreground">{t.company.hint}</p>
+            <p className="text-sm text-muted-foreground">{t("company.hint")}</p>
           </main>
         )}
       </div>

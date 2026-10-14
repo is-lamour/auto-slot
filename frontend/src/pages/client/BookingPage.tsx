@@ -1,5 +1,6 @@
 import { ArrowLeft, Loader2, Phone, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { createBooking, invalidateSlots } from "@/api/public";
@@ -15,11 +16,12 @@ import { ticketWhen, TicketsSheet } from "@/components/booking/TicketsSheet";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { localizeApiError } from "@/lib/apiErrors";
 import { formatDateRelative, todayInTz } from "@/lib/dates";
 import { formatDuration, formatPhoneDisplay, formatPrice } from "@/lib/format";
 import { useColorScheme } from "@/lib/useColorScheme";
+import type { TFunction } from "i18next";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For } from "@/lib/phone";
-import { t } from "@/lib/strings";
 import { removeTicket, saveTicket, ticketPath, ticketUrl, upcomingTickets, type StoredTicket } from "@/lib/tickets";
 import { resolveTheme, themeStyle } from "@/lib/theme";
 import { useTicketPolling } from "@/lib/useTicketPolling";
@@ -56,11 +58,11 @@ const saveClient = (v: FormValues) => {
   }
 };
 
-function validate(v: FormValues): FormErrors {
+function validate(v: FormValues, t: TFunction<"client">): FormErrors {
   const errors: FormErrors = {};
-  if (v.name.trim().length < 2) errors.name = t.errors.name;
+  if (v.name.trim().length < 2) errors.name = t("errors.name");
   if (!isCompletePhoneFor(v.phoneCountry, v.phone)) errors.phone = phoneErrorFor(v.phoneCountry);
-  if (v.car.trim().length < 2) errors.car = t.errors.car;
+  if (v.car.trim().length < 2) errors.car = t("errors.car");
   return errors;
 }
 
@@ -72,6 +74,7 @@ const SERVER_FIELD: Record<string, keyof FormErrors> = {
 
 /** Плашка «У вас есть запись…» для вернувшегося клиента: записи помнит само устройство, без кабинета. */
 function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
+  const { t } = useTranslation("client");
   const [tickets] = useState<StoredTicket[]>(() => upcomingTickets(slug));
   const [listOpen, setListOpen] = useState(false);
   const closeList = useCallback(() => setListOpen(false), []);
@@ -83,14 +86,14 @@ function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
     <div className="mb-5 animate-fade-up space-y-3 rounded-lg border border-brand/40 bg-brand/[0.08] px-4 py-3.5 shadow-card">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm">
-          {t.ticket.banner(ticketWhen(next, timezone))}
-          {rest > 0 && <span className="text-muted-foreground"> и ещё {rest}</span>}
+          {t("ticket.banner", { when: ticketWhen(next, timezone) })}
+          {rest > 0 && <span className="text-muted-foreground"> {t("booking.more", { n: rest })}</span>}
         </p>
         <Link
           to={ticketPath(slug, next.token)}
           className="shrink-0 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium transition-colors hover:bg-background"
         >
-          {t.ticket.open}
+          {t("ticket.open")}
         </Link>
       </div>
       {rest > 0 && (
@@ -99,7 +102,7 @@ function TicketBanner({ slug, timezone }: { slug: string; timezone: string }) {
           onClick={() => setListOpen(true)}
           className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium transition-colors hover:bg-background"
         >
-          {t.ticket.all} ({tickets.length})
+          {t("ticket.all")} ({tickets.length})
         </button>
       )}
       {listOpen && <TicketsSheet slug={slug} timezone={timezone} tickets={tickets} onClose={closeList} />}
@@ -113,6 +116,7 @@ interface BookingPageProps {
 }
 
 export default function BookingPage({ notFoundFallback }: BookingPageProps = {}) {
+  const { t } = useTranslation("client");
   const { slug = "" } = useParams();
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
@@ -168,8 +172,8 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
   // Telegram СТО не привязан — заявку никто бы не увидел: вместо шагов записи показываем звонок
   const closed = org?.online_booking === false;
   useEffect(() => {
-    if (org) document.title = `${org.name} — онлайн-запись`;
-  }, [org]);
+    if (org) document.title = t("booking.title", { org: org.name });
+  }, [org, t]);
 
   // Экран «Заявка отправлена» сам станет «Вы записаны», когда мастер подтвердит
   useTicketPolling(slug, result?.manage_token, result?.status, (booking) => {
@@ -199,7 +203,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
 
   const submit = async () => {
     if (!service || !date || !time || submitting) return;
-    const found = validate(form);
+    const found = validate(form, t);
     setErrors(found);
     setServerError(null);
     const firstBad = (["name", "phone", "car"] as const).find((k) => found[k]);
@@ -236,7 +240,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
       if (err?.status === 409 && err.code === "slot_unavailable") {
         invalidateSlots(slug, service.id, date);
         setTime(null);
-        setNotice(t.slotTaken);
+        setNotice(t("slotTaken"));
         go("time", true);
       } else if (err?.code === "validation") {
         const mapped: FormErrors = {};
@@ -245,13 +249,13 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
           if (key) mapped[key] = msg;
         }
         setErrors(mapped);
-        setServerError(Object.keys(mapped).length ? null : err.message);
+        setServerError(Object.keys(mapped).length ? null : localizeApiError(err));
       } else if (err?.code === "online_booking_unavailable") {
         reload(); // СТО отключило запись, пока клиент заполнял форму: покажем заглушку со звонком
       } else if (err?.status === 429) {
-        setServerError(t.errors.rate);
+        setServerError(t("errors.rate"));
       } else {
-        setServerError(err?.message ?? "Не удалось отправить запись. Повторите попытку");
+        setServerError(err ? localizeApiError(err) : t("errors.sendFailed"));
       }
     } finally {
       setSubmitting(false);
@@ -277,7 +281,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
         <ClientTopBar>
           {fromCompany && step === "service" && (
             <Link to={`/b/${encodeURIComponent(fromCompany)}`} className="font-medium text-muted-foreground hover:text-foreground">
-              ← {t.company.back}
+              ← {t("company.back")}
             </Link>
           )}
         </ClientTopBar>
@@ -297,15 +301,15 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
           <div className="flex flex-1 flex-col justify-center gap-4 pb-16">
             {state.error.status === 404 ? (
               <>
-                <h1 className="text-2xl font-semibold tracking-tight">{t.errors.notFoundTitle}</h1>
-                <p className="text-muted-foreground">{t.errors.notFoundText}</p>
+                <h1 className="text-2xl font-semibold tracking-tight">{t("errors.notFoundTitle")}</h1>
+                <p className="text-muted-foreground">{t("errors.notFoundText")}</p>
               </>
             ) : (
               <>
-                <Alert>{state.error.message}</Alert>
+                <Alert>{localizeApiError(state.error)}</Alert>
                 <Button variant="outline" onClick={reload}>
                   <RotateCw className="size-4" aria-hidden />
-                  {t.retry}
+                  {t("retry")}
                 </Button>
               </>
             )}
@@ -317,13 +321,13 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
             <OrgHeader org={org} />
             <main className="flex-1 space-y-4 pb-6">
               <TicketBanner slug={slug} timezone={org.timezone} />
-              <Alert tone="info">{t.bookingClosed}</Alert>
+              <Alert tone="info">{t("bookingClosed")}</Alert>
               <a
                 href={`tel:${org.phone}`}
                 className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand font-semibold text-brand-foreground hover:brightness-95"
               >
                 <Phone className="size-4" aria-hidden />
-                {t.call} {formatPhoneDisplay(org.phone)}
+                {t("call")} {formatPhoneDisplay(org.phone)}
               </a>
             </main>
           </>
@@ -346,21 +350,21 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
                   className="-ml-2 mb-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <ArrowLeft className="size-4" aria-hidden />
-                  {t.back}
+                  {t("back")}
                 </button>
               )}
 
               {step === "service" && (
                 <>
                   <TicketBanner slug={slug} timezone={org.timezone} />
-                  <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t.titles.service}</h2>
+                  <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t("titles.service")}</h2>
                   <StepService services={org.services} currency={org.currency} selectedId={service?.id} onSelect={pickService} />
                 </>
               )}
 
               {step === "time" && service && (
                 <>
-                  <h2 className="sr-only">{t.titles.time}</h2>
+                  <h2 className="sr-only">{t("titles.time")}</h2>
                   <StepTime
                     slug={org.slug}
                     timezone={org.timezone}
@@ -379,7 +383,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
 
               {step === "details" && service && date && time && (
                 <>
-                  <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t.titles.details}</h2>
+                  <h2 className="mb-3.5 text-xl font-semibold tracking-tight">{t("titles.details")}</h2>
                   <div className="space-y-4">
                     {serverError && <Alert>{serverError}</Alert>}
                     <StepDetails
@@ -429,7 +433,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
                 }
               >
                 <Button className="min-w-32" onClick={() => go("time")}>
-                  {t.next}
+                  {t("next")}
                 </Button>
               </BottomBar>
             )}
@@ -440,15 +444,15 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
                   date && time ? (
                     <>
                       <p className="truncate text-sm font-medium first-letter:uppercase">{formatDateRelative(date, todayInTz(org.timezone))}</p>
-                      <p className="text-sm text-muted-foreground">в {time}</p>
+                      <p className="text-sm text-muted-foreground">{t("booking.at", { time })}</p>
                     </>
                   ) : (
-                    <p className="text-sm text-muted-foreground">Выберите дату и время</p>
+                    <p className="text-sm text-muted-foreground">{t("booking.pickDateTime")}</p>
                   )
                 }
               >
                 <Button className="min-w-32" disabled={!date || !time} onClick={() => go("details")}>
-                  {t.next}
+                  {t("next")}
                 </Button>
               </BottomBar>
             )}
@@ -457,7 +461,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
               <BottomBar
                 summary={
                   <>
-                    <p className="text-xs text-muted-foreground">К оплате на месте</p>
+                    <p className="text-xs text-muted-foreground">{t("booking.payOnSite")}</p>
                     <p className="text-lg font-semibold leading-tight">{formatPrice(service.price, org.currency)}</p>
                   </>
                 }
@@ -466,10 +470,10 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
                   {submitting ? (
                     <>
                       <Loader2 className="size-4 animate-spin" aria-hidden />
-                      {t.submitting}
+                      {t("submitting")}
                     </>
                   ) : (
-                    t.submit
+                    t("submit")
                   )}
                 </Button>
               </BottomBar>

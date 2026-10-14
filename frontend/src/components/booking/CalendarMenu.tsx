@@ -1,13 +1,14 @@
 import { CalendarPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
 import { googleCalendarUrl } from "@/lib/calendar";
 import { type IcsEvent, addToCalendar } from "@/lib/ics";
 import { isMobile } from "@/lib/platform";
-import { t } from "@/lib/strings";
 
 /** «В календарь»: меню из двух пунктов — Google Календарь (ссылка, без файла) и .ics (на телефоне — через системный лист). */
 export function CalendarMenu({ event }: { event: IcsEvent }) {
+  const { t } = useTranslation("client");
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -29,12 +30,12 @@ export function CalendarMenu({ event }: { event: IcsEvent }) {
     <div ref={root} className="relative">
       <Button variant="outline" className="w-full" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <CalendarPlus className="size-4" aria-hidden />
-        {t.calendar.button}
+        {t("calendar.button")}
       </Button>
       {open && (
         <div
           role="menu"
-          aria-label={t.addToCalendar}
+          aria-label={t("addToCalendar")}
           className="absolute bottom-full right-0 z-30 mb-2 w-64 rounded-lg border border-border bg-surface p-1 text-foreground shadow-lg"
         >
           <a
@@ -45,7 +46,7 @@ export function CalendarMenu({ event }: { event: IcsEvent }) {
             onClick={() => setOpen(false)}
             className={item}
           >
-            {t.calendar.google}
+            {t("calendar.google")}
           </a>
           <button
             type="button"
@@ -56,7 +57,7 @@ export function CalendarMenu({ event }: { event: IcsEvent }) {
             }}
             className={item}
           >
-            {isMobile() ? t.calendar.phone : t.calendar.ics}
+            {isMobile() ? t("calendar.phone") : t("calendar.ics")}
           </button>
         </div>
       )}

@@ -1,6 +1,9 @@
 /* Валюты СТО. Коды должны совпадать с Currency на backend (backend/app/core/regions.py), там же
    значения по умолчанию по коду страны телефона (повторены в regionForCountry ниже). */
 
+import { currentLanguage } from "@/i18n";
+import { INTL_LOCALE, type Language } from "@/lib/language";
+
 export const CURRENCIES = [
   { code: "KZT", symbol: "₸", name: "Казахстанский тенге" },
   { code: "RUB", symbol: "₽", name: "Российский рубль" },
@@ -27,6 +30,6 @@ export function currencySymbol(code?: string | null): string {
 }
 
 /** «12 000 ₸»: символ после суммы, разряды через неразрывный пробел. */
-export function formatMoney(amount: number, code?: string | null): string {
-  return `${amount.toLocaleString("ru-RU")} ${currencySymbol(code)}`;
+export function formatMoney(amount: number, code?: string | null, lang: Language = currentLanguage()): string {
+  return `${amount.toLocaleString(INTL_LOCALE[lang])} ${currencySymbol(code)}`;
 }

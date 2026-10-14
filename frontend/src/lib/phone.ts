@@ -2,6 +2,9 @@
    Для казахстанского/российского +7 — 10 цифр (маска «701 123 45 67»), для +996 и +998 — 9 цифр,
    для «Другой страны» вводится полный номер с кодом (8–15 цифр, E.164). */
 
+import { currentLanguage, translate } from "@/i18n";
+import type { Language } from "@/lib/language";
+
 export type CountryId = "kz" | "kg" | "uz" | "by" | "tj" | "az" | "ge" | "am" | "md" | "tm" | "other";
 
 export interface Country {
@@ -97,10 +100,10 @@ export function isCompletePhoneFor(country: CountryId, digits: string): boolean 
 }
 
 /** Подсказка об ошибке под полем: «Введите 10 цифр номера, например 701 123 45 67». */
-export function phoneErrorFor(country: CountryId): string {
+export function phoneErrorFor(country: CountryId, lang: Language = currentLanguage()): string {
   const c = getCountry(country);
-  if (c.national === null) return `Введите номер с кодом страны: от ${OTHER_MIN} до ${OTHER_MAX} цифр`;
-  return `Введите ${c.national} цифр номера, например ${c.placeholder}`;
+  if (c.national === null) return translate("phone.errorOther", { min: OTHER_MIN, max: OTHER_MAX }, lang);
+  return translate("phone.errorNational", { digits: c.national, example: c.placeholder }, lang);
 }
 
 export const toE164For = (country: CountryId, digits: string) => `+${getCountry(country).code}${digits}`;

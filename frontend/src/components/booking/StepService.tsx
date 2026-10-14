@@ -1,7 +1,7 @@
 import { Check, Clock } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { formatDuration, formatPrice } from "@/lib/format";
-import { t } from "@/lib/strings";
 import type { ServicePublic } from "@/types";
 
 export function StepService({
@@ -15,8 +15,9 @@ export function StepService({
   selectedId?: string;
   onSelect: (s: ServicePublic) => void;
 }) {
+  const { t } = useTranslation("client");
   if (services.length === 0) {
-    return <p className="rounded-lg border border-border bg-surface p-5 text-sm text-muted-foreground shadow-card">{t.noServices}</p>;
+    return <p className="rounded-lg border border-border bg-surface p-5 text-sm text-muted-foreground shadow-card">{t("noServices")}</p>;
   }
   return (
     <ul role="list" className="space-y-2.5">

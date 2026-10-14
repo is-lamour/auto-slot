@@ -6,7 +6,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 907 tests passing (section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
-  - Frontend: 545 tests passing (vitest; section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Frontend: 574 tests passing (vitest; section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -835,3 +835,53 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - `theme-color` is the admin background for every page; the client pages (`.client-ui`) are slightly different shades. Per-route values are possible if it matters.
 - `ring-black/5` on the banner and logo is invisible in the dark scheme (cosmetic).
 - No Playwright scenario for the switch (only the one-off run above).
+
+## 34. Localization stage 1: Russian / Kazakh for the client side and the landing (2026-10-14)
+**Branch:** `main`, commit `feat(i18n): RU / KK localization for client booking, ticket and landing (phase 1)` (not pushed, not deployed). Frontend only: **no backend, API, DB, migration, environment-variable, flag or Caddy change.** New npm dependencies: `i18next` 26.4.4, `react-i18next` 17.0.16.
+
+### Scope
+- **Localized (ru / kk):** the landing `/` (header, footer, all sections, the demo-login button), the booking flow `/b/:slug` (service, time, details, confirmation), the ticket `/b/:slug/t/:token`, the company page `/b/:company` (and the `/c/` prefix is treated as localized too, although no such route exists yet).
+- **NOT localized, always Russian:** `/admin*`, `/superadmin*`, `/invite*`, `/auth*`, `NotFound` and everything else not listed above (stage 2). Backend, Telegram bot texts, SMS/WhatsApp templates, API `detail` strings, the `.ics` generator internals (`PRODID`, `VALARM`, file name) and the static `<title>` / `description` / `og:*` in `index.html` are untouched (no SSR: link crawlers do not run JS and see Russian).
+- Default language is `ru`, so all pre-existing 545 vitest tests pass with no assertion changes (the only change to test infrastructure is `src/test/setup.ts`, see "Tests").
+
+### Language selection (hybrid, paths are not changed)
+1. `?lang=kk` / `?lang=ru` in the URL: applied and stored in `localStorage["autoslot_language"]`. Any other value is ignored.
+2. Otherwise `localStorage["autoslot_language"]`.
+3. Otherwise `ru`.
+- **Service pages are always `ru`** (see "NOT localized"), but a `?lang=` on them is still stored and the saved choice is never reset by visiting them. Going back to a client page restores the saved language (`LanguageProvider` reacts to the pathname).
+- `<html lang>` follows the shown language (set by `i18n/index.ts` at start and by `LanguageProvider` afterwards). `index.html` keeps `lang="ru"`.
+- Switching with the switcher while the URL carries `?lang=` rewrites that parameter (`replace`, other params such as `?s=time` are kept), otherwise a reload would roll the choice back. Share links of a ticket do not carry `lang`.
+- Storage unavailable (private mode): the choice lives in memory until reload, like `colorScheme`.
+
+### Architecture
+| File | Role |
+|---|---|
+| `src/lib/language.ts` | Pure logic and a tiny external store (no i18next import): `Language`, key, `detectInitialLanguage(pathname, search)`, `isLocalizedPath`, `languageFromSearch`, `INTL_LOCALE` (`ru` -> `ru-KZ`, `kk` -> `kk-KZ`), switcher codes |
+| `src/i18n/index.ts` | i18next instance: bundled resources, synchronous init (the first paint is already in the right language), `currentLanguage()`, `translate()` for code outside React |
+| `src/i18n/i18next.d.ts` | Typed keys from the `ru` JSON: a typo in `t("...")` is a `tsc` error |
+| `src/locales/{ru,kk}/{common,client,landing}.json` | Dictionaries. `common`: switchers, crash screen, durations, day parts, phone and countries, contact labels, client-side error texts. `client`: booking flow, ticket, maps, calendar. `landing`: all landing copy |
+| `src/components/ui/LanguageProvider.tsx` | Inside `BrowserRouter` in `App.tsx`: effective language from pathname + storage, `?lang=` sync, `<html lang>` |
+| `src/components/ui/LanguageSwitcher.tsx` | `segmented` (`RU | ҚАЗ`, in `ClientTopBar` next to `ColorSchemeSwitcher`) and `compact` (one 44x44 button with the code of the OTHER language, "ҚАЗ" / "РУС", in `LandingHeader`) |
+| `src/lib/useLanguage.ts`, `src/lib/apiErrors.ts` | Hook; `localizeApiError(err)` |
+| `src/lib/strings.ts` | Now a thin Russian-only object built from `locales/ru` (kept for tests / non-React code). Components use `useTranslation` |
+
+- **Formatters** (`lib/dates.ts`, `lib/format.ts`, `lib/currency.ts`, `lib/phone.ts` `phoneErrorFor`, `lib/contacts.ts`) got an optional trailing `lang` argument that defaults to the CURRENT interface language. In the admin panel that is always `ru`, so admin output is byte-identical. `Intl.DateTimeFormat` instances are cached per locale (`ru-KZ` / `kk-KZ`; the ruble / tenge symbol is unchanged). `DAY_PART_LABEL` was replaced by `dayPartLabel(part)`.
+- **Backend / API texts in `kk`:** only the texts the frontend itself creates or recognises by code are translated (`network`, `validation`, the generic fallback, `slot_unavailable`, 429 on submit / slots, "unknown" load failures). Every other `detail` from the server is shown as received (Russian).
+- **Left in Russian on purpose:** the WhatsApp pre-filled messages of the landing (`WHATSAPP_CONNECT_URL`, `WHATSAPP_DEMO_FALLBACK_URL`; a test pins them) and the Telegram-bot mock in the master demo (`TelegramCard`, marked `lang="ru"`: it must match the real bot message). The calendar-event description and the share text ARE localized.
+- Accessibility: switchers have `aria-label`s (group "Язык интерфейса" / "Интерфейс тілі"; buttons "Русский" / "Қазақша"; compact "Переключить язык на казахский" / "Тілді орыс тіліне ауыстыру"). The segmented control marks the current button with `aria-current="true"`, **not** `aria-pressed`: an existing booking test looks for the single pressed button (the selected date).
+- No inline scripts, CSP is unchanged (dictionaries are in the bundle). Font Onest ships `cyrillic-ext` (U+0460-052F), which contains the Kazakh letters by unicode-range; actual glyph presence still has to be confirmed visually.
+
+### Gotchas found while implementing
+- Numbers and units in the source strings are separated by **U+00A0** (`12 000 ₸`, `1 ч 30 мин`). The ru dictionary keeps them as `\u00a0` escapes; tests compare with `\u00a0`.
+- The working tree uses CRLF (`core.autocrlf`); the new files are LF and git normalises them.
+- `ErrorBoundary` is a class component and reads `i18n.t` directly.
+
+### Tests and checks
+- **vitest 574** (545 + 29 in the new `src/test/i18n.test.tsx`): ru/kk key parity and `{{placeholders}}` parity for the three namespaces, no untranslated copies; language detection (URL > storage > default, garbage ignored, service pages, throwing storage); `ru` formats unchanged and `kk` dates / "Бүгін" / money / durations; formatters follow the current language; API error localization; segmented switcher (language, `<html lang>`, storage, aria); `?lang=` handling and URL rewrite; admin paths forced to `ru` without resetting storage; return from admin restores the language; landing in `kk` (compact button 44x44, headings, anchors, WhatsApp links unchanged); ticket in `kk`. `src/test/setup.ts` now imports `@/i18n` (components rendered without `App` need an initialised instance) and resets the language after every test.
+- `tsc --noEmit` clean, `npm run build` succeeds (single JS chunk ~687 kB / ~199 kB gzip; the >500 kB warning is the existing single-bundle build).
+- **NOT verified:** Playwright E2E (**14**) and backend pytest (**907**) were not re-run (nothing they cover was changed on the backend; E2E needs the running stack); the screens on a real device and at 360 px (the compact language button and the longer Kazakh labels were sized by reasoning, not seen); the real Onest glyphs for Ә Ғ Қ Ң Ө Ү Ұ Һ І; production.
+
+### Known limits / follow-ups
+- Kazakh copy was written by the assistant from the project glossary and then reviewed by the owner on 2026-10-14 (nine corrections applied: hero lead / title / source label, bays text, owner role label, comment label and placeholder, `colorScheme.light` = "Ашық", phone error uses "цифр"). Not re-reviewed by an independent native speaker. Known leftovers: `roles.owner.short` is still "Иесі" and `roles.owner.cta` "Иесінің демо-кабинетіне кіру" while the label became "Басшы / басқарушы үшін"; `features.bays.text` keeps the Russian term "развал-схождение" by the owner's decision.
+- Stage 2: admin panel, auth, superadmin, then backend-originated texts (bot, notifications, `.ics`, API `detail`) and per-language `index.html` meta.
+- `Toast` close label ("Закрыть уведомление") is still Russian (it is used in the service pages only).

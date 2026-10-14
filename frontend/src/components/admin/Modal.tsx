@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
-import { ta } from "@/lib/adminStrings";
+import { useTranslation } from "react-i18next";
 
 interface Props {
   title: string;
@@ -31,6 +31,7 @@ function useVisibleViewport(): CSSProperties | undefined {
 /** Нижняя шторка на телефоне, окно по центру на широком экране. Шторка подстраивается под клавиатуру,
     поле в фокусе прокручивается в видимую часть, кнопки футера остаются на виду. */
 export function Modal({ title, onClose, children, footer }: Props) {
+  const { t } = useTranslation("common");
   const titleId = useId();
   const viewport = useVisibleViewport();
 
@@ -72,7 +73,7 @@ export function Modal({ title, onClose, children, footer }: Props) {
           </h2>
           <button
             type="button"
-            aria-label={ta.common.close}
+            aria-label={t("close")}
             onClick={onClose}
             className="flex size-10 shrink-0 items-center justify-center rounded-md hover:bg-muted"
           >

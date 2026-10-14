@@ -1,7 +1,7 @@
 import { forwardRef, type InputHTMLAttributes } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { normalizeForeignPlate, normalizePlate, parsePlate } from "@/lib/plate";
-import { t } from "@/lib/strings";
 
 /** Прогрессивное форматирование: 123ABC02 → «123 ABC 02». Всё, что не похоже на номер РК
  *  (иностранный и нестандартный номер), остаётся как есть. */
@@ -73,7 +73,7 @@ export function PlateField({
   foreign: boolean;
   onChange: (next: { plate: string; foreign: boolean }) => void;
 }) {
-  const p = t.fields.plate;
+  const { t } = useTranslation("client");
   return (
     <div className="space-y-2">
       {foreign ? (
@@ -81,7 +81,7 @@ export function PlateField({
           id={id}
           name="plate"
           value={value}
-          placeholder={p.foreignPlaceholder}
+          placeholder={t("fields.plate.foreignPlaceholder")}
           autoCapitalize="characters"
           autoComplete="off"
           spellCheck={false}
@@ -109,7 +109,7 @@ export function PlateField({
         }
         className="rounded-md py-1 text-sm font-medium text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground"
       >
-        {foreign ? p.useKz : p.useForeign}
+        {foreign ? t("fields.plate.useKz") : t("fields.plate.useForeign")}
       </button>
     </div>
   );

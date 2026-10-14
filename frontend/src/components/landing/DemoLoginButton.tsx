@@ -1,18 +1,22 @@
 import { ArrowUpRight, LogIn } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ApiError } from "@/api/client";
 import { demoLogin, type DemoRole } from "@/api/public";
+import { translate } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { linkButtonClass } from "./LinkButton";
 import { WHATSAPP_DEMO_FALLBACK_URL } from "./config";
 
-const errorText = (err: unknown) => {
+type ErrorKey = "demo.errorRate" | "demo.errorNetwork" | "demo.errorUnavailable" | "demo.errorGeneric";
+
+const errorKey = (err: unknown): ErrorKey => {
   if (err instanceof ApiError) {
-    if (err.status === 429) return "Слишком много попыток. Подождите минуту и повторите.";
-    if (err.status === 0) return "Нет связи с сервером. Проверьте интернет и повторите.";
-    if (err.status === 404 || err.status === 503) return "Демо-кабинет сейчас недоступен.";
+    if (err.status === 429) return "demo.errorRate";
+    if (err.status === 0) return "demo.errorNetwork";
+    if (err.status === 404 || err.status === 503) return "demo.errorUnavailable";
   }
-  return "Не удалось открыть демо-кабинет.";
+  return "demo.errorGeneric";
 };
 
 /** Кнопка «Войти в демо-кабинет …»: просит у сервера одноразовую ссылку и открывает её в новой вкладке.
@@ -26,8 +30,9 @@ export function DemoLoginButton({
   label: string;
   className?: string;
 }) {
+  const { t } = useTranslation("landing");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorKey | null>(null);
   /** Браузер заблокировал новую вкладку: даём ссылку, которую можно нажать вручную */
   const [manualUrl, setManualUrl] = useState<string | null>(null);
 
@@ -38,8 +43,8 @@ export function DemoLoginButton({
     const tab = window.open("", "_blank");
     if (tab) {
       tab.opener = null;
-      tab.document.title = "AutoSlot — демо-кабинет";
-      tab.document.body.textContent = "Готовим вход в демо-кабинет…";
+      tab.document.title = translate("demo.tabTitle", { ns: "landing" });
+      tab.document.body.textContent = translate("demo.tabBody", { ns: "landing" });
     }
     setBusy(true);
     try {
@@ -48,7 +53,7 @@ export function DemoLoginButton({
       else setManualUrl(res.login_url);
     } catch (err) {
       tab?.close();
-      setError(errorText(err));
+      setError(errorKey(err));
     } finally {
       setBusy(false);
     }
@@ -65,28 +70,28 @@ export function DemoLoginButton({
         className={cn(linkButtonClass("primary", "lg", "w-full sm:w-auto"), "disabled:opacity-70")}
       >
         <LogIn className="size-5" aria-hidden />
-        {busy ? "Открываем…" : label}
+        {busy ? t("demo.busy") : label}
         {!busy && <ArrowUpRight className="size-5" aria-hidden />}
       </button>
 
       {manualUrl && (
         <p role="status" className="mt-3 text-sm">
-          Браузер заблокировал новую вкладку.{" "}
+          {t("demo.blocked")}{" "}
           <a href={manualUrl} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-4">
-            Открыть демо-кабинет
+            {t("demo.open")}
           </a>
         </p>
       )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-danger">
-          {error}{" "}
+          {t(error)}{" "}
           <a
             href={WHATSAPP_DEMO_FALLBACK_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="font-semibold underline underline-offset-4"
           >
-            Показать демо в WhatsApp
+            {t("demo.whatsapp")}
           </a>
         </p>
       )}

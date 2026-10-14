@@ -1,13 +1,20 @@
 import { ChevronRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Modal } from "@/components/admin/Modal";
 import { formatClock, formatDateRelative, isoToDate, todayInTz } from "@/lib/dates";
-import { t } from "@/lib/strings";
+import i18n, { currentLanguage } from "@/i18n";
+import type { Language } from "@/lib/language";
 import { ticketPath, type StoredTicket } from "@/lib/tickets";
 
 /** «завтра в 09:30» — для плашки; «Завтра, 09:30» в списке получается тем же словом с заглавной. */
-export const ticketWhen = (ticket: StoredTicket, timezone: string) =>
-  `${formatDateRelative(isoToDate(ticket.start_time, timezone), todayInTz(timezone)).toLowerCase()} в ${formatClock(ticket.start_time, timezone)}`;
+export const ticketWhen = (ticket: StoredTicket, timezone: string, lang: Language = currentLanguage()) =>
+  i18n.t("ticket.when", {
+    ns: "client",
+    lng: lang,
+    date: formatDateRelative(isoToDate(ticket.start_time, timezone), todayInTz(timezone), lang).toLowerCase(),
+    time: formatClock(ticket.start_time, timezone, lang),
+  });
 
 /** Шторка со всеми активными записями водителя на этом устройстве; каждая ведёт на свой талон. */
 export function TicketsSheet({
@@ -21,9 +28,10 @@ export function TicketsSheet({
   tickets: StoredTicket[];
   onClose: () => void;
 }) {
+  const { t } = useTranslation("client");
   return (
-    <Modal title={t.ticket.listTitle} onClose={onClose}>
-      <p className="mb-3 text-sm text-muted-foreground">{t.ticket.listHint}</p>
+    <Modal title={t("ticket.listTitle")} onClose={onClose}>
+      <p className="mb-3 text-sm text-muted-foreground">{t("ticket.listHint")}</p>
       <ul role="list" className="overflow-hidden rounded-lg border border-border bg-surface">
         {tickets.map((x) => (
           <li key={x.token} className="border-b border-border last:border-b-0">

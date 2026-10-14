@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 import { COUNTRIES, detectInternational, formatPhone, getCountry, sanitizePhone, type CountryId } from "@/lib/phone";
 
@@ -17,6 +18,7 @@ interface Props {
 
 /** Телефон с выбором кода страны. Вставка «+996 555…» сама переключает страну. */
 export function PhoneInput({ id, name, country, digits, onChange, invalid, describedBy, autoComplete = "off", enterKeyHint }: Props) {
+  const { t } = useTranslation("common");
   const c = getCountry(country);
 
   return (
@@ -36,7 +38,7 @@ export function PhoneInput({ id, name, country, digits, onChange, invalid, descr
         </span>
         <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
         <select
-          aria-label="Код страны"
+          aria-label={t("phone.countryCode")}
           value={country}
           onChange={(e) => {
             const next = e.target.value as CountryId;
@@ -46,7 +48,7 @@ export function PhoneInput({ id, name, country, digits, onChange, invalid, descr
         >
           {COUNTRIES.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.flag} {o.name}
+              {o.flag} {t(`countries.${o.id}`)}
               {o.code ? ` +${o.code}` : ""}
             </option>
           ))}
@@ -59,7 +61,7 @@ export function PhoneInput({ id, name, country, digits, onChange, invalid, descr
         inputMode="numeric"
         autoComplete={autoComplete}
         enterKeyHint={enterKeyHint}
-        placeholder={c.placeholder}
+        placeholder={c.national === null ? t("phone.otherPlaceholder") : c.placeholder}
         aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
         value={formatPhone(country, digits)}

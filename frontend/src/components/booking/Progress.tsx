@@ -1,13 +1,14 @@
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
-import { t } from "@/lib/strings";
 
 export type Step = "service" | "time" | "details";
 export const STEPS: Step[] = ["service", "time", "details"];
 
 export function Progress({ current }: { current: Step }) {
+  const { t } = useTranslation("client");
   const idx = STEPS.indexOf(current);
   return (
-    <nav aria-label="Шаги записи" className="pb-6">
+    <nav aria-label={t("stepsLabel")} className="pb-6">
       <ol className="grid grid-cols-3 gap-2">
         {STEPS.map((s, i) => (
           <li key={s} aria-current={i === idx ? "step" : undefined}>
@@ -25,7 +26,7 @@ export function Progress({ current }: { current: Step }) {
                 i === idx ? "font-semibold text-foreground" : "text-muted-foreground",
               )}
             >
-              {t.steps[s]}
+              {t(`steps.${s}`)}
             </span>
           </li>
         ))}

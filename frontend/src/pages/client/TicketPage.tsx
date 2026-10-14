@@ -1,5 +1,6 @@
 import { RotateCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { cancelTicket, getTicket } from "@/api/public";
@@ -9,7 +10,8 @@ import { Success } from "@/components/booking/Success";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { t } from "@/lib/strings";
+import { translate } from "@/i18n";
+import { localizeApiError } from "@/lib/apiErrors";
 import { removeTicket, saveTicket, ticketUrl } from "@/lib/tickets";
 import { resolveTheme, themeStyle } from "@/lib/theme";
 import { useColorScheme } from "@/lib/useColorScheme";
@@ -26,6 +28,7 @@ const isActive = (b: BookingPublic) => b.status === "pending" || b.status === "c
 
 /** Талон по секретной ссылке /b/:slug/t/:token — «личный кабинет» без регистрации. */
 export default function TicketPage() {
+  const { t } = useTranslation("client");
   const { slug = "", token = "" } = useParams();
   const navigate = useNavigate();
   const { state: orgState } = useOrganization(slug);
@@ -56,7 +59,7 @@ export default function TicketPage() {
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 404) removeTicket(slug, token);
-        setTicket({ status: "error", error: e instanceof ApiError ? e : new ApiError(0, "unknown", "Не удалось загрузить запись") });
+        setTicket({ status: "error", error: e instanceof ApiError ? e : new ApiError(0, "unknown", translate("ticket.loadFailed", { ns: "client" })) });
       });
   }, [slug, token, sync]);
 
@@ -70,8 +73,8 @@ export default function TicketPage() {
 
   const org = orgState.status === "ready" ? orgState.org : null;
   useEffect(() => {
-    if (org) document.title = `Ваша запись — ${org.name}`;
-  }, [org]);
+    if (org) document.title = t("ticket.pageTitle", { org: org.name });
+  }, [org, t]);
 
   const doCancel = async () => {
     setCancelError(null);
@@ -80,7 +83,7 @@ export default function TicketPage() {
       sync(booking);
       setTicket({ status: "ready", booking });
     } catch (e) {
-      setCancelError(e instanceof ApiError ? e.message : "Не удалось отменить запись. Повторите попытку");
+      setCancelError(e instanceof ApiError ? localizeApiError(e) : t("ticket.cancelFailed"));
     }
   };
 
@@ -102,27 +105,27 @@ export default function TicketPage() {
             </div>
           )}
 
-          {orgState.status === "error" && ticket.status !== "error" && <Alert>{orgState.error.message}</Alert>}
+          {orgState.status === "error" && ticket.status !== "error" && <Alert>{localizeApiError(orgState.error)}</Alert>}
 
           {notFound && (
             <div className="space-y-4 pt-4">
-              <h2 className="text-2xl font-semibold tracking-tight">{t.ticket.notFoundTitle}</h2>
-              <p className="text-muted-foreground">{t.ticket.notFoundText}</p>
+              <h2 className="text-2xl font-semibold tracking-tight">{t("ticket.notFoundTitle")}</h2>
+              <p className="text-muted-foreground">{t("ticket.notFoundText")}</p>
               <Link
                 to={`/b/${encodeURIComponent(slug)}`}
                 className="inline-flex h-12 w-full items-center justify-center rounded-lg bg-brand font-semibold text-brand-foreground"
               >
-                {t.ticket.bookNew}
+                {t("ticket.bookNew")}
               </Link>
             </div>
           )}
 
           {ticket.status === "error" && !notFound && (
             <div className="space-y-4">
-              <Alert>{ticket.error.message}</Alert>
+              <Alert>{localizeApiError(ticket.error)}</Alert>
               <Button variant="outline" className="w-full" onClick={load}>
                 <RotateCw className="size-4" aria-hidden />
-                {t.retry}
+                {t("retry")}
               </Button>
             </div>
           )}
@@ -137,7 +140,7 @@ export default function TicketPage() {
                 city={org.city}
                 linkUrl={isActive(ticket.booking) ? ticketUrl(slug, token) : undefined}
                 onCancel={isActive(ticket.booking) ? doCancel : undefined}
-                againLabel={isActive(ticket.booking) ? t.bookAgain : t.ticket.bookNew}
+                againLabel={isActive(ticket.booking) ? t("bookAgain") : t("ticket.bookNew")}
                 onAgain={() => navigate(`/b/${encodeURIComponent(slug)}`)}
               />
             </div>

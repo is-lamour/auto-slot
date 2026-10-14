@@ -1,10 +1,10 @@
 import { MapPin } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/admin/Modal";
 import { cn } from "@/lib/cn";
 import { getPreferredMap, mapLinks, mobileMapLinks, openMap, setPreferredMap, type MapId } from "@/lib/maps";
 import { detectPlatform } from "@/lib/platform";
-import { t } from "@/lib/strings";
 
 /** Адрес-кнопка. Компьютер: меню «2ГИС / Яндекс Карты / Google Maps» со ссылками.
     Телефон: шторка с приложениями (iOS — + Apple Maps, Android — + Google Maps) и «Запомнить мой выбор»;
@@ -25,6 +25,7 @@ export function AddressLink({
   variant?: "link" | "button";
   className?: string;
 }) {
+  const { t } = useTranslation("client");
   const asButton = variant === "button";
   const platform = useMemo(() => detectPlatform(), []);
   const mobile = platform !== "desktop";
@@ -88,7 +89,7 @@ export function AddressLink({
         {asButton ? (
           <>
             <MapPin className="size-4" aria-hidden />
-            {t.maps.route}
+            {t("maps.route")}
           </>
         ) : (
           <>
@@ -107,20 +108,20 @@ export function AddressLink({
           }}
           className="mt-1 min-h-8 text-xs text-muted-foreground underline underline-offset-2"
         >
-          {t.maps.changeApp(favorite.label)}
+          {t("maps.changeApp", { label: favorite.label })}
         </button>
       )}
 
       {open && !mobile && (
         <div
           role="menu"
-          aria-label={t.maps.open}
+          aria-label={t("maps.open")}
           className={cn(
             "absolute top-full z-30 mt-2 rounded-lg border border-border bg-surface p-1 text-foreground shadow-lg",
             asButton ? "inset-x-0" : cn("w-56", align === "right" ? "right-0" : "left-0"),
           )}
         >
-          <p className="px-3 pb-1 pt-2 text-xs text-muted-foreground">{t.maps.open}</p>
+          <p className="px-3 pb-1 pt-2 text-xs text-muted-foreground">{t("maps.open")}</p>
           {links.map((l) => (
             <a
               key={l.id}
@@ -138,7 +139,7 @@ export function AddressLink({
       )}
 
       {open && mobile && (
-        <Modal title={t.maps.open} onClose={() => setOpen(false)}>
+        <Modal title={t("maps.open")} onClose={() => setOpen(false)}>
           <ul role="list" className="overflow-hidden rounded-lg border border-border bg-surface">
             {links.map((l) => (
               <li key={l.id} className="border-b border-border last:border-b-0">
@@ -160,8 +161,8 @@ export function AddressLink({
               className="mt-0.5 size-5 shrink-0 accent-[hsl(var(--brand))]"
             />
             <span>
-              {t.maps.remember}
-              <span className="block text-xs text-muted-foreground">{t.maps.rememberHint}</span>
+              {t("maps.remember")}
+              <span className="block text-xs text-muted-foreground">{t("maps.rememberHint")}</span>
             </span>
           </label>
         </Modal>

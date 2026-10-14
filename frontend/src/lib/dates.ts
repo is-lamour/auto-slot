@@ -1,3 +1,5 @@
+import { currentLanguage, translate } from "@/i18n";
+import { INTL_LOCALE, type Language } from "@/lib/language";
 import type { ISODate } from "@/types";
 
 /* Все даты — «календарные» строки YYYY-MM-DD в часовом поясе СТО.
@@ -30,34 +32,43 @@ export function addDays(d: ISODate, n: number): ISODate {
 export const buildDays = (start: ISODate, count: number): ISODate[] =>
   Array.from({ length: count }, (_, i) => addDays(start, i));
 
-const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ru-RU", { ...opts, timeZone: "UTC" });
-const weekdayShort = fmt({ weekday: "short" });
-const monthShort = fmt({ month: "short" });
-const longDate = fmt({ weekday: "long", day: "numeric", month: "long" });
-const shortDate = fmt({ weekday: "short", day: "numeric", month: "long" });
-const dayMonth = fmt({ day: "numeric", month: "long" });
+/* Форматтеры создаются лениво и кэшируются по локали: язык интерфейса меняется во время работы (ru-KZ / kk-KZ).
+   Не переданный явно язык берётся текущий; в кабинете он всегда русский. */
+const cache = new Map<string, Intl.DateTimeFormat>();
+const fmt = (lang: Language, opts: Intl.DateTimeFormatOptions) => {
+  const key = `${lang}|${JSON.stringify(opts)}`;
+  let f = cache.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(INTL_LOCALE[lang], { ...opts, timeZone: "UTC" });
+    cache.set(key, f);
+  }
+  return f;
+};
 
-export const dayParts = (d: ISODate) => {
+export const dayParts = (d: ISODate, lang: Language = currentLanguage()) => {
   const date = toUtc(d);
   return {
-    weekday: weekdayShort.format(date),
+    weekday: fmt(lang, { weekday: "short" }).format(date),
     day: date.getUTCDate(),
-    month: monthShort.format(date).replace(".", ""),
+    month: fmt(lang, { month: "short" }).format(date).replace(".", ""),
     isFirstOfMonth: date.getUTCDate() === 1,
     isWeekend: [0, 6].includes(date.getUTCDay()),
   };
 };
 
-export const formatDateLong = (d: ISODate) => longDate.format(toUtc(d));
+export const formatDateLong = (d: ISODate, lang: Language = currentLanguage()) =>
+  fmt(lang, { weekday: "long", day: "numeric", month: "long" }).format(toUtc(d));
 
 /** «пн, 5 октября» — компактно, для сводок. */
-export const formatDateShort = (d: ISODate) => shortDate.format(toUtc(d));
+export const formatDateShort = (d: ISODate, lang: Language = currentLanguage()) =>
+  fmt(lang, { weekday: "short", day: "numeric", month: "long" }).format(toUtc(d));
 
 /** «Сегодня, 5 октября» / «Завтра, 6 октября» / «среда, 7 октября». */
-export function formatDateRelative(d: ISODate, today: ISODate): string {
-  if (d === today) return `Сегодня, ${dayMonth.format(toUtc(d))}`;
-  if (d === addDays(today, 1)) return `Завтра, ${dayMonth.format(toUtc(d))}`;
-  return formatDateLong(d);
+export function formatDateRelative(d: ISODate, today: ISODate, lang: Language = currentLanguage()): string {
+  const dayMonth = () => fmt(lang, { day: "numeric", month: "long" }).format(toUtc(d));
+  if (d === today) return `${translate("time.today", {}, lang)}, ${dayMonth()}`;
+  if (d === addDays(today, 1)) return `${translate("time.tomorrow", {}, lang)}, ${dayMonth()}`;
+  return formatDateLong(d, lang);
 }
 
 export type DayPart = "morning" | "day" | "evening";
@@ -67,7 +78,9 @@ export const partOfDay = (hhmm: string): DayPart => {
   return h < 12 ? "morning" : h < 17 ? "day" : "evening";
 };
 
-export const DAY_PART_LABEL: Record<DayPart, string> = { morning: "Утро", day: "День", evening: "Вечер" };
+/** Подпись части дня на текущем языке интерфейса. */
+export const dayPartLabel = (part: DayPart, lang: Language = currentLanguage()): string =>
+  translate(`time.${part}`, {}, lang);
 
 export function groupSlots(slots: string[]): { part: DayPart; slots: string[] }[] {
   const groups: Record<DayPart, string[]> = { morning: [], day: [], evening: [] };
@@ -76,8 +89,10 @@ export function groupSlots(slots: string[]): { part: DayPart; slots: string[] }[
 }
 
 /** Время из ISO (с оффсетом) в поясе СТО: "10:30". */
-export const formatClock = (iso: string, tz: string) =>
-  new Intl.DateTimeFormat("ru-RU", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+export const formatClock = (iso: string, tz: string, lang: Language = currentLanguage()) =>
+  new Intl.DateTimeFormat(INTL_LOCALE[lang], { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(
+    new Date(iso),
+  );
 
 /** Календарная дата из ISO в поясе СТО. */
 export const isoToDate = (iso: string, tz: string): ISODate => todayInTz(tz, new Date(iso));

@@ -1,11 +1,11 @@
 import { MessageSquarePlus, Pencil } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { formatDateShort } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
 import type { CountryId } from "@/lib/phone";
-import { t } from "@/lib/strings";
 import type { ISODate, ServicePublic } from "@/types";
 import { PlateField } from "./KzPlate";
 
@@ -39,6 +39,7 @@ interface Props {
 }
 
 export function StepDetails({ id, values, errors, service, currency, date, time, autoConfirm, trap, onTrap, onChange, onEditTime, onSubmit }: Props) {
+  const { t } = useTranslation("client");
   const [commentOpen, setCommentOpen] = useState(values.comment.length > 0);
 
   return (
@@ -68,18 +69,18 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
           className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium transition-colors hover:bg-muted"
         >
           <Pencil className="size-3.5" aria-hidden />
-          Изменить
+          {t("details.edit")}
         </button>
       </div>
 
-      <Field label={t.fields.name.label} error={errors.name}>
+      <Field label={t("fields.name.label")} error={errors.name}>
         {({ id: fid, describedBy, invalid }) => (
           <Input
             id={fid}
             name="name"
             autoComplete="name"
             enterKeyHint="next"
-            placeholder={t.fields.name.placeholder}
+            placeholder={t("fields.name.placeholder")}
             aria-describedby={describedBy}
             invalid={invalid}
             value={values.name}
@@ -88,7 +89,7 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
         )}
       </Field>
 
-      <Field label={t.fields.phone.label} error={errors.phone}>
+      <Field label={t("fields.phone.label")} error={errors.phone}>
         {({ id: fid, describedBy, invalid }) => (
           <PhoneInput
             id={fid}
@@ -104,14 +105,14 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
         )}
       </Field>
 
-      <Field label={t.fields.car.label} hint={t.fields.car.hint} error={errors.car}>
+      <Field label={t("fields.car.label")} hint={t("fields.car.hint")} error={errors.car}>
         {({ id: fid, describedBy, invalid }) => (
           <Input
             id={fid}
             name="car"
             autoComplete="off"
             enterKeyHint="next"
-            placeholder={t.fields.car.placeholder}
+            placeholder={t("fields.car.placeholder")}
             aria-describedby={describedBy}
             invalid={invalid}
             value={values.car}
@@ -120,7 +121,7 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
         )}
       </Field>
 
-      <Field label={t.fields.plate.label} aside={t.fields.plate.optional}>
+      <Field label={t("fields.plate.label")} aside={t("fields.plate.optional")}>
         {({ id: fid }) => (
           <PlateField
             id={fid}
@@ -132,14 +133,14 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
       </Field>
 
       {commentOpen ? (
-        <Field label={t.fields.comment.label} aside={t.fields.plate.optional}>
+        <Field label={t("fields.comment.label")} aside={t("fields.plate.optional")}>
           {({ id: fid }) => (
             <textarea
               id={fid}
               name="comment"
               rows={3}
               maxLength={500}
-              placeholder={t.fields.comment.placeholder}
+              placeholder={t("fields.comment.placeholder")}
               className={`${inputClass()} h-auto resize-none py-3`}
               value={values.comment}
               onChange={(e) => onChange({ comment: e.target.value })}
@@ -153,7 +154,7 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
           className="flex items-center gap-2 rounded-md py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           <MessageSquarePlus className="size-4" aria-hidden />
-          {t.fields.comment.add}
+          {t("fields.comment.add")}
         </button>
       )}
 
@@ -161,7 +162,7 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
           Не display:none — простые боты такие поля пропускают */}
       <div aria-hidden="true" className="pointer-events-none absolute -left-[9999px] h-px w-px overflow-hidden opacity-0">
         <label>
-          Не заполняйте это поле
+          {t("details.trap")}
           <input
             type="text"
             name="user_note"
@@ -174,7 +175,7 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
       </div>
 
       <p className="text-sm text-muted-foreground">
-        {autoConfirm ? "Запись подтвердится сразу после отправки." : "Мастер подтвердит запись после отправки."} {t.consent}
+        {autoConfirm ? t("details.autoConfirm") : t("details.manualConfirm")} {t("consent")}
       </p>
     </form>
   );
