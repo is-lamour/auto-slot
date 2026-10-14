@@ -1,9 +1,11 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { DEFAULT_LANGUAGE, detectInitialLanguage, isLanguage, LANGUAGES, type Language } from "@/lib/language";
+import kkAdmin from "@/locales/kk/admin.json";
 import kkClient from "@/locales/kk/client.json";
 import kkCommon from "@/locales/kk/common.json";
 import kkLanding from "@/locales/kk/landing.json";
+import ruAdmin from "@/locales/ru/admin.json";
 import ruClient from "@/locales/ru/client.json";
 import ruCommon from "@/locales/ru/common.json";
 import ruLanding from "@/locales/ru/landing.json";
@@ -12,8 +14,8 @@ import ruLanding from "@/locales/ru/landing.json";
    поэтому первый кадр уже на нужном языке. Типы ключей берутся из ru-словарей (см. i18next.d.ts). */
 
 export const resources = {
-  ru: { common: ruCommon, client: ruClient, landing: ruLanding },
-  kk: { common: kkCommon, client: kkClient, landing: kkLanding },
+  ru: { common: ruCommon, client: ruClient, landing: ruLanding, admin: ruAdmin },
+  kk: { common: kkCommon, client: kkClient, landing: kkLanding, admin: kkAdmin },
 } as const;
 
 const initial: Language =
@@ -24,7 +26,7 @@ void i18n.use(initReactI18next).init({
   lng: initial,
   fallbackLng: DEFAULT_LANGUAGE,
   supportedLngs: [...LANGUAGES],
-  ns: ["common", "client", "landing"],
+  ns: ["common", "client", "landing", "admin"],
   defaultNS: "common",
   interpolation: { escapeValue: false }, // React сам экранирует
   initAsync: false,

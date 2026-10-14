@@ -1,6 +1,6 @@
-/* Язык интерфейса клиентской части и лендинга: ru (по умолчанию) и kk.
+/* Язык интерфейса клиентской части, лендинга и кабинета СТО: ru (по умолчанию) и kk.
    Порядок выбора: ?lang= в адресе → localStorage → ru. Пути роутера не меняются (без префиксов /kk/…).
-   Кабинет СТО, суперадминка, вход и приглашения всегда на русском (этап 2 локализации ещё впереди).
+   Суперадминка и служебные адреса вне списка isLocalizedPath всегда на русском.
 
    Модуль не знает про i18next: это чистая логика и маленькое хранилище для useSyncExternalStore,
    как в colorScheme.ts. Применяет выбор компонент LanguageProvider. */
@@ -21,9 +21,11 @@ export const INTL_LOCALE: Record<Language, string> = { ru: "ru-KZ", kk: "kk-KZ" 
 
 export const isLanguage = (v: unknown): v is Language => v === "ru" || v === "kk";
 
-/** Страницы, которые локализованы на этапе 1: лендинг, запись, талон, витрина сети. Остальное — только русский. */
+/** Страницы с переключением языка: лендинг, запись, талон, витрина сети (этап 1) и кабинет СТО с входом,
+    приглашением и сбросом пароля (этап 2). Суперадминка (/superadmin*) и неизвестные адреса — только русский. */
 export function isLocalizedPath(pathname: string): boolean {
-  return pathname === "/" || pathname === "/b" || pathname.startsWith("/b/") || pathname.startsWith("/c/");
+  const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
+  return pathname === "/" || under("/b") || under("/c") || under("/admin") || under("/invite") || under("/auth");
 }
 
 /** Значение ?lang= из строки запроса; всё, кроме ru и kk, игнорируется. */

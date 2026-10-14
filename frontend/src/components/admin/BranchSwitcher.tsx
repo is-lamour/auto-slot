@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useId } from "react";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import type { BranchRef } from "@/types";
 
 interface Props {
@@ -11,6 +11,7 @@ interface Props {
 
 /** Переключатель филиалов владельца сети. Меняет контекст расписания и остальных разделов кабинета. */
 export function BranchSwitcher({ branches, activeId, onChange }: Props) {
+  const ta = useTa();
   const id = useId();
   return (
     <div className="relative min-w-0">

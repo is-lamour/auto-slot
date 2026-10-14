@@ -1,17 +1,18 @@
 import { NavLink } from "react-router-dom";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 
 const TABS = [
-  { to: "/admin", end: true, label: ta.bookings.tabDay },
-  { to: "/admin/history", end: false, label: ta.bookings.tabHistory },
-];
+  { to: "/admin", end: true, labelKey: "tabDay" },
+  { to: "/admin/history", end: false, labelKey: "tabHistory" },
+] as const;
 
 /** Переключатель «По дням / История» на экране записей. */
 export function BookingsTabs() {
+  const ta = useTa();
   return (
     <nav aria-label={ta.bookings.tabsLabel} className="flex gap-1 rounded-lg bg-muted p-1">
-      {TABS.map(({ to, end, label }) => (
+      {TABS.map(({ to, end, labelKey }) => (
         <NavLink
           key={to}
           to={to}
@@ -24,7 +25,7 @@ export function BookingsTabs() {
             )
           }
         >
-          {label}
+          {ta.bookings[labelKey]}
         </NavLink>
       ))}
     </nav>

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { hasPersistentToken, setToken } from "@/lib/adminSession";
-import { ta } from "@/lib/adminStrings";
+import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
+import { useTa } from "@/lib/useTa";
 import { formatPhoneDisplay } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, splitE164, toE164For, type CountryId } from "@/lib/phone";
 import type { AccessToken, InvitePreview } from "@/types";
@@ -22,6 +23,7 @@ const PASSWORD_MIN = 8;
     Приглашение «вернуть доступ» (reset) просит только новый пароль: имя и номер у сотрудника уже есть.
     Предпросмотр ссылку не расходует, поэтому повторный запрос (StrictMode, обновление страницы) безопасен. */
 export default function InviteAcceptPage() {
+  const ta = useTa();
   const token = useSearchParams()[0].get("token");
   const navigate = useNavigate();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -232,5 +234,12 @@ export default function InviteAcceptPage() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  return <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-10">{children}</main>;
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-10">
+      <div className="flex justify-end">
+        <LanguageSwitcher variant="compact" />
+      </div>
+      {children}
+    </main>
+  );
 }

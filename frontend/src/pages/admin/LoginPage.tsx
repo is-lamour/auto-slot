@@ -7,16 +7,18 @@ import { getPublicConfig } from "@/api/public";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ColorSchemeSwitcher } from "@/components/ui/ColorSchemeSwitcher";
+import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { Field, Input } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { setToken } from "@/lib/adminSession";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { describeError } from "@/lib/errors";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
 
 /** Вход мастера: телефон + пароль (после приглашения от владельца) либо ссылка из Telegram-бота.
     Бот остаётся рабочей альтернативой: кнопка открывает его сразу с командой входа (t.me/<бот>?start=login). */
 export default function LoginPage() {
+  const ta = useTa();
   const state = useLocation().state as { expired?: boolean; passwordChanged?: boolean } | null;
   const expired = state?.expired;
   const navigate = useNavigate();
@@ -92,7 +94,10 @@ export default function LoginPage() {
         <span className="flex size-12 items-center justify-center rounded-lg bg-brand text-brand-foreground">
           <Send className="size-6" aria-hidden />
         </span>
-        <ColorSchemeSwitcher className="border border-border bg-surface" />
+        <div className="flex items-center gap-2">
+          <LanguageSwitcher variant="compact" className="size-10" />
+          <ColorSchemeSwitcher className="border border-border bg-surface" />
+        </div>
       </div>
       <h1 className="text-2xl font-semibold">{ta.login.title}</h1>
       {expired && <Alert tone="info">{ta.login.expired}</Alert>}

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatPhoneDisplay } from "@/lib/format";
 import type { SuperadminCompany, SuperadminCompanyDetail, SuperadminOrgListItem } from "@/types";
 import { DangerZone } from "./DangerZone";
@@ -45,6 +45,7 @@ export function CompanyDetailModal({
   onCreateBranch,
   onRequestDelete,
 }: Props) {
+  const ta = useTa();
   const [detail, setDetail] = useState<SuperadminCompanyDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

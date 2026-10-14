@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import type { Resource } from "@/lib/useResource";
 
 /** Скелетон / ошибка с «Повторить» / содержимое. 401 уже обработан слоем API (редирект на вход). */
@@ -15,6 +15,7 @@ export function ResourceGate<T>({
   onRetry: () => void;
   children: (data: T) => ReactNode;
 }) {
+  const ta = useTa();
   if (state.status === "loading")
     return (
       <div aria-busy="true" className="space-y-3">

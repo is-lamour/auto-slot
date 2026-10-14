@@ -1,7 +1,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "@/lib/cn";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { addDays, formatDateRelative } from "@/lib/dates";
 import type { ISODate } from "@/types";
 
@@ -18,6 +18,7 @@ const chip = (active: boolean) =>
   );
 
 export function DayNav({ date, today, onChange }: Props) {
+  const ta = useTa();
   const tomorrow = addDays(today, 1);
   const inputRef = useRef<HTMLInputElement>(null);
 

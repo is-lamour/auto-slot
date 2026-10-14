@@ -4,12 +4,11 @@ import type { ApiError } from "@/api/client";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { currencySymbol } from "@/lib/currency";
 import type { AdminService } from "@/types";
 import { Modal } from "./Modal";
 
-const t = ta.services;
 const MAX_PRICE = 100_000_000; // как MAX_PRICE на backend
 type Errors = Partial<Record<"name" | "duration" | "price", string>>;
 const SERVER_FIELD: Record<string, keyof Errors> = { name: "name", duration_minutes: "duration", price: "price" };
@@ -25,6 +24,8 @@ export function ServiceForm({
   onClose: () => void;
   onSaved: (s: AdminService) => void;
 }) {
+  const ta = useTa();
+  const t = ta.services;
   const symbol = currencySymbol(currency);
   const [name, setName] = useState(service?.name ?? "");
   const [duration, setDuration] = useState(service ? String(service.duration_minutes) : "30");

@@ -7,13 +7,12 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatClock } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, toE164For, type CountryId } from "@/lib/phone";
 import type { AdminBay, AdminBooking, AdminService, ISODate } from "@/types";
 
-const q = ta.quick;
 
 interface Props {
   timezone: string;
@@ -48,6 +47,8 @@ const SERVER_FIELD: Record<string, keyof Errors> = {
 };
 
 export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays, services, onClose, onCreated }: Props) {
+  const ta = useTa();
+  const q = ta.quick;
   const [bayId, setBayId] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [date, setDate] = useState<ISODate>(defaultDate < today ? today : defaultDate);
@@ -125,7 +126,7 @@ export function QuickBookingSheet({ timezone, currency, today, defaultDate, bays
       } else if (err instanceof ApiError && err.code === "slot_unavailable") {
         setFormError(q.slotTaken);
       } else {
-        setFormError(err instanceof ApiError ? err.message : "Не удалось создать запись");
+        setFormError(err instanceof ApiError ? err.message : q.createFailed);
       }
     } finally {
       setSubmitting(false);

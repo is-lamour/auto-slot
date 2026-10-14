@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, inputClass } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 import { formatPhoneDisplay } from "@/lib/format";
 import type {
@@ -70,6 +70,7 @@ const where = (row: { organization_name?: string | null; company_name?: string |
 /** Вкладка «Пользователи и доступы»: все аккаунты платформы и приглашения, сброс пароля, отзыв сессий,
     отключение, удаление и сброс привязки Telegram. Фильтрует сервер; поиск уходит с небольшой задержкой. */
 export function UsersSection({ orgs }: { orgs: SuperadminOrgListItem[] }) {
+  const ta = useTa();
   const toast = useToast();
   const [data, setData] = useState<SuperadminAccounts | null>(null);
   const [loading, setLoading] = useState(true);

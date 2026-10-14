@@ -7,16 +7,17 @@ import { CopyButton } from "@/components/superadmin/shared";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ALL_PERMISSIONS } from "@/lib/adminAccess";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatPhoneDisplay } from "@/lib/format";
 import type { TelegramLink } from "@/types";
 import { useAdminReload, useAdminSession } from "./AdminLayout";
 
-const t = ta.profile;
 
 /** Профиль сотрудника: кто вошёл, что ему разрешено, и привязка Telegram — после неё /login в боте входит в кабинет
     (владелец сети попадает сразу во все филиалы). */
 export default function ProfilePage() {
+  const ta = useTa();
+  const t = ta.profile;
   const session = useAdminSession();
   const reload = useAdminReload();
   const [link, setLink] = useState<TelegramLink | null>(null);

@@ -6,19 +6,21 @@ import { ApiError } from "@/api/client";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
-import { ta } from "@/lib/adminStrings";
+import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
+import { useTa } from "@/lib/useTa";
 import { describeError } from "@/lib/errors";
 
 type State = { status: "loading" } | { status: "ready"; name: string } | { status: "invalid" };
 type FormErrors = Partial<Record<"password" | "repeat", string>>;
 
 const PASSWORD_MIN = 8;
-const t = ta.reset;
 
 /** Новый пароль по одноразовой ссылке от владельца СТО, администратора или бота.
     Предпросмотр ссылку не расходует, поэтому повторный запрос (StrictMode, обновление страницы) безопасен.
     После сохранения все прежние сессии сотрудника закрыты — отправляем на обычный вход. */
 export default function ResetPasswordPage() {
+  const ta = useTa();
+  const t = ta.reset;
   const token = useSearchParams()[0].get("token");
   const navigate = useNavigate();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -138,5 +140,12 @@ export default function ResetPasswordPage() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  return <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-10">{children}</main>;
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-10">
+      <div className="flex justify-end">
+        <LanguageSwitcher variant="compact" />
+      </div>
+      {children}
+    </main>
+  );
 }

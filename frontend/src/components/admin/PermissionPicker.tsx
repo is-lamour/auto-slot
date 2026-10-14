@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Field, Input } from "@/components/ui/Field";
 import { ALL_PERMISSIONS, PRESET_MANAGER, PRESET_MASTER } from "@/lib/adminAccess";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 import type { PermissionCode } from "@/types";
 
@@ -15,11 +15,12 @@ interface Props {
   error?: string;
 }
 
-const t = ta.team;
 const inOrder = (set: Iterable<PermissionCode>) => ALL_PERMISSIONS.filter((p) => new Set(set).has(p));
 
 /** Должность, быстрые шаблоны и чекбоксы прав. Шаблон в один клик расставляет галочки, дальше их можно донастроить. */
 export function PermissionPicker({ title, onTitle, permissions, onPermissions, allowed, error }: Props) {
+  const ta = useTa();
+  const t = ta.team;
   const groupId = useId();
   const chosen = new Set(permissions);
   const canGrant = (p: PermissionCode) => allowed.includes(p);

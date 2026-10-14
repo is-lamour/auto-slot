@@ -6,7 +6,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 907 tests passing (section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
-  - Frontend: 589 tests passing (vitest; section 35 added 15, section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Frontend: 605 tests passing (vitest; section 36 added 16, section 35 added 15, section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -933,3 +933,38 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - **Checked by the assistant from outside (read-only `curl`):** `/`, `/b/test-sto`, `/b/test-sto?lang=kk`, `/admin/login` answer 200; `GET /health` -> `{"status":"ok"}`; the served bundle is `index-Bm0FsYDG.js` and contains the dictionary strings ("жұма", "желтоқсан", "Дс", "Бүгін") and no `Intl.DateTimeFormat("kk-KZ"` call.
 - **Rollback:** the dump printed by `update.sh` was not passed to the assistant. UI-only rollback (no schema change in this release), on the server as `deploy`: `git checkout 73a7638 && docker compose up -d --build`.
 - Still not confirmed: the device / browser that showed the bug is unidentified; Playwright E2E (14) and backend pytest (907) were not re-run.
+
+## 36. Localization stage 2: the station admin panel in Kazakh (2026-10-14)
+**Branch:** `main`, commit `feat(i18n): KK localization of the admin panel, login and staff invites (stage 2)` (pushed to `origin/main`, **not deployed yet**; Part B of the two-step plan, after the date hotfix of section 35). Frontend only: **no backend, API, DB, migration, environment-variable, flag or Caddy change, no new dependencies.**
+
+### Scope
+- **Localized (ru / kk):** `/admin` (bookings, history, services, bays, schedule, team, settings, profile, quick booking sheet, booking cards, status badges, demo banner and the demo cabinets for OWNER / MANAGER / MASTER, support-mode banner), `/admin/login`, `/admin/auth`, `/invite/accept`, `/auth/reset-password`.
+- **Still Russian only:** `/superadmin*` and unknown addresses. The superadmin panel reuses a few `ta` keys (roles) and renders them in Russian because the language is forced there.
+- Supersedes section 34 where it says the admin and sign-in pages are always Russian: `isLocalizedPath` now also accepts `/admin`, `/invite`, `/auth` (prefix match, so `/administrator` is not localized).
+- **Not translated, shown as stored / received:** data from the database (service names, bays, staff names, demo seed data: the demo cabinet shows Russian service and bay names in `kk`), API `detail` strings other than the known client-generated ones, the Telegram bot and notifications.
+
+### How it works
+| Piece | Role |
+|---|---|
+| `src/locales/{ru,kk}/admin.json` | 465 keys, namespace `admin`. Generated from the former `lib/adminStrings.ts` and extended with strings that were inline in JSX / libs (card captions, toasts, timezone and currency names, error texts) |
+| `src/lib/adminStrings.ts` | Now `getTa(lang)`: builds the familiar `ta` object (`ta.team.dismissAsk(name)`, `ta.bookings.summary(n)`) from the dictionary with i18next's typed `getFixedT` (a wrong key is a `tsc` error), cached per language. `ta` is no longer a module constant |
+| `src/lib/useTa.ts` | `useTa()` hook used by every admin component (the component re-renders on language change). Code outside React uses `getTa()` (`lib/settingsErrors.ts`, evaluated at call time) |
+| `src/lib/plural.ts` | `pluralForm(n)` -> `One / Few / Many` by the Russian rule, computed by hand (no `Intl.PluralRules`); the dictionary has `summaryOne/Few/Many`, `visitsOne/Few/Many`, equal in `kk` |
+| `lib/timezones.ts`, `lib/currency.ts` | `timezoneLabel(zone, lang)`, `currencyName(code, lang)`; the Russian `label` / `name` fields are kept for the superadmin forms and tests |
+| `lib/errors.ts` | `describeError` takes its texts from the dictionary (`errors.*`); the superadmin-only `API_DISABLED` stays Russian |
+| `components/ui/Toast.tsx` | Close label from the dictionary |
+| `components/ui/LanguageProvider.tsx` | Unchanged; the rule lives in `isLocalizedPath` |
+
+- **Switcher.** Compact `LanguageSwitcher` (code of the other language: "ҚАЗ" / "РУС") in the `/admin` header next to the colour switch, **36x36** (`size-9`), and 40 px on `/admin/login`; on `/invite/accept` and `/auth/reset-password` it sits top right of the page shell. The choice is the same `localStorage["autoslot_language"]` as on the client pages, so the demo cabinet opened from the landing in a new tab follows it.
+- Permission keys contain a colon (`bookings:read`); in the dictionary they are `bookings_read` (a colon is i18next's namespace separator); `ta.team.perm[permission]` is unchanged for callers.
+- Glossary applied (owner's decisions): записи -> Жазылулар, быстрая запись / добавить запись -> Жазылу қосу, услуги -> Қызметтер, посты -> Посттар, расписание / график -> Кесте, настройки -> Баптаулар, история -> Тарих, команда -> Қызметкерлер; statuses: ждёт подтверждения -> Растауды күтуде, подтверждена -> Расталды, завершена -> Аяқталды, отменена -> Бас тартылды, отклонена -> Қабылданбады; roles: Басшы / Басқарушы / Шебер. The glossary item "В работе -> Жұмыста" has no counterpart: the booking model has no such status (`pending / confirmed / completed / cancelled / rejected`).
+
+### Tests and checks
+- **vitest 605** (589 + 16): new `src/test/admin-i18n.test.tsx` (14: key / placeholder parity of `admin.json`, not a copy of Russian apart from an explicit loanword list, glossary of statuses / roles / navigation, timezone and currency names, plural forms ru and kk, `describeError` and settings error summary by language, the admin bookings screen in `kk` with navigation, status, action, "1 жазылу" and "Бүгін", the header switcher round trip with persisted choice, the login page in `kk`); `src/test/i18n.test.tsx` rewritten for the new routing rule (+2: admin follows the saved language, superadmin and unknown pages stay Russian, return from superadmin restores the language). All 589 earlier tests pass unchanged apart from the tests that encoded the stage 1 rule "admin is always Russian".
+- `tsc --noEmit` clean, `npm run build` succeeds.
+- **NOT verified:** Playwright E2E (**14**) and backend pytest (**907**) not re-run; the admin screens in `kk` on a real phone and at 360 / 390 px (the 36 px button in a header that also holds the station name, colour switch, profile and logout was sized by reasoning, not seen); long Kazakh labels in tabs and the schedule grid; the demo cabinets from the landing end to end; production.
+
+### Known limits / follow-ups
+- The Kazakh copy of the admin panel (~460 strings) was written by the assistant from the owner's glossary and reviewed by the owner on 2026-10-14 (six corrections applied: `invite.intro` "ұйымына ... рөліне", `min_lead_minutes` "Ең аз дайындық уақыты", `bookings.add` "Жазылу", dismiss -> "Жұмыстан босату" / "Босатылған", `clients_view_phone.hint`, `quick.note`). Not re-reviewed by an independent native speaker. Leftovers worth knowing: the matching strings `team.dismissAsk`, `team.toast.dismissed`, `team.removeHint` and the `team_manage` hint were changed to "босату" for consistency with the new button; `invite.intro` keeps the placeholders `{{where}}` / `{{role}}` (the code passes those names).
+- `/superadmin*` stays Russian (decision of the owner); the superadmin modals keep their own `toLocaleString("ru-RU")` date helper.
+- Strings coming from the API (409 / 422 `detail`) are not translated.

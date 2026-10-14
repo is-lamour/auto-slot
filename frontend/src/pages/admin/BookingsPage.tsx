@@ -11,7 +11,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { hasPermission } from "@/lib/adminAccess";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { todayInTz } from "@/lib/dates";
 import type { AdminBay, AdminBooking, AdminService, BookingStatus, ISODate } from "@/types";
 import { useAdminOrg, useAdminSessionOptional } from "./AdminLayout";
@@ -25,6 +25,7 @@ type Load =
   | { status: "error"; error: ApiError };
 
 export default function BookingsPage() {
+  const ta = useTa();
   const org = useAdminOrg();
   const session = useAdminSessionOptional();
   const canCreate = !session || hasPermission(session, "bookings:write"); // быстрая запись — право записи
@@ -138,7 +139,7 @@ export default function BookingsPage() {
       <DayNav date={date} today={today} onChange={setDate} />
 
       {load.status === "loading" && (
-        <div aria-busy="true" aria-label="Загружаем записи" className="space-y-3">
+        <div aria-busy="true" aria-label={ta.bookings.loading} className="space-y-3">
           <Skeleton className="h-6 w-32" />
           <Skeleton className="h-36" />
           <Skeleton className="h-36" />

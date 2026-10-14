@@ -4,7 +4,7 @@ import { previewMagicLink, verifyMagicLink } from "@/api/admin";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { getToken, hasPersistentToken, setToken } from "@/lib/adminSession";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import type { AccessToken, MagicLinkPreview } from "@/types";
 
 /* Токен одноразовый. StrictMode в dev запускает эффект дважды — без общего промиса
@@ -23,6 +23,7 @@ const verifyOnce = (token: string) => {
     кабинет, сначала спрашиваем: молча подменить сессию владельца сети односторонним токеном точки нельзя.
     Ссылки суперадмина (режим поддержки) открываются во вкладочной сессии и обычный вход не трогают. */
 export default function AuthPage() {
+  const ta = useTa();
   const [params] = useSearchParams();
   const token = params.get("token");
   const navigate = useNavigate();

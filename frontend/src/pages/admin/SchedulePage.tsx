@@ -6,14 +6,13 @@ import { PageHeader, ResourceGate } from "@/components/admin/ResourceGate";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatDateShort, todayInTz } from "@/lib/dates";
 import { DEFAULT_END, DEFAULT_START, toDay, toDraft, validateDay, type DayDraft } from "@/lib/schedule";
 import { useResource } from "@/lib/useResource";
 import type { AdminSchedule, ScheduleException } from "@/types";
 import { useAdminOrg } from "./AdminLayout";
 
-const t = ta.schedule;
 
 const TimeInput = ({ label, value, onChange, invalid }: { label: string; value: string; onChange: (v: string) => void; invalid?: boolean }) => (
   <input
@@ -28,6 +27,8 @@ const TimeInput = ({ label, value, onChange, invalid }: { label: string; value: 
 );
 
 function DayEditor({ day, onChange }: { day: DayDraft; onChange: (d: DayDraft) => void }) {
+  const ta = useTa();
+  const t = ta.schedule;
   const name = t.days[day.day_of_week];
   const errors = useMemo(() => validateDay(day, t.errors), [day]);
   const setBreak = (i: number, patch: Partial<{ start: string; end: string }>) =>
@@ -99,6 +100,8 @@ function DayEditor({ day, onChange }: { day: DayDraft; onChange: (d: DayDraft) =
 }
 
 function WeekEditor({ schedule }: { schedule: AdminSchedule }) {
+  const ta = useTa();
+  const t = ta.schedule;
   const [days, setDays] = useState<DayDraft[]>(() => schedule.days.map(toDraft));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -151,6 +154,8 @@ function WeekEditor({ schedule }: { schedule: AdminSchedule }) {
 const formatDate = (iso: string) => formatDateShort(iso);
 
 function Exceptions({ initial, today }: { initial: ScheduleException[]; today: string }) {
+  const ta = useTa();
+  const t = ta.schedule;
   const x = t.exceptions;
   const [items, setItems] = useState(initial);
   const [date, setDate] = useState("");
@@ -272,6 +277,8 @@ function Exceptions({ initial, today }: { initial: ScheduleException[]; today: s
 }
 
 export default function SchedulePage() {
+  const ta = useTa();
+  const t = ta.schedule;
   const org = useAdminOrg();
   const { state, reload } = useResource(getSchedule);
   const today = useMemo(() => todayInTz(org.timezone), [org.timezone]);

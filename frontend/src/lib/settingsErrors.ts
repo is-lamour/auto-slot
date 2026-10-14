@@ -1,9 +1,7 @@
-import { ta } from "@/lib/adminStrings";
+import { getTa } from "@/lib/adminStrings";
 
 /* Ошибки формы «Настройки СТО»: к какому полю и блоку относится ответ сервера и как назвать их в сообщении.
    Ключи SERVER_FIELD — имена полей в API (backend/app/schemas/admin_config.py), значения — поля формы. */
-
-const t = ta.settings;
 
 export type SettingsField =
   | "name" | "phone" | "address" | "city" | "timezone" | "currency"
@@ -13,16 +11,16 @@ export type SettingsField =
 
 type Block = "profile" | "contacts" | "booking" | "look" | "other";
 
-const BLOCK_TITLE: Record<Block, string> = {
-  profile: t.profile,
-  contacts: t.contacts,
-  booking: t.booking,
-  look: t.look,
-  other: "Настройки",
+/* Подписи берутся при вызове, а не при загрузке модуля: язык интерфейса может смениться. */
+const blockTitle = (): Record<Block, string> => {
+  const t = getTa().settings;
+  return { profile: t.profile, contacts: t.contacts, booking: t.booking, look: t.look, other: t.fields.other };
 };
 const BLOCK_ORDER: Block[] = ["profile", "contacts", "booking", "look", "other"];
 
-export const FIELD_META: Record<SettingsField, { block: Block; label: string }> = {
+const fieldMeta = (): Record<SettingsField, { block: Block; label: string }> => {
+  const t = getTa().settings;
+  return {
   name: { block: "profile", label: t.name },
   phone: { block: "profile", label: t.phone },
   address: { block: "profile", label: t.address },
@@ -37,6 +35,7 @@ export const FIELD_META: Record<SettingsField, { block: Block; label: string }> 
   brand: { block: "look", label: t.brand },
   logo: { block: "look", label: t.logo },
   banner: { block: "look", label: t.banner },
+  };
 };
 
 export const SERVER_FIELD: Record<string, SettingsField> = {
@@ -57,12 +56,15 @@ export const SERVER_FIELD: Record<string, SettingsField> = {
 };
 
 /** Поля API, для которых в форме нет собственного поля ввода: ошибку можно показать только в сообщении. */
-const SERVER_ONLY: Record<string, { block: Block; label: string }> = {
-  auto_confirm: { block: "booking", label: t.autoConfirm },
-  pending_timeout_action: { block: "booking", label: t.pendingAction },
-  slot_step_minutes: { block: "booking", label: "Шаг слотов" },
-  min_lead_minutes: { block: "booking", label: "Минимальный запас времени" },
-  radius: { block: "look", label: t.radius },
+const serverOnly = (): Record<string, { block: Block; label: string }> => {
+  const t = getTa().settings;
+  return {
+    auto_confirm: { block: "booking", label: t.autoConfirm },
+    pending_timeout_action: { block: "booking", label: t.pendingAction },
+    slot_step_minutes: { block: "booking", label: t.fields.slotStep },
+    min_lead_minutes: { block: "booking", label: t.fields.minLead },
+    radius: { block: "look", label: t.radius },
+  };
 };
 
 export interface SplitErrors {
@@ -74,20 +76,23 @@ export interface SplitErrors {
 
 export function splitServerErrors(fieldErrors: Record<string, string>): SplitErrors {
   const out: SplitErrors = { fields: {}, detached: [] };
+  const only = serverOnly();
   for (const [key, message] of Object.entries(fieldErrors)) {
     const field = SERVER_FIELD[key];
     if (field) out.fields[field] = message;
-    else out.detached.push({ ...(SERVER_ONLY[key] ?? { block: "other" as const, label: key }), message });
+    else out.detached.push({ ...(only[key] ?? { block: "other" as const, label: key }), message });
   }
   return out;
 }
 
 /** «Не сохранено. Проверьте: Профиль (Телефон, Адрес); Контакты (WhatsApp)» — блоки в порядке страницы. */
 export function summarizeErrors(fields: Partial<Record<SettingsField, string>>, detached: SplitErrors["detached"] = []): string {
+  const meta = fieldMeta();
+  const titles = blockTitle();
   const byBlock = new Map<Block, string[]>();
   const add = (block: Block, text: string) => byBlock.set(block, [...(byBlock.get(block) ?? []), text]);
-  for (const f of Object.keys(fields) as SettingsField[]) add(FIELD_META[f].block, FIELD_META[f].label);
+  for (const f of Object.keys(fields) as SettingsField[]) add(meta[f].block, meta[f].label);
   for (const d of detached) add(d.block, `${d.label}: ${d.message}`);
-  const parts = BLOCK_ORDER.filter((b) => byBlock.has(b)).map((b) => `${BLOCK_TITLE[b]} (${byBlock.get(b)!.join(", ")})`);
-  return `${t.notSaved} ${parts.join("; ")}`;
+  const parts = BLOCK_ORDER.filter((b) => byBlock.has(b)).map((b) => `${titles[b]} (${byBlock.get(b)!.join(", ")})`);
+  return `${getTa().settings.notSaved} ${parts.join("; ")}`;
 }

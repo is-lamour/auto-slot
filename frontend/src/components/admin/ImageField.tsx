@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { Field } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 import { fileToDataUrl, ImageError, IMAGE_TYPES, isImageSrc, type ImageKind } from "@/lib/image";
 
-const t = ta.settings;
 
 /** Загрузка картинки файлом (с телефона — из галереи/камеры): миниатюра, «Убрать», понятные ошибки. */
 export function ImageField({
@@ -23,6 +22,8 @@ export function ImageField({
   error?: string;
   onChange: (value: string) => void;
 }) {
+  const ta = useTa();
+  const t = ta.settings;
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -46,7 +47,7 @@ export function ImageField({
           {isImageSrc(value) ? (
             <img
               src={value}
-              alt={`${label}: предпросмотр`}
+              alt={t.imagePreview(label)}
               className={cn(
                 "rounded-lg border border-border bg-surface",
                 kind === "logo" ? "h-16 w-auto max-w-[8rem] object-contain p-1" : "h-24 w-full object-cover",

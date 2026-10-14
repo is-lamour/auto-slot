@@ -9,19 +9,18 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 import { useColorScheme } from "@/lib/useColorScheme";
 import { isImageSrc } from "@/lib/image";
-import { CURRENCIES, formatMoney, type CurrencyCode } from "@/lib/currency";
+import { CURRENCIES, currencyName, formatMoney, type CurrencyCode } from "@/lib/currency";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, phoneErrorFor, splitE164, toE164For } from "@/lib/phone";
 import { splitServerErrors, summarizeErrors, type SettingsField } from "@/lib/settingsErrors";
 import { parseHex, themeStyle } from "@/lib/theme";
-import { TIMEZONE_GROUPS, TIMEZONES } from "@/lib/timezones";
+import { TIMEZONE_GROUPS, TIMEZONES, timezoneLabel } from "@/lib/timezones";
 import { useResource } from "@/lib/useResource";
 import type { AdminOrganizationFull, AdminTheme, OrganizationPatch } from "@/types";
 
-const t = ta.settings;
 const RADII: NonNullable<AdminTheme["radius"]>[] = ["sharp", "soft", "round"];
 
 type Errors = Partial<Record<SettingsField, string>>;
@@ -29,6 +28,8 @@ type Errors = Partial<Record<SettingsField, string>>;
 const normalizeBrand = (v: string) => (v.startsWith("#") || v === "" ? v : `#${v}`);
 
 function Preview({ name, address, brand, radius, logo, banner, currency }: { name: string; address: string; brand: string; radius: AdminTheme["radius"]; logo: string; banner: string; currency: CurrencyCode }) {
+  const ta = useTa();
+  const t = ta.settings;
   const { resolved: colorScheme } = useColorScheme();
   const style = themeStyle({ brand: parseHex(brand) ? brand : undefined, radius: radius ?? undefined }, colorScheme);
   return (
@@ -62,6 +63,8 @@ function Preview({ name, address, brand, radius, logo, banner, currency }: { nam
 }
 
 function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (o: AdminOrganizationFull) => void }) {
+  const ta = useTa();
+  const t = ta.settings;
   const [name, setName] = useState(org.name);
   const [phone, setPhone] = useState(() => splitE164(org.phone));
   const [address, setAddress] = useState(org.address);
@@ -265,7 +268,7 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
                   <optgroup key={g.label} label={g.label}>
                     {g.zones.map((z) => (
                       <option key={z.value} value={z.value}>
-                        {z.label}
+                        {timezoneLabel(z)}
                       </option>
                     ))}
                   </optgroup>
@@ -285,7 +288,7 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
               >
                 {CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
-                    {c.symbol} {c.name} ({c.code})
+                    {c.symbol} {currencyName(c.code)} ({c.code})
                   </option>
                 ))}
               </select>
@@ -411,7 +414,7 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  aria-label={`${t.brand} (палитра)`}
+                  aria-label={t.brandPalette(t.brand)}
                   value={colorValue}
                   onChange={(e) => touch(setBrand)(e.target.value)}
                   className="size-12 shrink-0 cursor-pointer rounded-lg border border-border bg-surface p-1"
@@ -486,6 +489,8 @@ function SettingsForm({ org, onSaved }: { org: AdminOrganizationFull; onSaved: (
 }
 
 export default function SettingsPage() {
+  const ta = useTa();
+  const t = ta.settings;
   const { state, reload, setData } = useResource(getOrganization);
   return (
     <>

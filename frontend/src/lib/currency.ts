@@ -1,3 +1,6 @@
+import { currentLanguage, translate } from "@/i18n";
+import type { Language } from "@/lib/language";
+
 /* Валюты СТО. Коды должны совпадать с Currency на backend (backend/app/core/regions.py), там же
    значения по умолчанию по коду страны телефона (повторены в regionForCountry ниже). */
 
@@ -20,6 +23,11 @@ export const CURRENCIES = [
 export type CurrencyCode = (typeof CURRENCIES)[number]["code"];
 
 export const DEFAULT_CURRENCY: CurrencyCode = "KZT";
+
+/** Название валюты на языке интерфейса (поле name у CURRENCIES — русское, его берут суперадминка и тесты). */
+export function currencyName(code: CurrencyCode, lang: Language = currentLanguage()): string {
+  return translate(`currencies.${code}`, { ns: "admin" }, lang);
+}
 
 /** Символ валюты; неизвестный или пустой код (старый ответ API) — тенге. */
 export function currencySymbol(code?: string | null): string {

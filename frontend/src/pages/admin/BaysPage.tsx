@@ -9,15 +9,16 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { describeError } from "@/lib/errors";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { useResource } from "@/lib/useResource";
 import type { AdminBay } from "@/types";
 
-const t = ta.bays;
 
 const sortBays = (list: AdminBay[]) => [...list].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
 
 function BayForm({ bay, onClose, onSaved }: { bay: AdminBay | null; onClose: () => void; onSaved: (b: AdminBay) => void }) {
+  const ta = useTa();
+  const t = ta.bays;
   const [name, setName] = useState(bay?.name ?? "");
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -79,6 +80,8 @@ function BayForm({ bay, onClose, onSaved }: { bay: AdminBay | null; onClose: () 
 }
 
 export default function BaysPage() {
+  const ta = useTa();
+  const t = ta.bays;
   const { state, reload, setData } = useResource(listBays);
   const [editing, setEditing] = useState<AdminBay | "new" | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -104,7 +107,7 @@ export default function BaysPage() {
     setRowError(bay.id, null);
     try {
       upsert(await updateBay(bay.id, { is_active }));
-      toast.success(is_active ? `Пост «${bay.name}» включён` : `Пост «${bay.name}» отключён`);
+      toast.success(is_active ? ta.bays.toast.enabled(bay.name) : ta.bays.toast.disabled(bay.name));
     } catch (err) {
       const apiErr = err as ApiError;
       setRowError(bay.id, apiErr.status === 409 ? t.hasBookings : `${ta.common.saveFailed}: ${describeError(err)}`);
@@ -238,7 +241,7 @@ export default function BaysPage() {
           onClose={() => setEditing(null)}
           onSaved={(b) => {
             upsert(b);
-            toast.success(editing === "new" ? `Пост «${b.name}» добавлен` : "Изменения сохранены");
+            toast.success(editing === "new" ? ta.bays.toast.added(b.name) : ta.bays.toast.saved);
             setEditing(null);
           }}
         />

@@ -108,16 +108,24 @@ describe("выбор языка: ?lang= → localStorage → ru", () => {
     expect(detectInitialLanguage("/", "?lang=de")).toBe("ru");
   });
 
-  it("кабинет и служебные страницы всегда на русском, но выбор из адреса сохраняется", () => {
-    expect(detectInitialLanguage("/admin", "?lang=kk")).toBe("ru");
+  it("суперадминка и неизвестные адреса всегда на русском, но выбор из адреса сохраняется", () => {
+    expect(detectInitialLanguage("/superadmin", "?lang=kk")).toBe("ru");
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe("kk");
-    expect(detectInitialLanguage("/superadmin", "")).toBe("ru");
+    expect(detectInitialLanguage("/superadmin/login", "")).toBe("ru");
+    expect(detectInitialLanguage("/nope", "")).toBe("ru");
+  });
+
+  it("кабинет СТО, вход, приглашение и сброс пароля локализованы", () => {
+    expect(detectInitialLanguage("/admin", "?lang=kk")).toBe("kk");
+    expect(detectInitialLanguage("/admin/login", "")).toBe("kk");
+    expect(detectInitialLanguage("/invite/accept", "")).toBe("kk");
+    expect(detectInitialLanguage("/auth/reset-password", "")).toBe("kk");
   });
 
   it("локализованные пути: лендинг, запись, талон, витрина сети", () => {
-    for (const p of ["/", "/b/demo", "/b/demo/t/abc", "/c/net"]) expect(isLocalizedPath(p), p).toBe(true);
-    for (const p of ["/admin", "/admin/login", "/superadmin", "/invite/accept", "/auth/reset-password", "/nope"])
-      expect(isLocalizedPath(p), p).toBe(false);
+    for (const p of ["/", "/b/demo", "/b/demo/t/abc", "/c/net", "/admin", "/admin/login", "/admin/auth", "/invite/accept", "/auth/reset-password"])
+      expect(isLocalizedPath(p), p).toBe(true);
+    for (const p of ["/superadmin", "/superadmin/login", "/administrator", "/nope", "/bx"]) expect(isLocalizedPath(p), p).toBe(false);
   });
 
   it("недоступное хранилище не ломает выбор: язык живёт в памяти", () => {
@@ -229,9 +237,9 @@ describe("переключатель языка и провайдер", () => {
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe("ru");
   });
 
-  it("сохранённый kk не действует в кабинете: интерфейс русский, <html lang=ru>, выбор не сброшен", () => {
+  it("сохранённый kk не действует в суперадминке: интерфейс русский, <html lang=ru>, выбор не сброшен", () => {
     localStorage.setItem(LANGUAGE_KEY, "kk");
-    for (const path of ["/admin/login", "/superadmin/login", "/invite/accept", "/auth/reset-password"]) {
+    for (const path of ["/superadmin", "/superadmin/login", "/nope"]) {
       const { unmount } = renderAt(path);
       expect(i18n.language, path).toBe("ru");
       expect(document.documentElement.lang, path).toBe("ru");
@@ -240,16 +248,26 @@ describe("переключатель языка и провайдер", () => {
     }
   });
 
-  it("при переходе из кабинета на клиентскую страницу возвращается сохранённый язык", async () => {
+  it("кабинет и вход следуют сохранённому языку", () => {
+    localStorage.setItem(LANGUAGE_KEY, "kk");
+    for (const path of ["/admin", "/admin/login", "/invite/accept", "/auth/reset-password"]) {
+      const { unmount } = renderAt(path);
+      expect(i18n.language, path).toBe("kk");
+      expect(document.documentElement.lang, path).toBe("kk");
+      unmount();
+    }
+  });
+
+  it("при переходе из суперадминки на клиентскую страницу возвращается сохранённый язык", async () => {
     localStorage.setItem(LANGUAGE_KEY, "kk");
     const user = userEvent.setup();
     const { Link } = await import("react-router-dom");
     render(
-      <MemoryRouter initialEntries={["/admin"]}>
+      <MemoryRouter initialEntries={["/superadmin"]}>
         <LanguageProvider>
           <Link to="/b/demo">к записи</Link>
           <Routes>
-            <Route path="/admin" element={<p>кабинет</p>} />
+            <Route path="/superadmin" element={<p>суперадминка</p>} />
             <Route path="/b/:slug" element={<ClientTopBar />} />
           </Routes>
         </LanguageProvider>

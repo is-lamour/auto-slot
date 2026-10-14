@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
 
 type Tone = "success" | "error" | "info";
@@ -35,6 +36,7 @@ const TONE_CLASS: Record<Tone, string> = {
 /** Всплывающие уведомления об итогах действий. Наверху по центру на телефоне (клавиатура не перекроет),
     справа внизу на широком экране. Зона aria-live: скринридер зачитывает новое сообщение сам. */
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t: tr } = useTranslation("admin");
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -91,7 +93,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <p className="min-w-0 flex-1 break-words">{t.message}</p>
               <button
                 type="button"
-                aria-label="Закрыть уведомление"
+                aria-label={tr("toastClose")}
                 onClick={() => dismiss(t.id)}
                 className="-m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
               >

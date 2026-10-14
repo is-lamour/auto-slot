@@ -25,7 +25,8 @@ import { PhoneInput } from "@/components/ui/PhoneInput";
 import { PRESET_MASTER, roleForPermissions } from "@/lib/adminAccess";
 import { useToast } from "@/components/ui/Toast";
 import { describeError } from "@/lib/errors";
-import { ta } from "@/lib/adminStrings";
+import type { Ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatShortDateTime } from "@/lib/dates";
 import { formatPhoneDisplay } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
@@ -33,12 +34,11 @@ import { useResource } from "@/lib/useResource";
 import type { BranchRef, InviteCreated, PermissionCode, TeamInvite, TeamUser } from "@/types";
 import { useAdminSession } from "./AdminLayout";
 
-const t = ta.team;
 
 const formatUntil = formatShortDateTime;
 
 /** Короткая подпись прав в списке: названия через запятую (полный набор — в окне «Права»). */
-const permissionSummary = (permissions: PermissionCode[] | undefined) =>
+const permissionSummary = (ta: Ta, permissions: PermissionCode[] | undefined) =>
   (permissions ?? []).map((p) => ta.team.perm[p].label).join(", ") || ta.team.nothingChosen;
 
 function EditForm({
@@ -52,6 +52,8 @@ function EditForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const ta = useTa();
+  const t = ta.team;
   const [title, setTitle] = useState(user.title ?? "");
   const [permissions, setPermissions] = useState<PermissionCode[]>(user.permissions ?? []);
   const [formError, setFormError] = useState<string | null>(null);
@@ -106,6 +108,8 @@ function InviteForm({
   onClose: () => void;
   onCreated: () => void;
 }) {
+  const ta = useTa();
+  const t = ta.team;
   const [title, setTitle] = useState("");
   const [permissions, setPermissions] = useState<PermissionCode[]>(() => PRESET_MASTER.filter((p) => allowed.includes(p)));
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
@@ -246,6 +250,8 @@ function UserRow({
   onResetPassword: () => void;
   onDelete: () => void;
 }) {
+  const ta = useTa();
+  const t = ta.team;
   return (
     <li className={`rounded-lg border border-border bg-surface p-3.5 ${user.is_active ? "" : "opacity-80"}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -258,7 +264,7 @@ function UserRow({
             {user.title ?? ta.roles[user.role]} · {user.organization_name ?? t.wholeNetwork} · {formatPhoneDisplay(user.phone)}
           </p>
           {user.role !== "OWNER" && (
-            <p className="mt-0.5 text-xs text-muted-foreground">{permissionSummary(user.permissions)}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{permissionSummary(ta, user.permissions)}</p>
           )}
           {!user.is_active && <p className="text-sm text-danger">{t.inactive}</p>}
         </div>
@@ -310,6 +316,8 @@ function UserRow({
 
 /** Подтверждение окончательного удаления сотрудника: напоминает про мягкий вариант — увольнение. */
 function DeleteUserModal({ user, onClose, onDeleted }: { user: TeamUser; onClose: () => void; onDeleted: () => void }) {
+  const ta = useTa();
+  const t = ta.team;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -364,6 +372,8 @@ function InviteRow({
   onReissue: () => void;
   onRevoke: () => void;
 }) {
+  const ta = useTa();
+  const t = ta.team;
   // Приглашения владельцев выдаёт администратор платформы: их ссылку кабинет не показывает
   const linkable = invite.role !== "OWNER";
   return (
@@ -404,6 +414,8 @@ function InviteRow({
 
 /** Команда: сотрудники, приглашения, увольнение. Раздел только для владельца (RequireRole в App). */
 export default function TeamPage() {
+  const ta = useTa();
+  const t = ta.team;
   const session = useAdminSession();
   const { state, reload } = useResource(getTeam);
   const [inviting, setInviting] = useState(false);
@@ -485,7 +497,7 @@ export default function TeamPage() {
                       onSet={(active) =>
                         void run(
                           () => updateTeamUser(u.id, { is_active: active }),
-                          active ? `${u.full_name} восстановлен` : `${u.full_name} уволен`,
+                          active ? ta.team.toast.restored(u.full_name) : ta.team.toast.dismissed(u.full_name),
                         )
                       }
                       onEdit={() => setEditing(u)}
@@ -525,9 +537,9 @@ export default function TeamPage() {
                             expiresAt: res.expires_at,
                             note: t.newLinkNote,
                           });
-                        }, "Новая ссылка создана")
+                        }, ta.team.toast.linkCreated)
                       }
-                      onRevoke={() => void run(() => revokeTeamInvite(i.id), "Приглашение отозвано")}
+                      onRevoke={() => void run(() => revokeTeamInvite(i.id), ta.team.toast.inviteRevoked)}
                     />
                   ))}
                 </ul>
@@ -543,7 +555,7 @@ export default function TeamPage() {
           onClose={() => setInviting(false)}
           onCreated={() => {
             reload();
-            toast.success("Приглашение создано");
+            toast.success(ta.team.toast.inviteCreated);
           }}
         />
       )}
@@ -564,7 +576,7 @@ export default function TeamPage() {
       {editing && (
         <EditForm user={editing} allowed={session.permissions} onClose={() => setEditing(null)} onSaved={() => {
             reload();
-            toast.success("Изменения сохранены");
+            toast.success(ta.team.toast.saved);
           }} />
       )}
     </>

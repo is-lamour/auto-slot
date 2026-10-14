@@ -8,10 +8,11 @@ import { BranchSwitcher } from "@/components/admin/BranchSwitcher";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ColorSchemeSwitcher } from "@/components/ui/ColorSchemeSwitcher";
+import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { sessionFromMe, type AdminSession } from "@/lib/adminAccess";
 import { clearToken, getBranch, getToken, setBranch, subscribeToken } from "@/lib/adminSession";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import type { AdminMe, AdminOrganization } from "@/types";
 
 interface Ctx {
@@ -52,6 +53,7 @@ export function useAdminSessionOptional(): AdminSession | null {
 type Profile = { status: "loading" } | { status: "ready"; me: AdminMe } | { status: "error"; error: ApiError };
 
 export default function AdminLayout() {
+  const ta = useTa();
   const token = useSyncExternalStore(subscribeToken, getToken, () => null);
   const branch = useSyncExternalStore(subscribeToken, getBranch, () => null);
   const hadToken = useRef(false);
@@ -100,6 +102,7 @@ export default function AdminLayout() {
             <p className="truncate font-semibold">{shown ? shown.name : "AutoSlot"}</p>
           )}
           <div className="flex shrink-0 items-center gap-1">
+            <LanguageSwitcher variant="compact" className="size-9 text-xs" />
             <ColorSchemeSwitcher className="size-9" />
             {headerSession?.userId && (
               <Link

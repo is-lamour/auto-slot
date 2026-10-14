@@ -3,14 +3,13 @@ import { listBookings } from "@/api/admin";
 import { BookingCard } from "@/components/admin/BookingCard";
 import { BookingsTabs } from "@/components/admin/BookingsTabs";
 import { ResourceGate } from "@/components/admin/ResourceGate";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 import { addDays, formatDateLong, isoToDate, todayInTz } from "@/lib/dates";
 import { useResource } from "@/lib/useResource";
 import type { AdminBooking, BookingStatus, ISODate } from "@/types";
 import { useAdminOrg } from "./AdminLayout";
 
-const t = ta.history;
 const HISTORY_DAYS = 30;
 const CLOSED_STATUSES: BookingStatus[] = ["completed", "cancelled", "rejected"];
 type Filter = "all" | "completed" | "cancelled" | "rejected";
@@ -19,6 +18,8 @@ const FILTERS: Filter[] = ["all", "completed", "cancelled", "rejected"];
 const noop = () => {};
 
 function HistoryList({ bookings, timezone, currency }: { bookings: AdminBooking[]; timezone: string; currency?: string }) {
+  const ta = useTa();
+  const t = ta.history;
   const [filter, setFilter] = useState<Filter>("all");
 
   const count = (s: BookingStatus) => bookings.filter((b) => b.status === s).length;
@@ -84,6 +85,8 @@ function HistoryList({ bookings, timezone, currency }: { bookings: AdminBooking[
 
 /** История: завершённые, отменённые и отклонённые записи за последние 30 дней (включая сегодня). */
 export default function HistoryPage() {
+  const ta = useTa();
+  const t = ta.history;
   const org = useAdminOrg();
   const { from, to } = useMemo(() => {
     const today = todayInTz(org.timezone);

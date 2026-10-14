@@ -7,13 +7,12 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { describeError } from "@/lib/errors";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import type { AdminService } from "@/types";
 import { useAdminOrg } from "./AdminLayout";
 
-const t = ta.services;
 
 function ServiceRow({
   service,
@@ -28,6 +27,8 @@ function ServiceRow({
   onEdit: () => void;
   onToggle: (active: boolean) => void;
 }) {
+  const ta = useTa();
+  const t = ta.services;
   const [confirming, setConfirming] = useState(false);
   return (
     <li className="rounded-lg border border-border bg-surface p-3.5">
@@ -80,6 +81,8 @@ function ServiceRow({
 }
 
 export default function ServicesPage() {
+  const ta = useTa();
+  const t = ta.services;
   const org = useAdminOrg();
   const { state, reload, setData } = useResource(listServices);
   const [editing, setEditing] = useState<AdminService | "new" | null>(null);
@@ -95,7 +98,7 @@ export default function ServicesPage() {
     setError(null);
     try {
       upsert(await updateService(s.id, { is_active }));
-      toast.success(is_active ? `Услуга «${s.name}» возвращена` : `Услуга «${s.name}» скрыта`);
+      toast.success(is_active ? ta.services.toast.restored(s.name) : ta.services.toast.archived(s.name));
     } catch (err) {
       setError(`${ta.common.saveFailed}: ${describeError(err)}`);
     } finally {
@@ -155,7 +158,7 @@ export default function ServicesPage() {
           onClose={() => setEditing(null)}
           onSaved={(s) => {
             upsert(s);
-            toast.success(editing === "new" ? `Услуга «${s.name}» добавлена` : "Изменения сохранены");
+            toast.success(editing === "new" ? ta.services.toast.added(s.name) : ta.services.toast.saved);
             setEditing(null);
           }}
         />

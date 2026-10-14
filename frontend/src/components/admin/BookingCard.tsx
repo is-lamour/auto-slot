@@ -2,7 +2,7 @@ import { Car, MessageSquare, Phone } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { hasPermission } from "@/lib/adminAccess";
-import { ta } from "@/lib/adminStrings";
+import { useTa } from "@/lib/useTa";
 import { formatClock } from "@/lib/dates";
 import { formatPhoneDisplay, formatPrice } from "@/lib/format";
 import type { AdminBooking, BookingStatus } from "@/types";
@@ -22,6 +22,7 @@ interface Props {
 type Destructive = "cancelled" | "rejected";
 
 export function BookingCard({ booking: b, timezone, currency, busy, error, onStatus }: Props) {
+  const ta = useTa();
   // Необратимые действия — с подтверждением в карточке (случайный тап по телефону не должен отменять запись)
   const [asking, setAsking] = useState<Destructive | null>(null);
   // Вне кабинета (истории в тестах) ограничений нет; в кабинете кнопки зависят от прав: подтвердить/завершить —
@@ -65,7 +66,7 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
 
       <dl className="mt-3 space-y-1.5 text-[15px]">
         <div className="flex items-center gap-2">
-          <dt className="sr-only">Клиент</dt>
+          <dt className="sr-only">{ta.card.client}</dt>
           <dd className="font-medium">{b.client_name}</dd>
           <dd className="text-xs text-muted-foreground">· {b.source === "manual_admin" ? ta.bookings.manual : ta.bookings.fromWidget}</dd>
         </div>
@@ -73,7 +74,7 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
         {b.client_phone && b.client_phone_hidden ? (
           // Нет права clients:view_phone: сервер прислал маску, звонить и писать некуда
           <div>
-            <dt className="sr-only">Телефон</dt>
+            <dt className="sr-only">{ta.card.phone}</dt>
             <dd className="inline-flex items-center gap-2 text-muted-foreground" title={ta.phoneHidden}>
               <Phone className="size-4" aria-hidden />
               {b.client_phone}
@@ -83,7 +84,7 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
         ) : (
           b.client_phone && (
             <div>
-              <dt className="sr-only">Телефон</dt>
+              <dt className="sr-only">{ta.card.phone}</dt>
               <dd>
                 <a href={`tel:${b.client_phone}`} className="inline-flex items-center gap-2 underline-offset-2 hover:underline">
                   <Phone className="size-4 text-muted-foreground" aria-hidden />
@@ -95,7 +96,7 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
         )}
         {(b.car_brand_model || b.car_plate) && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <dt className="sr-only">Автомобиль</dt>
+            <dt className="sr-only">{ta.card.car}</dt>
             <dd className="inline-flex items-center gap-2">
               <Car className="size-4 text-muted-foreground" aria-hidden />
               {b.car_brand_model}
@@ -109,7 +110,7 @@ export function BookingCard({ booking: b, timezone, currency, busy, error, onSta
         )}
         {b.comment && (
           <div className="flex items-start gap-2 text-sm text-muted-foreground">
-            <dt className="sr-only">Комментарий</dt>
+            <dt className="sr-only">{ta.card.comment}</dt>
             <MessageSquare className="mt-0.5 size-4 shrink-0" aria-hidden />
             <dd>{b.comment}</dd>
           </div>
