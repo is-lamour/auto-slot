@@ -1,9 +1,6 @@
 /* Валюты СТО. Коды должны совпадать с Currency на backend (backend/app/core/regions.py), там же
    значения по умолчанию по коду страны телефона (повторены в regionForCountry ниже). */
 
-import { currentLanguage } from "@/i18n";
-import { INTL_LOCALE, type Language } from "@/lib/language";
-
 export const CURRENCIES = [
   { code: "KZT", symbol: "₸", name: "Казахстанский тенге" },
   { code: "RUB", symbol: "₽", name: "Российский рубль" },
@@ -29,7 +26,16 @@ export function currencySymbol(code?: string | null): string {
   return (CURRENCIES.find((c) => c.code === code) ?? CURRENCIES[0]).symbol;
 }
 
+/** Число с разрядами через неразрывный пробел и запятой-разделителем дроби: 12000 -> «12 000», 1234.5 -> «1 234,5».
+    Своя группировка вместо toLocaleString: без данных локали браузер ставит запятую («12,000»). Одинакова для ru и kk. */
+export function formatNumber(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  const [int, frac = ""] = Math.abs(Number(value.toFixed(3))).toString().split(".");
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  return `${value < 0 ? "-" : ""}${grouped}${frac ? `,${frac}` : ""}`;
+}
+
 /** «12 000 ₸»: символ после суммы, разряды через неразрывный пробел. */
-export function formatMoney(amount: number, code?: string | null, lang: Language = currentLanguage()): string {
-  return `${amount.toLocaleString(INTL_LOCALE[lang])} ${currencySymbol(code)}`;
+export function formatMoney(amount: number, code?: string | null): string {
+  return `${formatNumber(amount)}\u00A0${currencySymbol(code)}`;
 }

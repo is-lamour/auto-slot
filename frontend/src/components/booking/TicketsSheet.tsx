@@ -13,7 +13,7 @@ export const ticketWhen = (ticket: StoredTicket, timezone: string, lang: Languag
     ns: "client",
     lng: lang,
     date: formatDateRelative(isoToDate(ticket.start_time, timezone), todayInTz(timezone), lang).toLowerCase(),
-    time: formatClock(ticket.start_time, timezone, lang),
+    time: formatClock(ticket.start_time, timezone),
   });
 
 /** Шторка со всеми активными записями водителя на этом устройстве; каждая ведёт на свой талон. */

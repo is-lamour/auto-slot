@@ -6,7 +6,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 907 tests passing (section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0015` (section 22 adds none).
-  - Frontend: 574 tests passing (vitest; section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
+  - Frontend: 589 tests passing (vitest; section 35 added 15, section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 14 tests pass in ~90s (the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
 
 ## 2. Implemented Backend Core
@@ -901,3 +901,31 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - Kazakh copy was written by the assistant from the project glossary and then reviewed by the owner on 2026-10-14 (nine corrections applied: hero lead / title / source label, bays text, owner role label, comment label and placeholder, `colorScheme.light` = "Ашық", phone error uses "цифр"). Not re-reviewed by an independent native speaker. Known leftovers: `roles.owner.short` is still "Иесі" and `roles.owner.cta` "Иесінің демо-кабинетіне кіру" while the label became "Басшы / басқарушы үшін"; `features.bays.text` keeps the Russian term "развал-схождение" by the owner's decision.
 - Stage 2: admin panel, auth, superadmin, then backend-originated texts (bot, notifications, `.ics`, API `detail`) and per-language `index.html` meta.
 - `Toast` close label ("Закрыть уведомление") is still Russian (it is used in the service pages only).
+
+## 35. Hotfix: deterministic ru / kk date and money formatting (2026-10-14)
+**Branch:** `main`. Frontend only: **no backend, API, DB, migration, environment-variable, flag or Caddy change.** No new dependencies. Part A of a two-step plan; Part B (Kazakh localization of the admin panel, stage 2) follows after this is deployed and checked.
+
+### Symptom and root cause
+- On production, in the Kazakh interface, the date strip showed "Thu 15 M10", "Fri 16" and the selected day "M10 16, Fri" instead of Kazakh weekday and month names.
+- `M10` / `Thu` is the CLDR **root locale** output: the user's browser has no `kk` locale data and `Intl.DateTimeFormat("kk-KZ")` silently falls back to root. It does not reproduce on Node 24 (full ICU) or desktop Chrome, which is why the vitest suite (574, section 34) did not catch it. The same class of bug: `Number.toLocaleString("kk-KZ")` would print "12,000" with a comma.
+- Section 34 said the formatters used cached `Intl.DateTimeFormat` for `ru-KZ` / `kk-KZ`; **that part is superseded by this section.**
+
+### What changed
+| File | Change |
+|---|---|
+| `src/lib/dates.ts` | Own dictionaries (months in genitive and short, weekdays long and short) for `ru` and `kk`; `dayParts`, `formatDateLong`, `formatDateShort`, `formatDateRelative` are built from them via `Date.getUTC*`: **no `Intl` call for display**. New `formatShortDateTime(iso)` ("14.10, 15:05", device time zone). `formatClock(iso, tz)` is language-independent: `en-GB`, `hourCycle: "h23"` (midnight is `00:00`); its third `lang` argument was removed. `todayInTz` still uses `en-US` + `timeZone` (needs only time-zone data) |
+| `src/lib/currency.ts` | New `formatNumber` (groups thousands with U+00A0, decimal comma, max 3 fraction digits, `-` for negatives); `formatMoney(amount, code)` no longer calls `toLocaleString` and has no `lang` argument (same output for ru and kk) |
+| `src/lib/format.ts` | `formatPrice(amount, currency)` follows |
+| `pages/admin/SchedulePage.tsx`, `pages/admin/TeamPage.tsx` | Their `toLocaleDateString("ru-RU")` / `toLocaleString("ru-RU")` helpers now use `formatDateShort` / `formatShortDateTime` (same Russian output) |
+| `components/booking/TicketsSheet.tsx` | Caller of `formatClock` adjusted |
+
+- **Formats.** `ru` is unchanged: "среда, 14 октября", "ср, 14 октября", short month "окт" (stand-alone forms "март", "май", "июнь", "июль" as ICU gave them). `kk`: long "16 қазан, жұма", short "16 қазан, Жм", day-strip weekdays **Дс Сс Ср Бс Жм Сб Жк** (capitalised, as requested; `ru` stays lower case), short months қаң ақп нау сәу мам мау шіл там қыр қаз қар жел, "Бүгін, 16 қазан" / "Ертең, 17 қазан".
+- Left as is on purpose: the two superadmin modals (`InviteLinkModal`, `OwnerInviteModal`) keep their own `toLocaleString("ru-RU")` (the superadmin panel is Russian-only and outside this change).
+
+### Tests and checks
+- **vitest 589** (574 + 15 in the new `src/test/dates-locale.test.ts`): the Russian dictionary equals ICU `ru-KZ` for **every day of 2024-2029** (long, short, weekday, short month); the Kazakh long format and short months equal ICU `kk-KZ` for every day; explicit lists of months and the Дс..Жк strip; "16 қазан, жұма"; today / tomorrow; `Intl.DateTimeFormat` stubbed to a root-locale implementation: output unchanged, matches no `M\d` / English day or month, and the constructor is **not called**; `Number.prototype.toLocaleString` stubbed to "12,000": money unchanged; `formatNumber` equals ICU `ru-KZ` and `kk-KZ` on a sample incl. fractions and negatives; `formatClock` midnight; `formatShortDateTime`; `addDays` across year and leap-day boundaries.
+- `tsc --noEmit` clean, `npm run build` succeeds.
+- **NOT verified:** the fix in the browser that showed the bug (device / browser not identified; reproduced only by stubbing `Intl`); Playwright E2E (**14**) and backend pytest (**907**) not re-run; production.
+
+### Production update
+Pending: to be recorded here after the owner deploys the commit of this section and the dates are checked on `autoslot.kz`.

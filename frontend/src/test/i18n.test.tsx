@@ -140,7 +140,7 @@ describe("форматы дат, цен и длительности по лок�
     expect(formatDateShort("2026-10-14", "ru")).toBe("ср, 14 октября");
     expect(formatDateRelative("2026-10-14", "2026-10-14", "ru")).toBe("Сегодня, 14 октября");
     expect(formatDateRelative("2026-10-15", "2026-10-14", "ru")).toBe("Завтра, 15 октября");
-    expect(formatMoney(12000, "KZT", "ru")).toBe("12 000 ₸");
+    expect(formatMoney(12000, "KZT")).toBe("12 000 ₸");
     expect(formatDuration(90, "ru")).toBe("1 ч 30 мин");
     expect(dayPartLabel("evening", "ru")).toBe("Вечер");
   });
@@ -154,7 +154,7 @@ describe("форматы дат, цен и длительности по лок�
   });
 
   it("казахский: цена и длительность", () => {
-    expect(formatMoney(12000, "KZT", "kk")).toBe("12 000 ₸");
+    expect(formatMoney(12000, "KZT")).toBe("12 000 ₸");
     expect(formatDuration(30, "kk")).toBe("30 мин");
     expect(formatDuration(60, "kk")).toBe("1 сағ");
     expect(formatDuration(90, "kk")).toBe("1 сағ 30 мин");

@@ -4,8 +4,7 @@ import type { Language } from "@/lib/language";
 import { COUNTRIES } from "@/lib/phone";
 
 /** Цена в валюте СТО (currency — код ISO из настроек организации; по умолчанию тенге). */
-export const formatPrice = (amount: number, currency?: string | null, lang: Language = currentLanguage()) =>
-  formatMoney(amount, currency, lang);
+export const formatPrice = (amount: number, currency?: string | null) => formatMoney(amount, currency);
 
 export function formatDuration(minutes: number, lang: Language = currentLanguage()): string {
   const h = Math.floor(minutes / 60);

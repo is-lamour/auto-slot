@@ -26,6 +26,7 @@ import { PRESET_MASTER, roleForPermissions } from "@/lib/adminAccess";
 import { useToast } from "@/components/ui/Toast";
 import { describeError } from "@/lib/errors";
 import { ta } from "@/lib/adminStrings";
+import { formatShortDateTime } from "@/lib/dates";
 import { formatPhoneDisplay } from "@/lib/format";
 import { DEFAULT_COUNTRY, isCompletePhoneFor, toE164For, type CountryId } from "@/lib/phone";
 import { useResource } from "@/lib/useResource";
@@ -34,8 +35,7 @@ import { useAdminSession } from "./AdminLayout";
 
 const t = ta.team;
 
-const formatUntil = (iso: string) =>
-  new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const formatUntil = formatShortDateTime;
 
 /** Короткая подпись прав в списке: названия через запятую (полный набор — в окне «Права»). */
 const permissionSummary = (permissions: PermissionCode[] | undefined) =>

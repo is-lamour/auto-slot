@@ -7,7 +7,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, inputClass } from "@/components/ui/Field";
 import { ta } from "@/lib/adminStrings";
-import { todayInTz } from "@/lib/dates";
+import { formatDateShort, todayInTz } from "@/lib/dates";
 import { DEFAULT_END, DEFAULT_START, toDay, toDraft, validateDay, type DayDraft } from "@/lib/schedule";
 import { useResource } from "@/lib/useResource";
 import type { AdminSchedule, ScheduleException } from "@/types";
@@ -148,7 +148,7 @@ function WeekEditor({ schedule }: { schedule: AdminSchedule }) {
   );
 }
 
-const formatDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "short" });
+const formatDate = (iso: string) => formatDateShort(iso);
 
 function Exceptions({ initial, today }: { initial: ScheduleException[]; today: string }) {
   const x = t.exceptions;
