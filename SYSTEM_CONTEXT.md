@@ -927,5 +927,9 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - `tsc --noEmit` clean, `npm run build` succeeds.
 - **NOT verified:** the fix in the browser that showed the bug (device / browser not identified; reproduced only by stubbing `Intl`); Playwright E2E (**14**) and backend pytest (**907**) not re-run; production.
 
-### Production update
-Pending: to be recorded here after the owner deploys the commit of this section and the dates are checked on `autoslot.kz`.
+### Production update (2026-10-14): `73a7638` -> `f2e2732`
+- **Commit `f2e2732` is deployed to production `autoslot.kz`** (pushed to `origin/main` first, `032b76b..f2e2732`). The owner ran `scripts/update.sh` on the server (same command as for section 34); **the assistant did not see its output**, so the dump name, the `git pull` and the container status are not recorded here. No migration, no new environment variables, no Caddyfile change (none were made).
+- **Checked by the owner in a browser after the deploy:** the dates and weekdays of the Kazakh interface are shown correctly.
+- **Checked by the assistant from outside (read-only `curl`):** `/`, `/b/test-sto`, `/b/test-sto?lang=kk`, `/admin/login` answer 200; `GET /health` -> `{"status":"ok"}`; the served bundle is `index-Bm0FsYDG.js` and contains the dictionary strings ("жұма", "желтоқсан", "Дс", "Бүгін") and no `Intl.DateTimeFormat("kk-KZ"` call.
+- **Rollback:** the dump printed by `update.sh` was not passed to the assistant. UI-only rollback (no schema change in this release), on the server as `deploy`: `git checkout 73a7638 && docker compose up -d --build`.
+- Still not confirmed: the device / browser that showed the bug is unidentified; Playwright E2E (14) and backend pytest (907) were not re-run.
