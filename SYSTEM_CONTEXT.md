@@ -837,7 +837,7 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - No Playwright scenario for the switch (only the one-off run above).
 
 ## 34. Localization stage 1: Russian / Kazakh for the client side and the landing (2026-10-14)
-**Branch:** `main`, commit `feat(i18n): RU / KK localization for client booking, ticket and landing (phase 1)` (not pushed, not deployed). Frontend only: **no backend, API, DB, migration, environment-variable, flag or Caddy change.** New npm dependencies: `i18next` 26.4.4, `react-i18next` 17.0.16.
+**Branch:** `main`, commit `feat(i18n): RU / KK localization for client booking, ticket and landing (phase 1)` (commit `73a7638`, pushed to `origin/main` and **deployed to production `autoslot.kz` on 2026-10-14**, see "Production update" below). Frontend only: **no backend, API, DB, migration, environment-variable, flag or Caddy change.** New npm dependencies: `i18next` 26.4.4, `react-i18next` 17.0.16.
 
 ### Scope
 - **Localized (ru / kk):** the landing `/` (header, footer, all sections, the demo-login button), the booking flow `/b/:slug` (service, time, details, confirmation), the ticket `/b/:slug/t/:token`, the company page `/b/:company` (and the `/c/` prefix is treated as localized too, although no such route exists yet).
@@ -880,6 +880,22 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - **vitest 574** (545 + 29 in the new `src/test/i18n.test.tsx`): ru/kk key parity and `{{placeholders}}` parity for the three namespaces, no untranslated copies; language detection (URL > storage > default, garbage ignored, service pages, throwing storage); `ru` formats unchanged and `kk` dates / "Бүгін" / money / durations; formatters follow the current language; API error localization; segmented switcher (language, `<html lang>`, storage, aria); `?lang=` handling and URL rewrite; admin paths forced to `ru` without resetting storage; return from admin restores the language; landing in `kk` (compact button 44x44, headings, anchors, WhatsApp links unchanged); ticket in `kk`. `src/test/setup.ts` now imports `@/i18n` (components rendered without `App` need an initialised instance) and resets the language after every test.
 - `tsc --noEmit` clean, `npm run build` succeeds (single JS chunk ~687 kB / ~199 kB gzip; the >500 kB warning is the existing single-bundle build).
 - **NOT verified:** Playwright E2E (**14**) and backend pytest (**907**) were not re-run (nothing they cover was changed on the backend; E2E needs the running stack); the screens on a real device and at 360 px (the compact language button and the longer Kazakh labels were sized by reasoning, not seen); the real Onest glyphs for Ә Ғ Қ Ң Ө Ү Ұ Һ І; production.
+
+### Production update (2026-10-14, ~11:39 Almaty server time): `4f271f4` -> `73a7638`
+- **Commit `73a7638` is deployed to production `autoslot.kz`.** It was pushed to `origin/main` first (`13301ab..73a7638`). The owner ran `ssh root@89.207.253.46 "su - deploy -c 'cd /opt/autoslot && bash scripts/update.sh'"` from the work laptop (password login; the assistant has no SSH key, so it only observed the result and ran read-only `curl`).
+- `update.sh` output: dump `/opt/autoslot-backups/autoslot-2026-10-14_113900-pre-update.dump` (41153 bytes, local only, no S3 copy: `BACKUP_S3_REMOTE` is not set); fast-forward `4f271f4..73a7638` (57 files, no conflicts); images `autoslot-backend:prod` (all layers cached, nothing changed there) and `autoslot-caddy:prod` rebuilt (the frontend built on the server: `npm ci`, `tsc --noEmit && vite build`, 2069 modules, bundle `index-B4L2A5sP.js` 686.78 kB / 201.03 kB gzip, `index-ClgH75_Q.css`); `migrate` exited, `backend` healthy, `caddy` started, `db` untouched (healthy for 4 days). **No migration, no new environment variables, no Caddyfile change.**
+- **Smoke checks from outside (assistant, read-only `curl`, right after the update):**
+| Check | Result |
+|---|---|
+| `GET /`, `/?lang=kk`, `/b/test-sto`, `/b/test-sto?lang=kk`, `/admin/login`, `/superadmin` | all 200, `text/html` (SPA) |
+| `GET /api/v1/public/test-sto` | 200 `application/json` |
+| `GET /health` | 200 `{"status":"ok"}` (note: `HEAD /health` answers 405, use GET) |
+| `GET /` | `<html lang="ru">`, one `theme-color` meta, `color-scheme-init.js` before the module bundle, bundle `index-B4L2A5sP.js` = the server build log |
+| `GET /color-scheme-init.js` | 200, `text/javascript`, `Cache-Control: no-cache` (a script, not `index.html`) |
+| `Content-Security-Policy` header | unchanged, `script-src 'self'` |
+| Served bundle | contains the reviewed Kazakh strings ("Басшы / басқарушы үшін", "Дереккөз", "Мысалы, бұрылғанда тарсыл естіледі") and the `autoslot_language` key |
+- **Rollback (printed by `update.sh`, run ON THE SERVER as `deploy`):** `git checkout 4f271f4 && bash scripts/restore.sh /opt/autoslot-backups/autoslot-2026-10-14_113900-pre-update.dump && docker compose up -d --build`. `restore.sh` restores the DB from the dump, so bookings made after the update are lost. This release changed no schema, so for a UI-only problem `git checkout 4f271f4 && docker compose up -d --build` on the server is enough (no `restore.sh`). These commands do not work from the laptop (PowerShell has no `&&` in 5.1, and the working copy there is not the production checkout).
+- **Still not confirmed after the deploy:** the browser behaviour on production (language switch on `/` and `/b/test-sto`, `?lang=kk`, the 360 px landing header, Kazakh glyphs in Onest, ticket page in `kk`) and a real phone; these were not reported back. Playwright E2E (14) and backend pytest (907) were not re-run.
 
 ### Known limits / follow-ups
 - Kazakh copy was written by the assistant from the project glossary and then reviewed by the owner on 2026-10-14 (nine corrections applied: hero lead / title / source label, bays text, owner role label, comment label and placeholder, `colorScheme.light` = "Ашық", phone error uses "цифр"). Not re-reviewed by an independent native speaker. Known leftovers: `roles.owner.short` is still "Иесі" and `roles.owner.cta` "Иесінің демо-кабинетіне кіру" while the label became "Басшы / басқарушы үшін"; `features.bays.text` keeps the Russian term "развал-схождение" by the owner's decision.
