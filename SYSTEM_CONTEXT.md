@@ -927,11 +927,49 @@ The user can choose the color scheme explicitly (`light`, `dark`, `system`); the
 - `tsc --noEmit` clean, `npm run build` succeeds.
 - **NOT verified:** the fix in the browser that showed the bug (device / browser not identified; reproduced only by stubbing `Intl`); Playwright E2E (**14**) and backend pytest (**907**) not re-run; production.
 
-### Production update (2026-10-18): `fecb734` -> `6e034b5`
-- **Commit `6e034b5` (Sprint 1, section 37) is deployed to production `autoslot.kz`** (merged fast-forward into `main` and pushed first, `1cf5359..6e034b5`). The owner ran `scripts/update.sh` on the server and reported: the pre-update dump was taken; migration `0017` is applied (head); the Caddy config is valid (`Valid configuration`); containers are healthy. **The assistant did not see the server output**, so the dump name and the exact `update.sh` log are not recorded here.
-- **New in this release:** bind token stored as SHA-256 with a 7 day TTL (links issued before the deploy keep working for 7 days from the deploy), `POST /superadmin/organizations/{id}/bind-token` and the "Новая ссылка" button, `Authorization` / `X-Telegram-Bot-Api-Secret-Token` removed from Caddy access logs, demo-station bookings purged after 2 hours, `check_disk` in `update.sh` / `backup.sh` and `docker builder prune`, server errors localized by `code` (ru / kk).
-- **Rollback:** the dump name printed by `update.sh` was not passed to the assistant. Schema changed (`0017`): use the command printed by `update.sh` (`git checkout 1cf5359 && bash scripts/restore.sh <dump> && docker compose up -d --build`); downgrade `0017` alone cannot restore open bind tokens (new ones must be issued).
-- **Not confirmed after the deploy:** masking of the headers in a real `docker compose logs caddy` after a webhook hit; the "Новая ссылка" flow and a bind by the new link on production; the 2 hour demo cleanup; `check_disk` on the real VPS; Playwright E2E (14) was not re-run for this release.
+### Production update (2026-10-14): `73a7638` -> `f2e2732`
+- **Commit `f2e2732` is deployed to production `autoslot.kz`** (pushed to `origin/main` first, `032b76b..f2e2732`). The owner ran `scripts/update.sh` on the server (same command as for section 34); **the assistant did not see its output**, so the dump name, the `git pull` and the container status are not recorded here. No migration, no new environment variables, no Caddyfile change (none were made).
+- **Checked by the owner in a browser after the deploy:** the dates and weekdays of the Kazakh interface are shown correctly.
+- **Checked by the assistant from outside (read-only `curl`):** `/`, `/b/test-sto`, `/b/test-sto?lang=kk`, `/admin/login` answer 200; `GET /health` -> `{"status":"ok"}`; the served bundle is `index-Bm0FsYDG.js` and contains the dictionary strings ("жұма", "желтоқсан", "Дс", "Бүгін") and no `Intl.DateTimeFormat("kk-KZ"` call.
+- **Rollback:** the dump printed by `update.sh` was not passed to the assistant. UI-only rollback (no schema change in this release), on the server as `deploy`: `git checkout 73a7638 && docker compose up -d --build`.
+- Still not confirmed: the device / browser that showed the bug is unidentified; Playwright E2E (14) and backend pytest (907) were not re-run.
+
+## 36. Localization stage 2: the station admin panel in Kazakh (2026-10-14)
+**Branch:** `main`, commit `feat(i18n): KK localization of the admin panel, login and staff invites (stage 2)` (commit `fecb734`, pushed to `origin/main` and **deployed to production `autoslot.kz` on 2026-10-14**, see "Production update" below; Part B of the two-step plan, after the date hotfix of section 35). Frontend only: **no backend, API, DB, migration, environment-variable, flag or Caddy change, no new dependencies.**
+
+### Scope
+- **Localized (ru / kk):** `/admin` (bookings, history, services, bays, schedule, team, settings, profile, quick booking sheet, booking cards, status badges, demo banner and the demo cabinets for OWNER / MANAGER / MASTER, support-mode banner), `/admin/login`, `/admin/auth`, `/invite/accept`, `/auth/reset-password`.
+- **Still Russian only:** `/superadmin*` and unknown addresses. The superadmin panel reuses a few `ta` keys (roles) and renders them in Russian because the language is forced there.
+- Supersedes section 34 where it says the admin and sign-in pages are always Russian: `isLocalizedPath` now also accepts `/admin`, `/invite`, `/auth` (prefix match, so `/administrator` is not localized).
+- **Not translated, shown as stored / received:** data from the database (service names, bays, staff names, demo seed data: the demo cabinet shows Russian service and bay names in `kk`), API `detail` strings other than the known client-generated ones, the Telegram bot and notifications.
+
+### How it works
+| Piece | Role |
+|---|---|
+| `src/locales/{ru,kk}/admin.json` | 465 keys, namespace `admin`. Generated from the former `lib/adminStrings.ts` and extended with strings that were inline in JSX / libs (card captions, toasts, timezone and currency names, error texts) |
+| `src/lib/adminStrings.ts` | Now `getTa(lang)`: builds the familiar `ta` object (`ta.team.dismissAsk(name)`, `ta.bookings.summary(n)`) from the dictionary with i18next's typed `getFixedT` (a wrong key is a `tsc` error), cached per language. `ta` is no longer a module constant |
+| `src/lib/useTa.ts` | `useTa()` hook used by every admin component (the component re-renders on language change). Code outside React uses `getTa()` (`lib/settingsErrors.ts`, evaluated at call time) |
+| `src/lib/plural.ts` | `pluralForm(n)` -> `One / Few / Many` by the Russian rule, computed by hand (no `Intl.PluralRules`); the dictionary has `summaryOne/Few/Many`, `visitsOne/Few/Many`, equal in `kk` |
+| `lib/timezones.ts`, `lib/currency.ts` | `timezoneLabel(zone, lang)`, `currencyName(code, lang)`; the Russian `label` / `name` fields are kept for the superadmin forms and tests |
+| `lib/errors.ts` | `describeError` takes its texts from the dictionary (`errors.*`); the superadmin-only `API_DISABLED` stays Russian |
+| `components/ui/Toast.tsx` | Close label from the dictionary |
+| `components/ui/LanguageProvider.tsx` | Unchanged; the rule lives in `isLocalizedPath` |
+
+- **Switcher.** Compact `LanguageSwitcher` (code of the other language: "ҚАЗ" / "РУС") in the `/admin` header next to the colour switch, **36x36** (`size-9`), and 40 px on `/admin/login`; on `/invite/accept` and `/auth/reset-password` it sits top right of the page shell. The choice is the same `localStorage["autoslot_language"]` as on the client pages, so the demo cabinet opened from the landing in a new tab follows it.
+- Permission keys contain a colon (`bookings:read`); in the dictionary they are `bookings_read` (a colon is i18next's namespace separator); `ta.team.perm[permission]` is unchanged for callers.
+- Glossary applied (owner's decisions): записи -> Жазылулар, быстрая запись / добавить запись -> Жазылу қосу, услуги -> Қызметтер, посты -> Посттар, расписание / график -> Кесте, настройки -> Баптаулар, история -> Тарих, команда -> Қызметкерлер; statuses: ждёт подтверждения -> Растауды күтуде, подтверждена -> Расталды, завершена -> Аяқталды, отменена -> Бас тартылды, отклонена -> Қабылданбады; roles: Басшы / Басқарушы / Шебер. The glossary item "В работе -> Жұмыста" has no counterpart: the booking model has no such status (`pending / confirmed / completed / cancelled / rejected`).
+
+### Tests and checks
+- **vitest 605** (589 + 16): new `src/test/admin-i18n.test.tsx` (14: key / placeholder parity of `admin.json`, not a copy of Russian apart from an explicit loanword list, glossary of statuses / roles / navigation, timezone and currency names, plural forms ru and kk, `describeError` and settings error summary by language, the admin bookings screen in `kk` with navigation, status, action, "1 жазылу" and "Бүгін", the header switcher round trip with persisted choice, the login page in `kk`); `src/test/i18n.test.tsx` rewritten for the new routing rule (+2: admin follows the saved language, superadmin and unknown pages stay Russian, return from superadmin restores the language). All 589 earlier tests pass unchanged apart from the tests that encoded the stage 1 rule "admin is always Russian".
+- `tsc --noEmit` clean, `npm run build` succeeds.
+- **NOT verified:** Playwright E2E (**14**) and backend pytest (**907**) not re-run; the admin screens in `kk` on a real phone and at 360 / 390 px (the 36 px button in a header that also holds the station name, colour switch, profile and logout was sized by reasoning, not seen); long Kazakh labels in tabs and the schedule grid; the demo cabinets from the landing end to end; production.
+
+### Production update (2026-10-14): `1857627` -> `fecb734`
+- **Commit `fecb734` is deployed to production `autoslot.kz`** (pushed to `origin/main` first, `1857627..fecb734`). The owner ran `scripts/update.sh` on the server (same command as for sections 34 and 35); **the assistant did not see its output**, so the dump name, the `git pull` and the container status are not recorded here. No migration, no new environment variables, no Caddyfile change.
+- **Checked by the owner in a browser after the deploy:** the admin panel in Kazakh works (reported as verified; no details were passed to the assistant).
+- **Checked by the assistant from outside (read-only `curl`):** `/`, `/b/test-sto`, `/b/test-sto?lang=kk`, `/admin/login`, `/superadmin` answer 200; `GET /health` -> `{"status":"ok"}`; the CSP header is unchanged; the served bundle is `index-BTly21Fs.js` and contains the admin dictionary strings ("Растауды күтуде", "Жұмыстан босату", "Сізді «") and the `autoslot_language` key.
+- **Rollback:** the dump printed by `update.sh` was not passed to the assistant. UI-only rollback (no schema change), on the server as `deploy`: `git checkout 1857627 && docker compose up -d --build`.
+- Still not confirmed: the admin screens at 360 / 390 px on a real phone, long Kazakh labels in the tabs and the schedule grid, the demo cabinets from the landing end to end; Playwright E2E (14) and backend pytest (907) were not re-run.
 
 ### Known limits / follow-ups
 - The Kazakh copy of the admin panel (~460 strings) was written by the assistant from the owner's glossary and reviewed by the owner on 2026-10-14 (six corrections applied: `invite.intro` "ұйымына ... рөліне", `min_lead_minutes` "Ең аз дайындық уақыты", `bookings.add` "Жазылу", dismiss -> "Жұмыстан босату" / "Босатылған", `clients_view_phone.hint`, `quick.note`). Not re-reviewed by an independent native speaker. Leftovers worth knowing: the matching strings `team.dismissAsk`, `team.toast.dismissed`, `team.removeHint` and the `team_manage` hint were changed to "босату" for consistency with the new button; `invite.intro` keeps the placeholders `{{where}}` / `{{role}}` (the code passes those names).
@@ -963,3 +1001,9 @@ Baseline before the sprint: pytest **926**, vitest **605** (run on the dev lapto
 ### Known limits / follow-ups
 - The superadmin who lost a bind link must press "Новая ссылка" (by design); the `GET .../links` no longer restores it.
 - Real `update.sh`, Caddy and the migration on production data were not run; the migration was checked on a scratch DB (0016 -> 0017 with two rows -> downgrade -> head).
+
+### Production update (2026-10-18): `fecb734` -> `6e034b5`
+- **Commit `6e034b5` (Sprint 1, this section) is deployed to production `autoslot.kz`** (merged fast-forward into `main` and pushed first, `1cf5359..6e034b5`). The owner ran `scripts/update.sh` on the server and reported: the pre-update dump was taken; migration `0017` is applied (head); the Caddy config is valid (`Valid configuration`); containers are healthy. **The assistant did not see the server output**, so the dump name and the exact `update.sh` log are not recorded here.
+- **Live since this release:** bind token stored as SHA-256 with a 7 day TTL (links issued before the deploy keep working for 7 days from the deploy), `POST /superadmin/organizations/{id}/bind-token` and the "Новая ссылка" button, `Authorization` / `X-Telegram-Bot-Api-Secret-Token` removed from Caddy access logs, demo-station bookings purged after 2 hours, `check_disk` in `update.sh` / `backup.sh` and `docker builder prune`, server errors localized by `code` (ru / kk).
+- **Rollback:** the dump name printed by `update.sh` was not passed to the assistant. The schema changed (`0017`): use the command printed by `update.sh` (`git checkout 1cf5359 && bash scripts/restore.sh <dump> && docker compose up -d --build`). A bare downgrade of `0017` cannot restore open bind tokens; new links must be issued.
+- **Not confirmed after the deploy:** masking of the two headers in a real `docker compose logs caddy` after a webhook hit; the "Новая ссылка" flow and a bind by the new link on production; the 2 hour demo cleanup; `check_disk` on the real VPS; Playwright E2E (14) was not re-run for this release.
