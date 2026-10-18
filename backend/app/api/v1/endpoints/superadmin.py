@@ -24,6 +24,7 @@ from app.schemas.superadmin import (
     CompanyListItem,
     CompanyPatch,
     OrganizationCreate,
+    OrganizationBindLinks,
     OrganizationCreated,
     OrganizationDeletionImpact,
     OrganizationLinks,
@@ -147,16 +148,25 @@ async def logout() -> Response:
     return response
 
 
+def _bind_urls(token: str) -> tuple[str | None, str | None]:
+    bot = get_settings().telegram_bot_username
+    if not bot:
+        return None, None
+    return f"https://t.me/{bot}?start={token}", f"https://t.me/{bot}?startgroup={token}"
+
+
 def _links(org: Organization) -> OrganizationLinks:
+    """Ссылки СТО без токена привязки: в БД лежит только его хэш, открытый токен отдаёт выпуск (bind-token)."""
     settings = get_settings()
-    bot = settings.telegram_bot_username
+    active = organization_service.bind_link_active(org)
     return OrganizationLinks(
         name=org.name,
         slug=org.slug,
         telegram_linked=org.telegram_chat_id is not None,
         booking_url=f"{settings.admin_base_url.rstrip('/')}/b/{org.slug}",
-        bind_url=f"https://t.me/{bot}?start={org.telegram_bind_token}" if bot else None,
-        bind_group_url=f"https://t.me/{bot}?startgroup={org.telegram_bind_token}" if bot else None,
+        bind_url=None,
+        bind_group_url=None,
+        bind_link_expires_at=org.telegram_bind_token_expires_at if active else None,
     )
 
 
@@ -178,17 +188,19 @@ async def create_organization(
     payload: OrganizationCreate, session: AsyncSession = Depends(get_session)
 ) -> OrganizationCreated:
     org = await organization_service.create_organization(session, **payload.model_dump())
+    token = organization_service.issue_bind_token(org)  # открытый токен виден только в этом ответе
     await session.commit()
 
     links = _links(org)
+    bind_url, bind_group_url = _bind_urls(token)
     return OrganizationCreated(
         id=org.id,
         name=org.name,
         slug=org.slug,
         booking_url=links.booking_url,
-        bind_token=org.telegram_bind_token,
-        bind_url=links.bind_url,
-        bind_group_url=links.bind_group_url,
+        bind_token=token,
+        bind_url=bind_url,
+        bind_group_url=bind_group_url,
     )
 
 
@@ -265,10 +277,29 @@ async def delete_organization(org_id: uuid.UUID, session: AsyncSession = Depends
 @router.get(
     "/organizations/{slug}/links",
     response_model=OrganizationLinks,
-    summary="Ссылки СТО: страница записи и привязка бота (токены в списке СТО не отдаются)",
+    summary="Ссылки СТО: страница записи и срок действующей ссылки привязки (сам токен не отдаётся: см. bind-token)",
 )
 async def get_links(slug: str, session: AsyncSession = Depends(get_session)) -> OrganizationLinks:
     return _links(await organization_service.get_by_slug(session, slug.strip().lower()))
+
+
+@router.post(
+    "/organizations/{org_id}/bind-token",
+    response_model=OrganizationBindLinks,
+    summary="Выпустить новую ссылку привязки бота (7 дней); прежняя ссылка перестаёт работать",
+    responses={404: {"description": "СТО не найдено"}},
+)
+async def issue_bind_link(org_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> OrganizationBindLinks:
+    org = await _get_org(session, org_id)
+    token = organization_service.issue_bind_token(org)
+    await session.commit()
+    bind_url, bind_group_url = _bind_urls(token)
+    return OrganizationBindLinks(
+        bind_token=token,
+        bind_url=bind_url,
+        bind_group_url=bind_group_url,
+        expires_at=org.telegram_bind_token_expires_at,
+    )
 
 
 @router.post(

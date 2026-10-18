@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 import uuid
 from datetime import date, datetime, time
@@ -27,6 +28,11 @@ UUID_PK = dict(primary_key=True, default=uuid.uuid4, server_default=text("gen_ra
 
 def new_bind_token() -> str:
     return secrets.token_urlsafe(16)
+
+
+def hash_bind_token(token: str) -> str:
+    """SHA-256 токена привязки: в БД открытый токен не хранится. Токен случайный (128 бит), соль не нужна."""
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class Organization(Base):
@@ -66,8 +72,10 @@ class Organization(Base):
     # Владелец, привязавший ГРУППОВОЙ чат: его личный чат с ботом даёт право на /login
     # (id личного чата = id пользователя). Для привязки в личке не заполняется
     owner_telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
-    # Одноразовый токен для привязки чата: t.me/<bot>?start=<token>. Ротируется после привязки.
-    telegram_bind_token: Mapped[str] = mapped_column(String(64), unique=True, default=new_bind_token)
+    # Одноразовый токен привязки чата (t.me/<bot>?start=<token>): храним только SHA-256 и срок жизни.
+    # Открытый токен виден один раз, при выпуске (organization_service.issue_bind_token). NULL — активной ссылки нет.
+    telegram_bind_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    telegram_bind_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # --- настройки записи ---
     # Новые СТО подтверждают записи вручную (защита от фальшивых заявок); автоподтверждение — тумблер в настройках

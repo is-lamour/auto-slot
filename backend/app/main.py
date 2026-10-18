@@ -16,11 +16,25 @@ from app.core.config import get_settings
 from app.core.errors import DomainError
 from app.core.logging import setup_logging
 from app.core.request_context import RequestContextMiddleware
-from app.services import alert_service, booking_service
+from app.services import alert_service, booking_service, demo_service
 from app.services.telegram_service import telegram
 
 setup_logging(get_settings().effective_log_format)
 log = logging.getLogger("autoslot")
+
+
+async def _purge_demo_bookings() -> None:
+    """Чистит записи демо-СТО старше 2 часов. Только при включённом демо-входе: на обычных стендах `test-sto` не трогаем."""
+    if not get_settings().demo_login_enabled:
+        return
+    async with database.SessionLocal() as session:
+        org = await demo_service.demo_org(session)
+        if org is None:
+            return
+        purged = await demo_service.purge_stale_demo_bookings(session, org)
+        await session.commit()
+    if purged:
+        log.info("Purged %d stale demo booking(s)", purged)
 
 
 async def _expiry_worker(interval: int) -> None:
@@ -39,6 +53,7 @@ async def _expiry_worker(interval: int) -> None:
                 await telegram.refresh_booking_message(booking_id)
             if ids:
                 log.info("Expired %d pending booking(s)", len(ids))
+            await _purge_demo_bookings()
         except asyncio.CancelledError:
             raise
         except Exception as exc:

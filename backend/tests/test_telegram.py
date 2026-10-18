@@ -301,14 +301,14 @@ async def test_callback_from_foreign_chat_is_denied(session):
 
 async def test_start_binds_chat_and_rotates_token(session):
     w = await make_world(session, chat_id=None)
-    old_token = w.org.telegram_bind_token
+    old_token = w.bind_token
 
     await handlers.cmd_start(make_msg(CHAT), CommandObject(prefix="/", command="start", args=old_token))
     assert "Чат привязан к СТО" in FakeMessage.answers[-1] and "Nomad Auto" in FakeMessage.answers[-1]
 
     org = await session.scalar(select(Organization))
     await session.refresh(org)
-    assert org.telegram_chat_id == CHAT and org.telegram_bind_token != old_token
+    assert org.telegram_chat_id == CHAT and org.telegram_bind_token_hash is None  # токен погашен
 
     # старая ссылка больше не работает — нельзя перехватить уведомления
     await handlers.cmd_start(make_msg(888), CommandObject(prefix="/", command="start", args=old_token))
@@ -329,7 +329,7 @@ async def test_start_without_token_for_linked_chat_reports_binding(session):
 
 async def test_start_binding_attaches_keyboard(session):
     w = await make_world(session, chat_id=None)
-    token = w.org.telegram_bind_token
+    token = w.bind_token
     await handlers.cmd_start(make_msg(CHAT), CommandObject(prefix="/", command="start", args=token))
     assert FakeMessage.answer_kwargs[-1]["reply_markup"] is not None
 

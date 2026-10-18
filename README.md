@@ -142,7 +142,7 @@ WHERE (status IN ('pending', 'confirmed'))
 | Что | Зачем |
 |---|---|
 | `work_bays.sort_order` | порядок автоподбора поста |
-| `organizations.telegram_bind_token` | одноразовая ссылка привязки чата (ротируется после использования) |
+| `organizations.telegram_bind_token_hash` / `_expires_at` | SHA-256 одноразового токена привязки чата и срок его жизни (7 дней); открытый токен виден один раз при выпуске, после привязки гасится |
 | `organizations.auto_confirm` | сразу `confirmed` вместо `pending` |
 | `organizations.slot_step_minutes`, `min_lead_minutes` | шаг сетки (30) и «не раньше чем через N минут» (30) |
 | `organizations.pending_timeout_minutes`, `pending_timeout_action` | авто-`confirm`/`reject` неотвеченных заявок (30 мин, `reject`) |

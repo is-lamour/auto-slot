@@ -57,8 +57,17 @@ const LINKS: SuperadminOrgLinks = {
   slug: "astana-servis",
   telegram_linked: true,
   booking_url: "https://autoslot.kz/b/astana-servis",
+  // GET /links ссылок привязки не отдаёт: токен хранится только хэшем, открытым он виден при выпуске
+  bind_url: null,
+  bind_group_url: null,
+  bind_link_expires_at: null,
+};
+
+const FRESH = {
+  bind_token: "fresh",
   bind_url: "https://t.me/autoslot_bot?start=fresh",
   bind_group_url: "https://t.me/autoslot_bot?startgroup=fresh",
+  expires_at: "2026-10-25T10:00:00Z",
 };
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -467,8 +476,27 @@ describe("«Ссылки привязки»", () => {
   const linksRoute: Route_ = (c) =>
     c.method === "GET" && c.path === "/organizations/astana-servis/links" ? json(200, LINKS) : undefined;
 
-  it("запрашивает ссылки при открытии, показывает их, сообщение и WhatsApp на номер СТО", async () => {
+  const issueRoute: Route_ = (c) =>
+    c.method === "POST" && c.path === "/organizations/o2/bind-token" ? json(200, FRESH) : undefined;
+
+  it("запрашивает ссылки при открытии: ссылка бота скрыта, пока не выпущена новая", async () => {
     const calls = mockApi(listRoute(), linksRoute);
+    const u = setup();
+    await screen.findByRole("table");
+    expect(calls.some((c) => c.path.endsWith("/links"))).toBe(false); // в списке токенов нет, ссылок не грузим заранее
+
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(LINKS.booking_url);
+    expect(calls.at(-1)).toMatchObject({ method: "GET", path: "/organizations/astana-servis/links", auth: null });
+    expect(within(dialog).getByText(/показываются один раз/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/t\.me/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Новая ссылка" })).toBeInTheDocument();
+  });
+
+  it("«Новая ссылка»: POST bind-token, ссылки показаны один раз, сообщение и WhatsApp на номер СТО", async () => {
+    const calls = mockApi(listRoute(), linksRoute, issueRoute);
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const u = setup();
     await screen.findByRole("table");
@@ -477,22 +505,54 @@ describe("«Ссылки привязки»", () => {
     await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
 
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(LINKS.bind_group_url!);
-    for (const url of [LINKS.booking_url, LINKS.bind_url!]) expect(within(dialog).getByText(url)).toBeInTheDocument();
-    expect(calls.at(-1)).toMatchObject({ method: "GET", path: "/organizations/astana-servis/links", auth: null });
+    await within(dialog).findByText(LINKS.booking_url);
+    await u.click(within(dialog).getByRole("button", { name: "Новая ссылка" }));
+
+    await within(dialog).findByText(FRESH.bind_group_url);
+    expect(calls.at(-1)).toMatchObject({ method: "POST", path: "/organizations/o2/bind-token" });
+    for (const url of [LINKS.booking_url, FRESH.bind_url]) expect(within(dialog).getByText(url)).toBeInTheDocument();
+    expect(within(dialog).getByText(/показаны один раз/)).toBeInTheDocument();
 
     const copies = within(dialog).getAllByRole("button", { name: "Копировать" });
     expect(copies).toHaveLength(3);
     await u.click(copies[0]);
     expect(writeText).toHaveBeenLastCalledWith(LINKS.booking_url);
 
+    const fresh = { ...LINKS, bind_url: FRESH.bind_url, bind_group_url: FRESH.bind_group_url };
     await u.click(within(dialog).getByRole("button", { name: "Копировать сообщение" }));
-    expect(writeText).toHaveBeenLastCalledWith(ownerMessage(LINKS));
+    expect(writeText).toHaveBeenLastCalledWith(ownerMessage(fresh));
 
     expect(within(dialog).getByRole("link", { name: "Открыть в WhatsApp" })).toHaveAttribute(
       "href",
-      whatsappLink("+77172123456", ownerMessage(LINKS)),
+      whatsappLink("+77172123456", ownerMessage(fresh)),
     );
+  });
+
+  it("действующая выпущенная ссылка: показан срок, но не сама ссылка", async () => {
+    mockApi(listRoute(), (c) =>
+      c.path.endsWith("/links") ? json(200, { ...LINKS, bind_link_expires_at: "2026-10-25T10:00:00Z" }) : undefined,
+    );
+    const u = setup();
+    await screen.findByRole("table");
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
+
+    expect(await screen.findByText(/Выпущенная ранее ссылка действует до/)).toBeInTheDocument();
+  });
+
+  it("сбой выпуска ссылки: ошибка показана, ссылок нет", async () => {
+    mockApi(listRoute(), linksRoute, (c) =>
+      c.method === "POST" && c.path.endsWith("/bind-token") ? json(500, { detail: "Сервер недоступен" }) : undefined,
+    );
+    const u = setup();
+    await screen.findByRole("table");
+    await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(LINKS.booking_url);
+
+    await u.click(within(dialog).getByRole("button", { name: "Новая ссылка" }));
+
+    expect(await within(dialog).findByText("Сервер недоступен")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/t\.me/)).not.toBeInTheDocument();
   });
 
   it("у уже привязанного СТО есть предупреждение, у ожидающего — нет", async () => {
@@ -514,16 +574,17 @@ describe("«Ссылки привязки»", () => {
     expect(screen.queryByText(/уже привязано к Telegram/)).not.toBeInTheDocument();
   });
 
-  it("без имени бота на сервере вместо ссылок привязки — пояснение", async () => {
-    mockApi(listRoute(), (c) =>
-      c.path.endsWith("/links") ? json(200, { ...LINKS, bind_url: null, bind_group_url: null }) : undefined,
+  it("без имени бота на сервере после выпуска вместо ссылок привязки — пояснение", async () => {
+    mockApi(listRoute(), linksRoute, (c) =>
+      c.method === "POST" ? json(200, { ...FRESH, bind_url: null, bind_group_url: null }) : undefined,
     );
     const u = setup();
     await screen.findByRole("table");
     await pickAction(u, "Астана Сервис", "Ссылки привязки: Астана Сервис");
 
     await screen.findByText(LINKS.booking_url);
-    expect(screen.getAllByText(/TELEGRAM_BOT_USERNAME/)).toHaveLength(2);
+    await u.click(screen.getByRole("button", { name: "Новая ссылка" }));
+    expect(await screen.findAllByText(/TELEGRAM_BOT_USERNAME/)).toHaveLength(2);
   });
 
   it("сбой загрузки ссылок: ошибка и «Повторить»", async () => {

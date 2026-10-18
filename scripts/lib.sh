@@ -54,6 +54,41 @@ alert() {
   return 0
 }
 
+# Свободное место на диске с docker-хранилищем (сборка Vite и слои образов растут быстро; без места падают и сборка,
+# и pg_dump). Меньше DISK_MIN_FREE_PERCENT % (по умолчанию 10) ИЛИ DISK_MIN_FREE_GB ГБ (по умолчанию 3) — ошибка
+# с понятным текстом, алерт в Telegram и выход с кодом 1. Проверяется корень docker (docker info), без него — «/».
+check_disk() {
+  local min_pct min_gb path total_kb avail_kb pct avail_gb
+  min_pct="$(env_get DISK_MIN_FREE_PERCENT)"; min_pct="${min_pct:-10}"
+  min_gb="$(env_get DISK_MIN_FREE_GB)"; min_gb="${min_gb:-3}"
+
+  path="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+  # Корень docker обычно закрыт для не-root (df на нём упадёт): тогда мерим «/», обычно это тот же раздел
+  if [ -z "$path" ] || ! df -Pk "$path" > /dev/null 2>&1; then
+    path="/"
+  fi
+  read -r total_kb avail_kb < <(df -Pk "$path" | awk 'NR==2 {print $2, $4}')
+  if [ -z "${total_kb:-}" ] || [ -z "${avail_kb:-}" ] || [ "$total_kb" -le 0 ] 2>/dev/null; then
+    echo "ОШИБКА: не удалось определить свободное место на диске ($path)." >&2
+    alert "не удалось проверить свободное место на диске ($path), операция остановлена" 2>/dev/null
+    exit 1
+  fi
+  pct=$(( avail_kb * 100 / total_kb ))
+  avail_gb=$(( avail_kb / 1024 / 1024 ))
+  if [ "$pct" -lt "$min_pct" ] || [ "$avail_kb" -lt $(( min_gb * 1024 * 1024 )) ]; then
+    local msg="мало места на диске $path: свободно $pct% (~${avail_gb} ГБ), нужно не меньше ${min_pct}% и ${min_gb} ГБ"
+    {
+      echo "ОШИБКА: $msg."
+      echo "Операция остановлена, чтобы не оборвать сборку или дамп на полпути. Освободите место, например:"
+      echo "  docker builder prune -af && docker image prune -af"
+      echo "  du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -n 20"
+    } >&2
+    echo "$(date '+%F %T') ОШИБКА: $msg" >> "$LOG" 2>/dev/null || true
+    alert "$msg — операция остановлена" 2>/dev/null
+    exit 1
+  fi
+}
+
 # Каталог бэкапов существует и доступен на запись — иначе точная команда и выход. Под /opt обычный пользователь
 # создать его не может, а звать sudo самим нельзя: в cron он спросит пароль и повиснет.
 ensure_backup_dir() {

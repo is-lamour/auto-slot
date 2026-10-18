@@ -38,6 +38,8 @@ log = logging.getLogger(__name__)
 DEMO_PHONE_PREFIX = "+7000000"
 # Заявки в «Ожидает» не должны сами уходить в статус по таймеру: у демо-СТО он максимальный (сутки рабочего времени)
 DEMO_PENDING_TIMEOUT_MINUTES = 1_440
+# Записи демо-СТО (и шаблонные, и посетителей с лендинга) живут не дольше этого срока с момента создания
+DEMO_BOOKING_MAX_AGE = timedelta(hours=2)
 
 
 class DemoUnavailable(DomainError):
@@ -100,6 +102,21 @@ async def demo_org(session: AsyncSession) -> Organization | None:
     slug = get_settings().demo_org_slug
     org = await session.scalar(select(Organization).where(Organization.slug == slug))
     return org if org is not None and org.is_active else None
+
+
+async def purge_stale_demo_bookings(
+    session: AsyncSession, org: Organization, *, now: datetime | None = None, max_age: timedelta = DEMO_BOOKING_MAX_AGE
+) -> int:
+    """Удаляет записи демо-СТО старше max_age (по created_at): тестовые записи посетителей лендинга не копятся.
+
+    Строго в пределах переданного СТО — чужие организации не затрагиваются. Шаблонные демо-записи
+    тоже удаляются и возвращаются при следующем входе (ensure_demo_bookings). Не коммитит; возвращает число удалённых.
+    """
+    cutoff = (now or datetime.now(UTC)) - max_age
+    result = await session.execute(
+        delete(Booking).where(Booking.organization_id == org.id, Booking.created_at < cutoff)
+    )
+    return result.rowcount or 0
 
 
 async def ensure_demo_users(session: AsyncSession, org: Organization) -> dict[str, User]:
@@ -222,6 +239,7 @@ async def demo_login(session: AsyncSession, role: str) -> tuple[str, int]:
     if org is None or user is None or not user.is_active or not await auth_service.user_can_login(session, user):
         log.warning("Demo login unavailable: org=%s role=%s (run the seed with --profile demo)", settings.demo_org_slug, role)
         raise DemoUnavailable("Демо-кабинет временно недоступен")
+    await purge_stale_demo_bookings(session, org)
     await ensure_demo_bookings(session, org)
     ttl = settings.demo_link_ttl_minutes
     token = await auth_service.issue_demo_token(session, user, ttl_minutes=ttl)

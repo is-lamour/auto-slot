@@ -1,4 +1,4 @@
-import { Check, Copy, MessageCircle } from "lucide-react";
+import { Check, Copy, MessageCircle, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -75,8 +75,22 @@ export function LinkRow({ title, hint, url }: { title: string; hint: string; url
   );
 }
 
-/** Ссылки СТО + готовое сообщение владельцу. phone — номер СТО (E.164) для «Открыть в WhatsApp». */
-export function LinksContent({ links, phone }: { links: SuperadminOrgLinks; phone: string }) {
+const formatExpiry = (iso: string) =>
+  new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+interface LinksContentProps {
+  links: SuperadminOrgLinks;
+  /** Номер СТО (E.164) для «Открыть в WhatsApp» */
+  phone: string;
+  /** Ссылки привязки видны только сразу после выпуска; иначе показываем кнопку «Новая ссылка» */
+  bindShown: boolean;
+  onReissue: () => void;
+  reissuing?: boolean;
+  reissueError?: string | null;
+}
+
+/** Ссылки СТО + готовое сообщение владельцу. */
+export function LinksContent({ links, phone, bindShown, onReissue, reissuing = false, reissueError }: LinksContentProps) {
   const message = ownerMessage(links);
   return (
     <div className="space-y-5">
@@ -91,16 +105,40 @@ export function LinksContent({ links, phone }: { links: SuperadminOrgLinks; phon
         url={links.booking_url}
         hint="Её владелец ставит в 2ГИС, Instagram и статус WhatsApp."
       />
-      <LinkRow
-        title="Привязка бота к рабочей группе"
-        url={links.bind_group_url}
-        hint="Рекомендуется: записи приходят в группу мастеров. Привязывает администратор группы. Ссылка одноразовая: после привязки личная ссылка тоже перестанет работать."
-      />
-      <LinkRow
-        title="Привязка бота к личному чату"
-        url={links.bind_url}
-        hint="Если группы нет: записи приходят владельцу в личные сообщения."
-      />
+      {bindShown ? (
+        <>
+          <LinkRow
+            title="Привязка бота к рабочей группе"
+            url={links.bind_group_url}
+            hint="Рекомендуется: записи приходят в группу мастеров. Привязывает администратор группы. Ссылка одноразовая: после привязки личная ссылка тоже перестанет работать."
+          />
+          <LinkRow
+            title="Привязка бота к личному чату"
+            url={links.bind_url}
+            hint="Если группы нет: записи приходят владельцу в личные сообщения."
+          />
+          <Alert tone="info">
+            Эти ссылки показаны один раз: после закрытия окна их не восстановить, только выпустить новые.
+            {links.bind_link_expires_at ? ` Действуют до ${formatExpiry(links.bind_link_expires_at)}.` : " Действуют 7 дней."}
+          </Alert>
+        </>
+      ) : (
+        <Alert tone="info">
+          Ссылки привязки бота показываются один раз, при выпуске, и действуют 7 дней.
+          {links.bind_link_expires_at
+            ? ` Выпущенная ранее ссылка действует до ${formatExpiry(links.bind_link_expires_at)}, но показать её снова нельзя.`
+            : " Активной ссылки нет."}{" "}
+          Нужна ссылка — выпустите новую.
+        </Alert>
+      )}
+      <div className="space-y-2">
+        <Button variant="outline" size="md" loading={reissuing} onClick={onReissue}>
+          <RefreshCw className="size-4" aria-hidden />
+          Новая ссылка
+        </Button>
+        <p className="text-sm text-muted-foreground">Прежняя ссылка привязки сразу перестанет работать.</p>
+        {reissueError && <Alert>{reissueError}</Alert>}
+      </div>
       <div className="space-y-2">
         <p className="text-sm font-medium">Сообщение владельцу для WhatsApp</p>
         <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-sm">

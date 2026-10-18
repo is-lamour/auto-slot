@@ -14,7 +14,9 @@ from app.bot import handlers
 from app.bot.callbacks import BookingCb
 from app.core.config import get_settings
 from app.models import AdminLoginToken, BookingStatus, Organization, ScheduleRule, WorkBay
+from app.models.organization import hash_bind_token
 from app.services import booking_service
+from app.services.organization_service import issue_bind_token
 from app.services.telegram_service import render_booking_message
 from tests.factories import booking_payload, local_dt, make_booking, make_world, next_weekday
 from tests.test_admin_auth import VERIFY
@@ -83,14 +85,14 @@ async def fresh(session, org):
 
 async def test_group_is_bound_by_group_admin_and_owner_is_remembered(session):
     w = await make_world(session, chat_id=None)
-    old_token = w.org.telegram_bind_token
+    old_token = w.bind_token
     msg = FakeGroupMessage()
 
     await handlers.cmd_start(msg, start(old_token))
 
     org = await fresh(session, w.org)
     assert org.telegram_chat_id == GROUP and org.owner_telegram_id == OWNER
-    assert org.telegram_bind_token != old_token
+    assert org.telegram_bind_token_hash is None  # токен погашен
     text = msg.answers[-1]["text"]
     assert "Группа привязана" in text and "любой участник" in text and "/login" in text
     assert msg.answers[-1].get("reply_markup") is None  # в группе нет reply-клавиатуры
@@ -101,7 +103,7 @@ async def test_group_binding_refused_for_non_admin(session, status):
     w = await make_world(session, chat_id=None)
     msg = FakeGroupMessage(bot=FakeBotApi(status))
 
-    await handlers.cmd_start(msg, start(w.org.telegram_bind_token))
+    await handlers.cmd_start(msg, start(w.bind_token))
 
     org = await fresh(session, w.org)
     assert org.telegram_chat_id is None and org.owner_telegram_id is None
@@ -110,7 +112,7 @@ async def test_group_binding_refused_for_non_admin(session, status):
 
 async def test_group_binding_refused_for_anonymous_admin_and_when_rights_check_fails(session):
     w = await make_world(session, chat_id=None)
-    token = w.org.telegram_bind_token
+    token = w.bind_token
 
     anon = FakeGroupMessage(sender_chat=SimpleNamespace(id=GROUP))
     await handlers.cmd_start(anon, start(token))
@@ -121,25 +123,27 @@ async def test_group_binding_refused_for_anonymous_admin_and_when_rights_check_f
     assert "Не удалось проверить" in broken.answers[-1]["text"]
 
     org = await fresh(session, w.org)
-    assert org.telegram_chat_id is None and org.telegram_bind_token == token  # токен не сожжён
+    assert org.telegram_chat_id is None and org.telegram_bind_token_hash == hash_bind_token(token)  # токен не сожжён
 
 
 async def test_basic_group_chat_type_is_supported(session):
     w = await make_world(session, chat_id=None)
     msg = FakeGroupMessage(chat_type="group", chat_id=-4242)
-    await handlers.cmd_start(msg, start(w.org.telegram_bind_token))
+    await handlers.cmd_start(msg, start(w.bind_token))
     assert (await fresh(session, w.org)).telegram_chat_id == -4242
 
 
 async def test_private_binding_does_not_set_owner_and_clears_previous_one(session):
     w = await make_world(session, chat_id=None)
-    await handlers.cmd_start(FakeGroupMessage(), start(w.org.telegram_bind_token))
+    await handlers.cmd_start(FakeGroupMessage(), start(w.bind_token))
     assert (await fresh(session, w.org)).owner_telegram_id == OWNER
 
     # владелец перепривязывает СТО на личный чат — отдельный владелец больше не нужен
     from tests.test_telegram import make_msg
 
-    await handlers.cmd_start(make_msg(OWNER), start((await fresh(session, w.org)).telegram_bind_token))
+    new_token = issue_bind_token(await fresh(session, w.org))
+    await session.commit()
+    await handlers.cmd_start(make_msg(OWNER), start(new_token))
     org = await fresh(session, w.org)
     assert org.telegram_chat_id == OWNER and org.owner_telegram_id is None
 
@@ -147,8 +151,8 @@ async def test_private_binding_does_not_set_owner_and_clears_previous_one(sessio
 async def test_one_user_is_owner_of_one_org_only(session):
     a = await make_world(session, slug="sto-a", chat_id=None)
     b = await make_world(session, slug="sto-b", chat_id=None)
-    await handlers.cmd_start(FakeGroupMessage(chat_id=-1001), start(a.org.telegram_bind_token))
-    await handlers.cmd_start(FakeGroupMessage(chat_id=-1002), start(b.org.telegram_bind_token))
+    await handlers.cmd_start(FakeGroupMessage(chat_id=-1001), start(a.bind_token))
+    await handlers.cmd_start(FakeGroupMessage(chat_id=-1002), start(b.bind_token))
 
     assert (await fresh(session, a.org)).owner_telegram_id is None
     assert (await fresh(session, b.org)).owner_telegram_id == OWNER
@@ -361,9 +365,11 @@ async def test_superadmin_creates_org_with_defaults_and_bind_links(client, super
     org = await session.scalar(select(Organization).where(Organization.slug == "test-servis"))
     assert body["slug"] == "test-servis" and body["name"] == "Тест Сервис" and body["id"] == str(org.id)
     assert org.phone == "+77015554433" and org.telegram_chat_id is None
-    assert body["bind_token"] == org.telegram_bind_token
-    assert body["bind_url"] == f"https://t.me/autoslot_bot?start={org.telegram_bind_token}"
-    assert body["bind_group_url"] == f"https://t.me/autoslot_bot?startgroup={org.telegram_bind_token}"
+    assert org.telegram_bind_token_hash == hash_bind_token(body["bind_token"])  # в БД только хэш
+    assert body["bind_url"] == f"https://t.me/autoslot_bot?start={body['bind_token']}"
+    assert body["bind_group_url"] == f"https://t.me/autoslot_bot?startgroup={body['bind_token']}"
+    assert org.telegram_bind_token_expires_at is not None
+    assert dt.timedelta(days=6, hours=23) < org.telegram_bind_token_expires_at - dt.datetime.now(dt.UTC) <= dt.timedelta(days=7)
     assert body["booking_url"].endswith("/b/test-servis")
 
     bays = (await session.scalars(select(WorkBay).where(WorkBay.organization_id == org.id))).all()
@@ -550,17 +556,20 @@ async def test_links_endpoint_returns_bind_links_and_status(client, superadmin_o
     body = r.json()
     assert body["telegram_linked"] is False and body["slug"] == "test-servis"
     assert body["booking_url"] == created["booking_url"]
-    assert body["bind_url"] == created["bind_url"] and body["bind_group_url"] == created["bind_group_url"]
+    # токен в БД только хэшем: GET ссылки привязки не восстанавливает, лишь сообщает срок действующей
+    assert body["bind_url"] is None and body["bind_group_url"] is None
+    assert body["bind_link_expires_at"] is not None
+    assert created["bind_token"] not in r.text
 
 
-async def test_links_for_bound_org_carry_a_fresh_token_and_linked_flag(client, superadmin_on, session):
+async def test_links_for_bound_org_have_no_active_bind_link(client, superadmin_on, session):
     created = (await client.post(URL, json=NEW_ORG, headers=AUTH)).json()
-    await handlers.cmd_start(FakeGroupMessage(), start(created["bind_token"]))  # привязка меняет токен
+    await handlers.cmd_start(FakeGroupMessage(), start(created["bind_token"]))  # привязка гасит токен
 
     body = (await client.get(f"{URL}/test-servis/links", headers=AUTH)).json()
 
     assert body["telegram_linked"] is True
-    assert created["bind_token"] not in (body["bind_url"] or "")  # старая ссылка уже не действует
+    assert body["bind_link_expires_at"] is None  # старая ссылка уже не действует
 
 
 async def test_links_unknown_org_404_and_needs_key(client, superadmin_on):
@@ -568,7 +577,7 @@ async def test_links_unknown_org_404_and_needs_key(client, superadmin_on):
     assert (await client.get(f"{URL}/nope-sto/links")).status_code == 401
 
 
-async def test_links_are_null_without_bot_username(client, superadmin_on, monkeypatch):
+async def test_links_have_no_bind_urls_but_booking_url_without_bot_username(client, superadmin_on, monkeypatch):
     await client.post(URL, json=NEW_ORG, headers=AUTH)
     monkeypatch.setattr(get_settings(), "telegram_bot_username", None)
     body = (await client.get(f"{URL}/test-servis/links", headers=AUTH)).json()

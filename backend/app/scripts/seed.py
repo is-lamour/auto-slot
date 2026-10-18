@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import database
 from app.core.config import get_settings
 from app.models import Organization, ScheduleRule, Service, WorkBay
-from app.services import demo_service
+from app.services import demo_service, organization_service
 
 # (название, описание, цена в тенге, длительность в минутах)
 ServiceRow = tuple[str, str | None, int, int]
@@ -135,8 +135,11 @@ async def seed(slug: str, name: str, profile: str = "default", chat_id: int | No
     async with database.SessionLocal() as session:
         result = await ensure_station(session, slug, name, profile=profile, chat_id=chat_id)
         org = result.org
-        token = org.telegram_bind_token
         online = org.telegram_chat_id is not None
+        token = None
+        if not online:
+            token = organization_service.issue_bind_token(org)  # открытый токен виден только в этом выводе
+            await session.commit()
 
     settings = get_settings()
     print(f"{'Создано' if result.created else 'Уже существует'}: {name} → /api/v1/public/{slug}")

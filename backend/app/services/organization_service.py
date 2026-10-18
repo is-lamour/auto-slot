@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -10,10 +10,13 @@ from app.core.errors import Conflict, NotFound, ReservedSlug, SlugAlreadyExists
 from app.core.regions import DEFAULT_CURRENCY, DEFAULT_TIMEZONE
 from app.core.slug import RESERVED_SLUGS
 from app.models import ACTIVE_STATUSES, Booking, Company, Invite, Organization, ScheduleRule, User, WorkBay
-from app.models.organization import new_bind_token
+from app.models.organization import hash_bind_token, new_bind_token
 from app.schemas.superadmin import OrganizationDeletionImpact, OrganizationPatch
 
 log = logging.getLogger(__name__)
+
+# Срок жизни ссылки привязки Telegram: дольше неделя держать открытую ссылку у владельца незачем
+BIND_TOKEN_TTL = timedelta(days=7)
 
 
 async def get_by_slug(session: AsyncSession, slug: str) -> Organization:
@@ -143,20 +146,40 @@ async def get_for_chat(session: AsyncSession, chat_id: int) -> Organization | No
     return await session.scalar(select(Organization).where(Organization.owner_telegram_id == chat_id))
 
 
+def issue_bind_token(org: Organization, *, now: datetime | None = None) -> str:
+    """Выпускает новый токен привязки (старый перестаёт работать). Открытый токен возвращается один раз:
+    в БД остаются SHA-256 и срок жизни. Не коммитит."""
+    token = new_bind_token()
+    org.telegram_bind_token_hash = hash_bind_token(token)
+    org.telegram_bind_token_expires_at = (now or datetime.now(timezone.utc)) + BIND_TOKEN_TTL
+    return token
+
+
+def bind_link_active(org: Organization, *, now: datetime | None = None) -> bool:
+    expires = org.telegram_bind_token_expires_at
+    return org.telegram_bind_token_hash is not None and expires is not None and expires > (now or datetime.now(timezone.utc))
+
+
 async def bind_chat(
     session: AsyncSession, token: str, chat_id: int, *, owner_id: int | None = None
 ) -> Organization:
     """Привязать Telegram-чат к СТО по одноразовому токену.
 
-    Токен после использования ротируется, чтобы утёкшая ссылка не позволила перехватить уведомления.
+    СТО ищется по SHA-256 токена, просроченный токен не принимается. После привязки токен гасится,
+    чтобы утёкшая ссылка не позволила перехватить уведомления: новую выпускает суперадмин.
     Если этот чат уже был привязан к другому СТО — он отвязывается от него.
     owner_id — пользователь, привязавший ГРУППУ: ему открывается /login в личке (для привязки в личке — None).
     """
     org = await session.scalar(
-        select(Organization).where(Organization.telegram_bind_token == token).with_for_update()
+        select(Organization)
+        .where(
+            Organization.telegram_bind_token_hash == hash_bind_token(token),
+            Organization.telegram_bind_token_expires_at > datetime.now(timezone.utc),
+        )
+        .with_for_update()
     )
     if org is None:
-        raise NotFound("Ссылка привязки недействительна или уже использована")
+        raise NotFound("Ссылка привязки недействительна, просрочена или уже использована")
 
     previous = await get_by_chat_id(session, chat_id)
     if previous is not None and previous.id != org.id:
@@ -174,7 +197,8 @@ async def bind_chat(
 
     org.telegram_chat_id = chat_id
     org.owner_telegram_id = owner_id
-    org.telegram_bind_token = new_bind_token()
+    org.telegram_bind_token_hash = None
+    org.telegram_bind_token_expires_at = None
     await session.flush()
     return org
 

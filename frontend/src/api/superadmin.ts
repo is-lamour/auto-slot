@@ -3,6 +3,7 @@ import type {
   ResetPasswordLink,
   SuperadminAccounts,
   SuperadminAccountsFilter,
+  SuperadminBindLinks,
   SuperadminInviteLink,
   SuperadminCompany,
   SuperadminCompanyDetail,
@@ -65,6 +66,10 @@ export const deleteOrganization = (id: string) =>
   authed<void>(`/organizations/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const getOrganizationLinks = (slug: string) => authed<SuperadminOrgLinks>(`${orgPath(slug)}/links`);
+
+/** Выпускает новую ссылку привязки бота (7 дней); прежняя перестаёт работать. Открытый токен — только в ответе. */
+export const issueBindLink = (orgId: string) =>
+  authed<SuperadminBindLinks>(`/organizations/${encodeURIComponent(orgId)}/bind-token`, { method: "POST" });
 
 export const createLoginLink = (slug: string) =>
   authed<SuperadminLoginLink>(`${orgPath(slug)}/login-link`, { method: "POST" });

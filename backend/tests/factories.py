@@ -21,6 +21,7 @@ from app.models import (
 )
 from app.services.auth_service import token_for_user
 from app.services.booking_service import service_snapshot
+from app.services.organization_service import issue_bind_token
 
 ALMATY = ZoneInfo("Asia/Almaty")
 _chat_seq = itertools.count(700_000_001)
@@ -32,6 +33,7 @@ class World:
     bays: list[WorkBay]
     s30: Service  # 30 минут
     s60: Service  # 60 минут
+    bind_token: str = ""  # открытый токен привязки (в БД лежит только хэш)
 
 
 async def make_world(
@@ -78,8 +80,9 @@ async def make_world(
             organization_id=org.id, day_of_week=6, start_time=dt.time(0), end_time=dt.time(0), is_day_off=True
         )
     )
+    bind_token = issue_bind_token(org)
     await session.commit()
-    return World(org=org, bays=bay_objs, s30=s30, s60=s60)
+    return World(org=org, bays=bay_objs, s30=s30, s60=s60, bind_token=bind_token)
 
 
 def next_weekday(weekday: int, min_days_ahead: int = 2) -> dt.date:

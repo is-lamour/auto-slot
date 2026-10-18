@@ -100,8 +100,8 @@ async def test_column_default_is_manual_confirmation(session):
 
     await session.execute(
         text(
-            "INSERT INTO organizations (name, slug, phone, address, city, telegram_bind_token) "
-            "VALUES ('Сырое', 'raw-sto', '+77010000009', 'адрес', 'Алматы', 'raw-token')"
+            "INSERT INTO organizations (name, slug, phone, address, city) "
+            "VALUES ('Сырое', 'raw-sto', '+77010000009', 'адрес', 'Алматы')"
         )
     )
     await session.commit()

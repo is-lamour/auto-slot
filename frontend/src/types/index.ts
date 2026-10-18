@@ -355,8 +355,19 @@ export interface SuperadminOrgLinks {
   /** true — новая привязка заменит текущий чат */
   telegram_linked: boolean;
   booking_url: string;
+  /** Ссылки привязки приходят только при выпуске (создание СТО, «Новая ссылка»): в БД лежит лишь хэш токена */
   bind_url: string | null;
   bind_group_url: string | null;
+  /** До какого момента действует выпущенная и ещё не использованная ссылка; null — активной ссылки нет */
+  bind_link_expires_at?: string | null;
+}
+
+/** Ответ POST /superadmin/organizations/{id}/bind-token: открытый токен виден только в нём. */
+export interface SuperadminBindLinks {
+  bind_token: string;
+  bind_url: string | null;
+  bind_group_url: string | null;
+  expires_at: string;
 }
 
 /* ── Роли, сети, команда и приглашения (см. backend/app/schemas/admin.py, team.py, superadmin.py) ── */

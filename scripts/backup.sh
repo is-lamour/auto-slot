@@ -31,6 +31,7 @@ PASSPHRASE="$(env_get BACKUP_PASSPHRASE)"
 LABEL="${1:-}"
 
 ensure_backup_dir
+check_disk  # на заполненном диске pg_dump оборвётся, а «бэкап» останется обрубком
 STAMP="$(date +%F_%H%M%S)"
 FINAL="$BACKUP_DIR/autoslot-${STAMP}${LABEL:+-$LABEL}.dump"
 TMP="$FINAL.partial"

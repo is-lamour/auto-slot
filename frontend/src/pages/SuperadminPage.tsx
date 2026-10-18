@@ -30,7 +30,7 @@ type Modal =
   | { kind: "delete"; org: SuperadminOrgListItem }
   | {
       kind: "links";
-      org: { slug: string; name: string; phone: string };
+      org: { id: string; slug: string; name: string; phone: string };
       /** Сразу после создания ссылки уже известны — повторный запрос не нужен */
       created?: SuperadminOrgCreated;
       /** После смены slug окно показывает обновлённый адрес страницы записи */
@@ -157,7 +157,7 @@ export default function SuperadminPage() {
 
   function onCreated(org: SuperadminOrgCreated, phone: string) {
     toast.success(`СТО «${org.name}» создано`);
-    setModal({ kind: "links", org: { slug: org.slug, name: org.name, phone }, created: org });
+    setModal({ kind: "links", org: { id: org.id, slug: org.slug, name: org.name, phone }, created: org });
     void load();
   }
 
@@ -167,7 +167,7 @@ export default function SuperadminPage() {
     setOrgs((rows) => rows && rows.map((o) => (o.id === org.id ? { ...o, ...org } : o)));
     setModal(
       slugChanged
-        ? { kind: "links", org: { slug: org.slug, name: org.name, phone: org.phone }, slugChanged: true }
+        ? { kind: "links", org: { id: org.id, slug: org.slug, name: org.name, phone: org.phone }, slugChanged: true }
         : null,
     );
     void load();
@@ -417,7 +417,7 @@ export default function SuperadminPage() {
                                   ariaLabel: `Ссылки привязки: ${o.name}`,
                                   icon: <Link2 />,
                                   onSelect: () =>
-                                    setModal({ kind: "links", org: { slug: o.slug, name: o.name, phone: o.phone } }),
+                                    setModal({ kind: "links", org: { id: o.id, slug: o.slug, name: o.name, phone: o.phone } }),
                                 },
                                 {
                                   label: "Пригласить владельца",
@@ -478,6 +478,7 @@ export default function SuperadminPage() {
       )}
       {modal?.kind === "links" && (
         <LinksModal
+          orgId={modal.org.id}
           slug={modal.org.slug}
           name={modal.org.name}
           phone={modal.org.phone}

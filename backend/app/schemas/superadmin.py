@@ -137,8 +137,20 @@ class OrganizationLinks(BaseModel):
     slug: str
     telegram_linked: bool = Field(description="Если true, новая привязка заменит текущий чат")
     booking_url: str
-    bind_url: str | None = Field(description="Привязка личного чата; null без TELEGRAM_BOT_USERNAME")
-    bind_group_url: str | None = Field(description="Привязка группы; null без TELEGRAM_BOT_USERNAME")
+    bind_url: str | None = Field(
+        description="Всегда null: открытый токен хранится только в виде хэша и показывается один раз, при выпуске ссылки"
+    )
+    bind_group_url: str | None = Field(description="Всегда null (см. bind_url)")
+    bind_link_expires_at: datetime | None = Field(
+        description="До какого момента действует выпущенная и ещё не использованная ссылка привязки; null — активной ссылки нет"
+    )
+
+
+class OrganizationBindLinks(BaseModel):
+    bind_token: str = Field(description="Открытый токен: виден только в этом ответе")
+    bind_url: str | None = Field(description="https://t.me/<bot>?start=<bind_token>; null без TELEGRAM_BOT_USERNAME")
+    bind_group_url: str | None = Field(description="https://t.me/<bot>?startgroup=<bind_token>; null без TELEGRAM_BOT_USERNAME")
+    expires_at: datetime = Field(description="Срок жизни ссылки (7 дней); прежняя ссылка уже не действует")
 
 
 class OrganizationLoginLink(BaseModel):

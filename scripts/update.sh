@@ -10,6 +10,9 @@ source "$(dirname "$0")/lib.sh"
 
 PREV="$(git rev-parse --short HEAD)"
 
+# Места мало — не начинаем: оборванная посреди обновления сборка хуже, чем отказ с понятной причиной
+check_disk
+
 bash scripts/backup.sh pre-update
 DUMP="$(find "$BACKUP_DIR" -maxdepth 1 -name 'autoslot-*-pre-update.dump' | sort | tail -n 1)"
 
@@ -31,6 +34,8 @@ trap 'on_error $LINENO' ERR
 git pull --ff-only
 docker compose up -d --build
 docker image prune -f
+# Кэш сборки Vite/pip копится слоями: чистим всё, что не использовалось неделю. Сбой чистки не отменяет обновление
+docker builder prune -f --filter until=168h || echo "предупреждение: docker builder prune не выполнился"
 
 trap - ERR
 echo

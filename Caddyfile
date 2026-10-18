@@ -15,6 +15,7 @@ www.{$DOMAIN} {
 	# Access-лог в stdout (ротацию делает Docker, см. logging в docker-compose.prod.yml).
 	# Секреты из адресов вырезаем: токен входа (?token=), токен талона (/t/<токен>, /bookings/<токен>);
 	# Referer не пишем вовсе — в нём тот же адрес страницы талона.
+	# Заголовки с секретами (секрет вебхука Telegram, Authorization) тоже вырезаем: access-лог читают те, у кого нет доступа к .env.
 	log {
 		output stdout
 		format filter {
@@ -23,6 +24,8 @@ www.{$DOMAIN} {
 				request>uri regexp "(/t/|/bookings/|[?&]token=)[A-Za-z0-9_-]+" "${1}***"
 				request>headers>Referer delete
 				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>X-Telegram-Bot-Api-Secret-Token delete
 			}
 		}
 	}

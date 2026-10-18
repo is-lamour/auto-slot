@@ -66,7 +66,7 @@ async def test_start_login_deep_link_sends_the_login_link(session, client):
     from aiogram.filters import CommandObject
 
     w = await make_world(session, chat_id=CHAT)
-    bind_token = w.org.telegram_bind_token
+    bind_hash = w.org.telegram_bind_token_hash
     msg = FakeMessage(CHAT)
     await handlers.cmd_start(msg, CommandObject(prefix="/", command="start", args="login"))
 
@@ -77,7 +77,7 @@ async def test_start_login_deep_link_sends_the_login_link(session, client):
     assert r.status_code == 200 and r.json()["expires_in"] == 30 * 24 * 3600  # сессия мастера — 30 дней
 
     await session.refresh(w.org)
-    assert w.org.telegram_bind_token == bind_token and w.org.telegram_chat_id == CHAT  # привязка не тронута
+    assert w.org.telegram_bind_token_hash == bind_hash and w.org.telegram_chat_id == CHAT  # привязка не тронута
 
     # непривязанный чат и группа получают те же ответы, что и на /login
     stranger = FakeMessage(999_001)
