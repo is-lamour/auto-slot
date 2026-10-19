@@ -126,6 +126,15 @@ _MAGIC = {
     "webp": lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP",
 }
 
+
+def decode_image(value: str) -> tuple[str, bytes] | None:
+    """data-URL, сохранённый через _image → (MIME-тип, байты файла); иное значение (https-ссылка) → None."""
+    m = _DATA_URL.fullmatch(value)
+    if m is None:
+        return None
+    return f"image/{m.group(1)}", base64.b64decode(m.group(2))
+
+
 _INSTAGRAM = re.compile(r"[A-Za-z0-9._]{1,30}")
 _URL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 

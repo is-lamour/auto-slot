@@ -194,10 +194,11 @@ describe("лендинг: содержимое секций и маршруты"
     }
   });
 
-  it("корень рисует лендинг, а неизвестный адрес по-прежнему даёт 404", () => {
+  it("корень рисует лендинг, а неизвестный адрес по-прежнему даёт 404", async () => {
     window.history.pushState({}, "", "/");
     const { unmount } = render(<App />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Онлайн-запись для автосервисов");
+    // Лендинг — ленивый чанк: сначала заглушка загрузки, потом страница
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Онлайн-запись для автосервисов");
     unmount();
     window.history.pushState({}, "", "/нет-такой-страницы");
     render(<App />);

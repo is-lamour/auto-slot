@@ -48,11 +48,17 @@ export default {
           "60%": { transform: "scale(1.12)", opacity: "1" },
           "100%": { transform: "scale(1)" },
         },
+        "delayed-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
       },
       animation: {
         "step-in": "step-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1)",
         "fade-up": "fade-up 320ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards",
         pop: "pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2)",
+        // Задержка 300 мс: на быстрой сети индикатор загрузки страницы не успевает мелькнуть
+        "delayed-in": "delayed-in 200ms ease-out 300ms backwards",
       },
     },
   },

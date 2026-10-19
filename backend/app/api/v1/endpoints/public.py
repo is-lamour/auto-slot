@@ -3,13 +3,14 @@ import logging
 import uuid
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
-from app.core.errors import InvalidRequest
+from app.core.errors import InvalidRequest, NotFound
 from app.core.rate_limit import rate_limit
 from app.models import Booking
+from app.schemas.admin_config import decode_image
 from app.schemas.public import (
     BookingCreate,
     BookingCreated,
@@ -50,10 +51,15 @@ def _booking_public(booking: Booking) -> BookingPublic:
     )
 
 
-@router.get("", response_model=OrganizationPublic, summary="СТО и список активных услуг")
+@router.get(
+    "",
+    response_model=OrganizationPublic,
+    summary="СТО и список активных услуг",
+    dependencies=[Depends(rate_limit("public_org", limit=60, window_seconds=60))],
+)
 async def get_organization(slug: str, session: AsyncSession = Depends(get_session)) -> OrganizationPublic:
     org = await organization_service.get_public_by_slug(session, slug)
-    await organization_service.load_images(session, org)
+    logo_url, banner_url = await organization_service.public_image_urls(session, org)
     services = await booking_service.get_active_services(session, org)
     return OrganizationPublic(
         name=org.name,
@@ -70,10 +76,73 @@ async def get_organization(slug: str, session: AsyncSession = Depends(get_sessio
         auto_confirm=org.auto_confirm,
         online_booking=org.telegram_chat_id is not None,
         services=[ServicePublic.model_validate(s) for s in services],
-        theme=ThemePublic(
-            brand=org.theme_brand, radius=org.theme_radius, logoUrl=org.logo_url, bannerUrl=org.banner_url
-        ),
+        theme=ThemePublic(brand=org.theme_brand, radius=org.theme_radius, logoUrl=logo_url, bannerUrl=banner_url),
     )
+
+
+# Ссылка на картинку несёт ?v=<хэш>, поэтому новая картинка — новый адрес, а сутки кэша старую не держат
+IMAGE_CACHE_CONTROL = "public, max-age=86400"
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """If-None-Match: список тегов через запятую, слабые (W/) сравниваются как сильные, * — любой."""
+    if not if_none_match:
+        return False
+    tags = {t.strip().removeprefix("W/") for t in if_none_match.split(",")}
+    return "*" in tags or etag in tags
+
+
+async def _image_response(
+    slug: str, kind: organization_service.ImageKind, if_none_match: str | None, session: AsyncSession
+) -> Response:
+    org = await organization_service.get_public_by_slug(session, slug)
+    digest = org.logo_hash if kind == "logo" else org.banner_hash
+    if digest is None:  # картинки нет или это внешняя https-ссылка (её клиент грузит сам)
+        raise NotFound("Картинка не найдена")
+    etag = f'"{digest}"'
+    headers = {"ETag": etag, "Cache-Control": IMAGE_CACHE_CONTROL}
+    # Кэш браузера ещё свежий по содержимому: тяжёлую колонку не читаем вовсе
+    if _etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    value = await organization_service.load_image(session, org, kind)
+    decoded = decode_image(value) if value else None
+    if decoded is None:  # хэш есть только у data-URL; сюда не попасть без ручной правки БД
+        raise NotFound("Картинка не найдена")
+    media_type, content = decoded
+    return Response(content=content, media_type=media_type, headers=headers)
+
+
+_media_limit = rate_limit("public_media", limit=120, window_seconds=60)
+
+
+@router.get(
+    "/logo",
+    summary="Логотип СТО (файл; ETag и кэш на сутки)",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}, "image/jpeg": {}, "image/webp": {}}}, 304: {}},
+    dependencies=[Depends(_media_limit)],
+)
+async def get_logo(
+    slug: str,
+    if_none_match: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    return await _image_response(slug, "logo", if_none_match, session)
+
+
+@router.get(
+    "/banner",
+    summary="Баннер СТО (файл; ETag и кэш на сутки)",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}, "image/jpeg": {}, "image/webp": {}}}, 304: {}},
+    dependencies=[Depends(_media_limit)],
+)
+async def get_banner(
+    slug: str,
+    if_none_match: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    return await _image_response(slug, "banner", if_none_match, session)
 
 
 @router.get(

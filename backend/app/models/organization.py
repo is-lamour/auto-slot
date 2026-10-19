@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    event,
     func,
     text,
 )
@@ -96,6 +97,10 @@ class Organization(Base):
     # Где нужны — догружаются явно: organization_service.load_images
     logo_url: Mapped[str | None] = mapped_column(Text, deferred=True)
     banner_url: Mapped[str | None] = mapped_column(Text, deferred=True)
+    # SHA-256 data-URL картинки (NULL — картинки нет или это внешняя https-ссылка). Ставится само при записи
+    # logo_url/banner_url (см. _sync_image_hash): по нему публичный API строит ссылку ?v= и ETag, не читая base64
+    logo_hash: Mapped[str | None] = mapped_column(String(64))
+    banner_hash: Mapped[str | None] = mapped_column(String(64))
 
     # Отключает СТО целиком: виджет и публичное API дают 404, вход в админку закрыт. Данные не удаляются
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
@@ -106,6 +111,23 @@ class Organization(Base):
     )
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+def image_hash(value: str | None) -> str | None:
+    """Хэш загруженной картинки (data-URL); у внешней https-ссылки и пустого поля хэша нет."""
+    if value is None or not value.startswith("data:"):
+        return None
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+@event.listens_for(Organization.logo_url, "set")
+def _sync_logo_hash(target: Organization, value: str | None, _old: object, _initiator: object) -> None:
+    target.logo_hash = image_hash(value)
+
+
+@event.listens_for(Organization.banner_url, "set")
+def _sync_banner_hash(target: Organization, value: str | None, _old: object, _initiator: object) -> None:
+    target.banner_hash = image_hash(value)
 
 
 class WorkBay(Base):

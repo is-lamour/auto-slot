@@ -1,28 +1,27 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { RequireRole } from "@/components/admin/RequireRole";
+import { lazy, Suspense, type ComponentType } from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ColorSchemeProvider } from "@/components/ui/ColorSchemeProvider";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { LanguageProvider } from "@/components/ui/LanguageProvider";
+import { RouteLoadingSpinner } from "@/components/ui/RouteLoadingSpinner";
 import { ToastProvider } from "@/components/ui/Toast";
-import InviteAcceptPage from "@/pages/InviteAcceptPage";
-import Landing from "@/pages/Landing";
+import { loadNamespace, type LazyNamespace } from "@/i18n";
 import NotFound from "@/pages/NotFound";
-import ResetPasswordPage from "@/pages/ResetPasswordPage";
-import SuperadminLoginPage from "@/pages/SuperadminLoginPage";
-import SuperadminPage from "@/pages/SuperadminPage";
-import AdminLayout from "@/pages/admin/AdminLayout";
-import AuthPage from "@/pages/admin/AuthPage";
-import BaysPage from "@/pages/admin/BaysPage";
-import BookingsPage from "@/pages/admin/BookingsPage";
-import HistoryPage from "@/pages/admin/HistoryPage";
-import ProfilePage from "@/pages/admin/ProfilePage";
-import LoginPage from "@/pages/admin/LoginPage";
-import SchedulePage from "@/pages/admin/SchedulePage";
-import ServicesPage from "@/pages/admin/ServicesPage";
-import SettingsPage from "@/pages/admin/SettingsPage";
-import TeamPage from "@/pages/admin/TeamPage";
 import BookingEntry from "@/pages/client/BookingEntry";
 import TicketPage from "@/pages/client/TicketPage";
+
+/* В основном чанке только клиентская часть (запись, талон, витрина сети) и 404: водитель по ссылке /b/:slug
+   не скачивает лендинг, кабинет и суперадминку. Ленивая страница рисуется, когда пришли и её код, и словарь:
+   иначе на первом кадре мелькнули бы ключи вместо текста. */
+const page = (load: () => Promise<{ default: ComponentType }>, ns: LazyNamespace) =>
+  lazy(() => Promise.all([load(), loadNamespace(ns)]).then(([module]) => module));
+
+const Landing = page(() => import("@/pages/Landing"), "landing");
+const AdminRoutes = page(() => import("@/pages/admin/AdminRoutes"), "admin");
+const InviteAcceptPage = page(() => import("@/pages/InviteAcceptPage"), "admin");
+const ResetPasswordPage = page(() => import("@/pages/ResetPasswordPage"), "admin");
+const SuperadminLoginPage = page(() => import("@/pages/SuperadminLoginPage"), "admin");
+const SuperadminPage = page(() => import("@/pages/SuperadminPage"), "admin");
 
 export default function App() {
   return (
@@ -31,29 +30,19 @@ export default function App() {
       <LanguageProvider>
       <ErrorBoundary>
         <ToastProvider>
+        <Suspense fallback={<RouteLoadingSpinner />}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/b/:slug" element={<BookingEntry />} />
           <Route path="/b/:slug/t/:token" element={<TicketPage />} />
-          <Route path="/admin/auth" element={<AuthPage />} />
-          <Route path="/admin/login" element={<LoginPage />} />
           <Route path="/invite/accept" element={<InviteAcceptPage />} />
           <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route index element={<BookingsPage />} />
-            <Route path="bookings" element={<Navigate to="/admin" replace />} />
-            <Route path="history" element={<HistoryPage />} />
-            <Route path="services" element={<RequireRole section="services"><ServicesPage /></RequireRole>} />
-            <Route path="bays" element={<RequireRole section="bays"><BaysPage /></RequireRole>} />
-            <Route path="schedule" element={<RequireRole section="schedule"><SchedulePage /></RequireRole>} />
-            <Route path="profile" element={<ProfilePage />} />
-            <Route path="team" element={<RequireRole section="team"><TeamPage /></RequireRole>} />
-            <Route path="settings" element={<RequireRole section="settings"><SettingsPage /></RequireRole>} />
-          </Route>
+          <Route path="/admin/*" element={<AdminRoutes />} />
           <Route path="/superadmin/login" element={<SuperadminLoginPage />} />
           <Route path="/superadmin" element={<SuperadminPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
         </ToastProvider>
       </ErrorBoundary>
       </LanguageProvider>

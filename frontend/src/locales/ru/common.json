@@ -62,5 +62,6 @@
     "whatsapp": "Написать в WhatsApp",
     "instagram": "Instagram",
     "website": "Сайт"
-  }
+  },
+  "toastClose": "Закрыть уведомление"
 }

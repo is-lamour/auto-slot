@@ -82,7 +82,8 @@ export function AddressLink({
         className={cn(
           asButton
             ? "inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand px-5 text-base font-semibold text-brand-foreground shadow-btn transition-[filter,transform] duration-200 hover:brightness-95 active:scale-[0.98]"
-            : "flex items-start gap-1.5 text-left underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground",
+            : // -my/py: зона нажатия не меньше 24 px (WCAG 2.5.8) без сдвига вёрстки
+              "-my-0.5 flex items-start gap-1.5 py-0.5 text-left underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground",
           className,
         )}
       >

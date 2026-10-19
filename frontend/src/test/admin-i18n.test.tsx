@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
 import { LanguageProvider } from "@/components/ui/LanguageProvider";
-import i18n, { resources } from "@/i18n";
+import i18n from "@/i18n";
 import { setToken } from "@/lib/adminSession";
 import { getTa } from "@/lib/adminStrings";
 import { CURRENCIES, currencyName } from "@/lib/currency";
@@ -30,8 +30,8 @@ const flatten = (d: Dict, prefix = ""): Record<string, string> =>
 const placeholders = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
 
 describe("admin.json: паритет ru и kk", () => {
-  const ru = flatten(resources.ru.admin as Dict);
-  const kk = flatten(resources.kk.admin as Dict);
+  const ru = flatten(i18n.getResourceBundle("ru", "admin") as Dict);
+  const kk = flatten(i18n.getResourceBundle("kk", "admin") as Dict);
 
   it("одинаковый набор ключей, нет пустых значений, плейсхолдеры совпадают", () => {
     expect(Object.keys(kk).sort()).toEqual(Object.keys(ru).sort());

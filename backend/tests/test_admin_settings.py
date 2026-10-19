@@ -298,8 +298,10 @@ async def test_organization_image_upload_roundtrip(session, client):
     assert r.status_code == 200, r.text
     assert r.json()["theme"]["logo_url"] == PNG and r.json()["theme"]["banner_url"] == JPEG
 
+    # Клиенту — ссылки на файлы (P1-2), по ним те же байты
     pub = (await client.get("/api/v1/public/test-sto")).json()
-    assert pub["theme"]["logoUrl"] == PNG and pub["theme"]["bannerUrl"] == JPEG
+    assert (await client.get(pub["theme"]["logoUrl"])).content == base64.b64decode(PNG.split(",", 1)[1])
+    assert (await client.get(pub["theme"]["bannerUrl"])).content == base64.b64decode(JPEG.split(",", 1)[1])
 
     r = await client.patch(f"{A}/organization", json={"theme": {"logo_url": WEBP}}, headers=h)
     assert r.status_code == 200 and r.json()["theme"]["logo_url"] == WEBP and r.json()["theme"]["banner_url"] == JPEG

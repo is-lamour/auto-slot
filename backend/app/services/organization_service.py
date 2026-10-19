@@ -1,8 +1,9 @@
 import logging
 import uuid
 from datetime import datetime, time, timedelta, timezone
+from typing import Literal
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -129,6 +130,34 @@ async def load_images(session: AsyncSession, org: Organization) -> Organization:
     """Догружает logo_url/banner_url: колонки deferred, а ленивой загрузки в async-сессии нет."""
     await session.refresh(org, attribute_names=["logo_url", "banner_url"])
     return org
+
+
+ImageKind = Literal["logo", "banner"]
+
+
+async def public_image_urls(session: AsyncSession, org: Organization) -> tuple[str | None, str | None]:
+    """Ссылки (логотип, баннер) для страницы записи. Загруженная картинка (есть хэш) — адрес эндпоинта
+    /public/{slug}/<kind>?v=<хэш>, внешняя https-ссылка (старые данные) — как есть. base64 из БД не читается:
+    колонка выбирается только у строк без хэша, а там либо NULL, либо короткий https-адрес."""
+    logo_external, banner_external = (
+        await session.execute(
+            select(
+                case((Organization.logo_hash.is_(None), Organization.logo_url)),
+                case((Organization.banner_hash.is_(None), Organization.banner_url)),
+            ).where(Organization.id == org.id)
+        )
+    ).one()
+
+    def url(kind: ImageKind, digest: str | None, external: str | None) -> str | None:
+        return f"/api/v1/public/{org.slug}/{kind}?v={digest}" if digest else external
+
+    return url("logo", org.logo_hash, logo_external), url("banner", org.banner_hash, banner_external)
+
+
+async def load_image(session: AsyncSession, org: Organization, kind: ImageKind) -> str | None:
+    """Содержимое одного поля картинки (data-URL, https-ссылка или None) — только для отдачи файлом."""
+    column = Organization.logo_url if kind == "logo" else Organization.banner_url
+    return await session.scalar(select(column).where(Organization.id == org.id))
 
 
 async def get_by_chat_id(session: AsyncSession, chat_id: int) -> Organization | None:

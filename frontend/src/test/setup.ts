@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
-import i18n from "@/i18n";
+import i18n, { loadNamespace } from "@/i18n";
 import { setStoredLanguage } from "@/lib/language";
+
+// В приложении landing и admin приходят вместе с ленивыми страницами (App.tsx); тесты рендерят страницы напрямую
+await Promise.all([loadNamespace("landing"), loadNamespace("admin")]);
 
 afterEach(async () => {
   cleanup();

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ClientTopBar } from "@/components/booking/ClientTopBar";
 import { Success } from "@/components/booking/Success";
 import { LanguageProvider } from "@/components/ui/LanguageProvider";
-import i18n, { resources } from "@/i18n";
+import i18n from "@/i18n";
 import { ApiError } from "@/api/client";
 import { localizeApiError } from "@/lib/apiErrors";
 import { contactLinks } from "@/lib/contacts";
@@ -53,8 +53,8 @@ const renderAt = (path: string, ui: React.ReactNode = <ClientTopBar />) =>
 
 describe("словари: паритет ru и kk", () => {
   for (const ns of ["common", "client", "landing"] as const) {
-    const ru = flatten(resources.ru[ns] as Dict);
-    const kk = flatten(resources.kk[ns] as Dict);
+    const ru = flatten(i18n.getResourceBundle("ru", ns) as Dict);
+    const kk = flatten(i18n.getResourceBundle("kk", ns) as Dict);
 
     it(`${ns}: одинаковый набор ключей`, () => {
       expect(Object.keys(kk).sort()).toEqual(Object.keys(ru).sort());
@@ -69,8 +69,8 @@ describe("словари: паритет ru и kk", () => {
   }
 
   it("казахские словари действительно переведены, а не скопированы с русского", () => {
-    const ru = flatten(resources.ru.client as Dict);
-    const kk = flatten(resources.kk.client as Dict);
+    const ru = flatten(i18n.getResourceBundle("ru", "client") as Dict);
+    const kk = flatten(i18n.getResourceBundle("kk", "client") as Dict);
     const PROPER_NAMES = ["fields.name.placeholder"]; // «Болат» одинаково на обоих языках
     const same = Object.keys(ru).filter((k) => ru[k] === kk[k] && /[а-яё]{4,}/i.test(ru[k]) && !PROPER_NAMES.includes(k));
     expect(same).toEqual([]);

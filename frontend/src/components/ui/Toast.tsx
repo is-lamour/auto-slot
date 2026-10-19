@@ -36,7 +36,7 @@ const TONE_CLASS: Record<Tone, string> = {
 /** Всплывающие уведомления об итогах действий. Наверху по центру на телефоне (клавиатура не перекроет),
     справа внизу на широком экране. Зона aria-live: скринридер зачитывает новое сообщение сам. */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const { t: tr } = useTranslation("admin");
+  const { t: tr } = useTranslation("common");
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());

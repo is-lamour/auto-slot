@@ -1,4 +1,4 @@
-import "@fontsource-variable/onest";
+import "./fonts.css";
 import "./i18n";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

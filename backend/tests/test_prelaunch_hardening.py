@@ -42,7 +42,9 @@ async def test_public_org_still_returns_images(client, session):
     await session.commit()
 
     theme = (await client.get("/api/v1/public/test-sto")).json()["theme"]
-    assert theme["logoUrl"] == PNG and theme["bannerUrl"] is None
+    # С P1-2 вместо base64 — ссылка на файл (подробно в test_public_images.py)
+    assert theme["logoUrl"].startswith("/api/v1/public/test-sto/logo?v=") and theme["bannerUrl"] is None
+    assert (await client.get(theme["logoUrl"])).status_code == 200
     # и запись при этом создаётся/читается без обращения к картинкам
     r = await client.post(BOOK, json=booking_payload(w, DAY, "10:00"))
     assert r.status_code == 201
