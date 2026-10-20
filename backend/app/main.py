@@ -173,6 +173,8 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
+        # Имя файла выгрузки Excel: без этого браузер не отдаст заголовок скрипту другого origin (VITE_API_URL)
+        expose_headers=["Content-Disposition"],
     )
 
     @app.exception_handler(DomainError)

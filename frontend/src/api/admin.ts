@@ -1,4 +1,5 @@
 import { clearToken, getBranch, getToken, setBranch } from "@/lib/adminSession";
+import type { Language } from "@/lib/language";
 import type {
   AccessToken,
   AdminBay,
@@ -30,15 +31,15 @@ import type {
   TeamUserPatch,
   TelegramLink,
 } from "@/types";
-import { ApiError, request } from "./client";
+import { ApiError, request, requestFile } from "./client";
 
-/** Запрос с Bearer-токеном. 401 = токен истёк или отозван: сбрасываем сессию,
+/** Запрос с Bearer-токеном и активным филиалом. 401 = токен истёк или отозван: сбрасываем сессию,
  *  а AdminLayout по этому сигналу отправляет на страницу входа. */
-async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function withAdminSession<R>(send: (init: RequestInit) => Promise<R>, init: RequestInit): Promise<R> {
   const token = getToken();
   const branch = getBranch();
   try {
-    return await request<T>(path, {
+    return await send({
       ...init,
       headers: {
         ...init.headers,
@@ -53,6 +54,11 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
     throw err;
   }
 }
+
+const adminRequest = <T>(path: string, init: RequestInit = {}) =>
+  withAdminSession((i) => request<T>(path, i), init);
+
+const adminFile = (path: string, init: RequestInit = {}) => withAdminSession((i) => requestFile(path, i), init);
 
 export const verifyMagicLink = (token: string) =>
   request<AccessToken>("/admin/auth/verify-magic-link", { method: "POST", body: JSON.stringify({ token }) });
@@ -111,6 +117,20 @@ export const listBookings = (from: ISODate, to: ISODate, statuses?: BookingStatu
   adminRequest<AdminBooking[]>(
     `/admin/bookings?from_date=${from}&to_date=${to}${(statuses ?? []).map((s) => `&status=${s}`).join("")}`,
   );
+
+export interface ExportBookingsOptions {
+  /** Без статусов — все */
+  statuses?: BookingStatus[];
+  /** Язык заголовков и статусов в файле */
+  lang?: Language;
+}
+
+/** Записи активного филиала за период (не длиннее 93 дней) — файл Excel. filename — имя от сервера. */
+export function exportBookings(from: ISODate, to: ISODate, { statuses = [], lang = "ru" }: ExportBookingsOptions = {}) {
+  const query = new URLSearchParams({ from_date: from, to_date: to, lang });
+  for (const s of statuses) query.append("status", s);
+  return adminFile(`/admin/bookings/export?${query}`);
+}
 
 export const updateBookingStatus = (id: string, status: BookingStatus) =>
   adminRequest<AdminBooking>(`/admin/bookings/${encodeURIComponent(id)}/status`, {

@@ -106,6 +106,13 @@ class InvalidRequest(DomainError):
     code = "invalid_request"
 
 
+class ExportTooLarge(DomainError):
+    """В выгрузке Excel больше записей, чем допускает export_service.EXPORT_MAX_ROWS: нужно сузить период."""
+
+    status_code = 422
+    code = "export_too_large"
+
+
 class InvalidInvite(DomainError):
     """Приглашение не найдено, просрочено или уже использовано (причину наружу не раскрываем)."""
 

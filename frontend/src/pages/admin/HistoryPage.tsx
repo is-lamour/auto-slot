@@ -1,8 +1,11 @@
+import { FileSpreadsheet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { listBookings } from "@/api/admin";
 import { BookingCard } from "@/components/admin/BookingCard";
 import { BookingsTabs } from "@/components/admin/BookingsTabs";
+import { ExportBookingsModal } from "@/components/admin/ExportBookingsModal";
 import { ResourceGate } from "@/components/admin/ResourceGate";
+import { Button } from "@/components/ui/Button";
 import { useTa } from "@/lib/useTa";
 import { cn } from "@/lib/cn";
 import { addDays, formatDateLong, isoToDate, todayInTz } from "@/lib/dates";
@@ -93,11 +96,19 @@ export default function HistoryPage() {
     return { from: addDays(today, -(HISTORY_DAYS - 1)), to: today };
   }, [org.timezone]);
   const { state, reload } = useResource(() => listBookings(from, to, CLOSED_STATUSES));
+  const [exporting, setExporting] = useState(false);
 
   return (
     <div className="space-y-5 pb-8">
       <BookingsTabs />
-      <h1 className="text-xl font-semibold">{t.title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{t.title}</h1>
+        <Button variant="outline" size="md" onClick={() => setExporting(true)}>
+          <FileSpreadsheet className="size-4" aria-hidden />
+          {t.export.button}
+        </Button>
+      </div>
+      {exporting && <ExportBookingsModal timezone={org.timezone} onClose={() => setExporting(false)} />}
       <ResourceGate state={state} onRetry={reload}>
         {(bookings) => <HistoryList bookings={bookings} timezone={org.timezone} currency={org.currency} />}
       </ResourceGate>

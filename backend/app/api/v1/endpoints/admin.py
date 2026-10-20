@@ -2,17 +2,18 @@ import datetime as dt
 import uuid
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AdminPrincipal, get_current_admin, get_principal, require_permission
 from app.core.database import get_session
-from app.core.errors import InvalidRequest
+from app.core.errors import ExportTooLarge, InvalidRequest
 from app.core.permissions import BOOKINGS_READ, BOOKINGS_WRITE, CLIENTS_VIEW_PHONE, STATUS_PERMISSION
 from app.core.phone import mask_phone
+from app.core.rate_limit import rate_limit
 from app.models import Booking, BookingStatus, Organization
 from app.schemas.admin import AdminBooking, BayRef, BookingStatusUpdate, QuickBookingCreate, ServiceRef
-from app.services import booking_service
+from app.services import booking_service, export_service
 from app.services.telegram_service import telegram
 
 # Все роуты требуют входа и работают только в скоупе СТО из токена
@@ -60,16 +61,69 @@ async def list_bookings(
     session: AsyncSession = Depends(get_session),
 ) -> list[AdminBooking]:
     org = principal.org
-    if to_date < from_date:
-        raise InvalidRequest("to_date не может быть раньше from_date")
-    if (to_date - from_date).days >= MAX_RANGE_DAYS:
-        raise InvalidRequest(f"Период не может быть длиннее {MAX_RANGE_DAYS} дней")
+    _validate_range(from_date, to_date)
     bookings = await booking_service.list_bookings(
         session, org, from_date=from_date, to_date=to_date, work_bay_id=work_bay_id, statuses=status
     )
     tz = ZoneInfo(org.timezone)
     show_phone = principal.has(CLIENTS_VIEW_PHONE)
     return [_to_admin_booking(b, tz, show_phone=show_phone) for b in bookings]
+
+
+def _validate_range(from_date: dt.date, to_date: dt.date) -> None:
+    if to_date < from_date:
+        raise InvalidRequest("to_date не может быть раньше from_date")
+    if (to_date - from_date).days >= MAX_RANGE_DAYS:
+        raise InvalidRequest(f"Период не может быть длиннее {MAX_RANGE_DAYS} дней")
+
+
+@router.get(
+    "/bookings/export",
+    response_class=Response,
+    summary="Записи за период в Excel (XLSX)",
+    dependencies=[Depends(rate_limit("admin_export", limit=10, window_seconds=60))],
+    responses={200: {"content": {export_service.XLSX_MIME: {}}, "description": "Файл XLSX"}},
+)
+async def export_bookings(
+    from_date: dt.date = Query(description="Начало периода включительно, дата в часовом поясе СТО"),
+    to_date: dt.date = Query(description="Конец периода включительно (не длиннее 93 дней)"),
+    work_bay_id: uuid.UUID | None = Query(default=None),
+    status: list[BookingStatus] | None = Query(default=None, description="Можно повторять; без — все статусы"),
+    lang: export_service.ExportLang = Query(default="ru", description="Язык заголовков и статусов в файле"),
+    principal: AdminPrincipal = Depends(require_permission(BOOKINGS_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """Те же записи, что GET /bookings, только активного филиала (СТО из сессии; id СТО в запросе нет).
+    Телефоны без права clients:view_phone и в демо-сессии — маской, как на экране."""
+    org = principal.org
+    _validate_range(from_date, to_date)
+    bookings = await booking_service.list_bookings(
+        session, org, from_date=from_date, to_date=to_date, work_bay_id=work_bay_id, statuses=status,
+        limit=export_service.EXPORT_MAX_ROWS + 1,
+    )
+    if len(bookings) > export_service.EXPORT_MAX_ROWS:
+        raise ExportTooLarge(
+            f"В выгрузке больше {export_service.EXPORT_MAX_ROWS} записей. Выберите период короче или меньше статусов"
+        )
+    tz = ZoneInfo(org.timezone)
+    show_phone = principal.has(CLIENTS_VIEW_PHONE)
+    rows = export_service.to_export_rows([_to_admin_booking(b, tz, show_phone=show_phone) for b in bookings], tz)
+    meta = export_service.ExportMeta(
+        org_name=org.name, org_slug=org.slug, from_date=from_date, to_date=to_date, lang=lang
+    )
+    # Всё нужное уже в примитивах: соединение возвращается в пул до сборки файла, а не после отправки ответа.
+    # close(), а не rollback(): rollback пометил бы объекты устаревшими, и обращение к ним полезло бы в БД
+    await session.close()
+    content = await export_service.build_bookings_xlsx_async(rows, meta)
+    return Response(
+        content=content,
+        media_type=export_service.XLSX_MIME,
+        headers={
+            "Content-Disposition": export_service.content_disposition(export_service.export_filename(meta)),
+            # В файле имена и телефоны клиентов: ни браузер, ни прокси не должны его кэшировать
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post(

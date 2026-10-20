@@ -474,8 +474,10 @@ async def list_bookings(
     to_date: date,
     work_bay_id: uuid.UUID | None = None,
     statuses: list[BookingStatus] | None = None,
+    limit: int | None = None,
 ) -> list[Booking]:
-    """Записи СТО с началом в [from_date, to_date] включительно (даты в часовом поясе СТО)."""
+    """Записи СТО с началом в [from_date, to_date] включительно (даты в часовом поясе СТО).
+    limit — не больше стольких записей (выгрузка берёт на одну больше лимита, чтобы узнать о превышении)."""
     tz = ZoneInfo(org.timezone)
     range_start = datetime.combine(from_date, time.min, tzinfo=tz).astimezone(UTC)
     range_end = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=tz).astimezone(UTC)
@@ -488,7 +490,10 @@ async def list_bookings(
         stmt = stmt.where(Booking.work_bay_id == work_bay_id)
     if statuses:
         stmt = stmt.where(Booking.status.in_(statuses))
-    return list(await session.scalars(stmt.order_by(Booking.start_time, Booking.id)))
+    stmt = stmt.order_by(Booking.start_time, Booking.id)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(await session.scalars(stmt))
 
 
 # ───────────────────────────── смена статуса записи ───────────────────────────
