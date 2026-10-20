@@ -5,7 +5,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
-  - **Current (Sprint 3 closed, section 43):** pytest **1061 passed, 0 skipped**, vitest **637**, Playwright **21** (`npx playwright test`) + **2** video scenarios (`npm run video`), Alembic head **`0018`**. Run backend tests with `TEST_DATABASE_URL=postgresql+asyncpg://autoslot:autoslot@127.0.0.1:15432/autoslot_test`; the bash tests find Git Bash in the user profile too (`tests/bash_support.py`), so nothing is skipped on this laptop any more. The lines below are the history before Sprint 3.
+  - **Current (Sprint 3 closed, section 43; deployed to production as `8b4bd7e`, section 44):** pytest **1061 passed, 0 skipped**, vitest **637**, Playwright **21** (`npx playwright test`) + **2** video scenarios (`npm run video`), Alembic head **`0018`**. Run backend tests with `TEST_DATABASE_URL=postgresql+asyncpg://autoslot:autoslot@127.0.0.1:15432/autoslot_test`; the bash tests find Git Bash in the user profile too (`tests/bash_support.py`), so nothing is skipped on this laptop any more. The lines below are the history before Sprint 3.
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 967 tests: 959 passed + 8 skipped on the Windows work laptop (`test_disk_check.py` needs bash; with bash all 967 pass). Section 38 added 17 in `tests/test_public_images.py`. Latest Alembic migration: `0018` (section 38). Earlier: 950 (section 37 added 24: `test_bind_token.py` 11, `test_demo_purge.py` 5, `test_disk_check.py` 8; section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0017` (section 37).
   - Frontend: 628 tests passing (vitest; section 38 added 7 in `code-splitting.test.tsx`; section 37 added 16: 13 in `api-errors.test.ts`, +3 net in `superadmin.test.tsx`; section 36 added 16, section 35 added 15, section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 19 tests pass in ~2.2 min (the 15th-19th are `tests/e2e/mobile-overflow.spec.ts` at 360x740, section 38; the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
@@ -1196,7 +1196,7 @@ All four items were accepted by the architect and the owner and are in `main` (f
 
 **Final metrics (`main` @ `ffe6836`, Windows work laptop):** backend pytest **1061 passed, 0 skipped** (1 pre-existing aiogram `RuntimeWarning`), frontend vitest **637**, `tsc --noEmit` and `npm run build` clean, Playwright **21 passed** (regular suite) + **2 passed** (video scenarios, `npm run video`), Alembic head **`0018`** (no migration in Sprint 3). Sprint 3 baseline was pytest 959 + 8 skipped, vitest 628, Playwright 19.
 
-**Production is still on `e3cf5f0` (Sprint 2).** Checklist for the next deploy (`scripts/update.sh` on the server):
+**Production is on `8b4bd7e` since 2026-10-20 (Sprint 3, deploy and smoke tests in section 44; before that `e3cf5f0`, Sprint 2).** Checklist that was used for this deploy (`scripts/update.sh` on the server):
 1. **Image rebuild is required:** new backend dependency `xlsxwriter==3.2.9`; `update.sh` already runs `docker compose up -d --build` (and takes the `pre-update` dump first). No migration, so the rollback is `git checkout e3cf5f0 && docker compose up -d --build` (no restore needed).
 2. **No new required env variables.** Remove `BACKUP_S3_KEEP_DAYS` from the server `.env` if present (now ignored; `preflight.sh` warns). Do **not** set `DEV_FIXED_NOW` on the server: the backend refuses to start with it in `APP_ENV=prod`.
 3. **Backups (owner, with the admin key of the bucket, not from the server):** S3 bucket in a KZ region with versioning and the lifecycle JSON from `DEPLOY.md` section 7 (prefixes include the folder of `BACKUP_S3_REMOTE`, e.g. `db/daily/`); server key without delete rights; `rclone config … no_check_bucket=true`; `BACKUP_S3_REMOTE` in `.env`. Then `bash scripts/preflight.sh` (must show the append-only `[ OK ]`), `bash scripts/backup.sh`, `bash scripts/restore-drill.sh --from-s3`, `bash scripts/install-cron.sh`.
@@ -1204,3 +1204,44 @@ All four items were accepted by the architect and the owner and are in `main` (f
 5. **Smoke after the deploy:** "Скачать Excel" in "История" (desktop and an iPhone in Safari), open the file in Excel / Google Sheets; the `/superadmin` login with the new key.
 
 **Open follow-ups (not in Sprint 3):** a native speaker review of the new Kazakh strings (export modal and XLSX headers); the `screen` option type error in `playwright.config.ts` / `mobile-overflow.spec.ts` (pre-existing, current Playwright types no longer have it); the unused `Organization` import in `api/v1/endpoints/admin.py` (pre-existing); the video stand and the regular E2E use the Windows venv path only.
+
+## 44. Sprint 3 deployed to production and smoke tests (2026-10-20)
+
+All facts below are **as reported by the owner** (server and laptop output was not shown to the assistant), the same way as the Sprint 1 and Sprint 2 deploys in sections 37 and 38.
+
+### 1. Deploy: `e3cf5f0` -> `8b4bd7e` on `autoslot.kz` (Hoster.kz)
+- `scripts/update.sh` finished successfully and moved the server to `8b4bd7e` (Sprint 3, sections 39-43).
+- Pre-update dump: `/opt/autoslot-backups/autoslot-2026-10-20_160124-pre-update.dump` (39 276 bytes).
+- Images rebuilt: `autoslot-backend:prod` (now with `xlsxwriter==3.2.9`) and `autoslot-caddy:prod`.
+- Containers after the deploy: `autoslot-backend-1` healthy, `autoslot-caddy-1` running, `autoslot-db-1` healthy (not recreated, uptime 10+ days).
+- Server `.env`: `BACKUP_S3_KEEP_DAYS` commented out (obsolete since section 40), `DEV_FIXED_NOW` absent (the backend would refuse to start with it in prod, section 42).
+- **Rollback:** no migration in Sprint 3 (head stays `0018`), so `git checkout e3cf5f0 && docker compose up -d --build` is enough; the dump above is only a safety net.
+
+### 2. Smoke tests on production
+| Check | Result |
+|---|---|
+| Key rotation: `bash scripts/rotate-superadmin-key.sh` as `deploy` | OK: backend recreated in 1.4 s and healthy; the fact of the rotation reached `backup.log` and the Telegram alert chat; login to `/superadmin` with the new key works |
+| Excel export from the station admin ("История" -> "Скачать Excel") | OK: the XLSX opens; prices formatted with «₸»; phones correct; times in Asia/Almaty |
+| S3 bucket in KZ (section 40) | **Postponed** until the owner creates the bucket: backups are still in the local mode (dumps only on the server, the weekly drill sends the "no off-site copies" reminder). `preflight.sh` append-only check, `backup.sh` + `restore-drill.sh --from-s3` and the `install-cron.sh` re-run are still pending |
+
+Not reported (still open from the section 43 checklist): the export download on a real iPhone in Safari.
+
+### 3. Local session: demo videos on the laptop without admin rights
+- Portable **Node.js v22.14.0** (npm 10.9.2) in `%USERPROFILE%\nodejs` (`C:\Users\i.boltabaev\nodejs`), prepended to `PATH` for the child processes only; the system `PATH` is unchanged. It works for the whole frontend toolchain (no `engines` constraint in `package.json`). The older portable v24 in `%LOCALAPPDATA%\node-portable` (sections 4, 10) is still there.
+- `npm ci`: 195 packages; `npx playwright install chromium`: nothing to download (Playwright 1.63.0, `chromium-1243` already in `%LOCALAPPDATA%\ms-playwright`); `npm run video`: 2 passed (1.7 min); `npm run video:mp4` (ffmpeg 8.1.1 from `winget`, user scope).
+- Final files (git-ignored, overwritten by the next `npm run video`; copy them elsewhere to keep):
+  - `frontend/tests/video/out/client-booking-phone.mp4` — H.264, 780×1688, 59.6 s, 4.9 MB (from `video.webm` VP8 390×844, 2.5 MB);
+  - `frontend/tests/video/out/admin-calendar-desktop.mp4` — H.264, 1920×1080, 25.5 s, 0.8 MB (from `video.webm` VP8 1920×1080, 1.7 MB).
+- **Finding:** `npm ci` reports **7 vulnerabilities (2 moderate, 5 high)**. Not analysed and not fixed (`npm audit fix` would change `package-lock.json`): moved to the Sprint 4 tech debt.
+
+### 4. Branches
+- Local merged Sprint 3 branches `feat/rotate-superadmin-key`, `feat/backup-s3-gfs`, `feat/export-xlsx`, `feat/video-showcase` deleted (they were never pushed; their commits are in `main`).
+- `chore/setup-ci-pipeline` (local and `origin`, one commit `d4dcfea` from 2026-10-09: ruff in CI, `scripts/check.sh` / `check.ps1`, `CONTRIBUTING.md`) is **not merged** and kept until a separate decision. `feat/access-recovery` is merged into `main` but still exists locally and on `origin`.
+
+### 5. Carried over to Sprint 4
+- Native speaker review of the new Kazakh strings (export modal, XLSX headers).
+- S3 bucket in a KZ region and the whole off-site backup chain (section 40, `DEPLOY.md` section 7) — until then there is no copy outside the server.
+- Audit of the 7 npm vulnerabilities (what reaches the production bundle vs dev-only tooling).
+- Decision on `chore/setup-ci-pipeline`.
+- Small debt from section 43 (Playwright `screen` type error, unused `Organization` import, Windows-only venv path of the E2E / video stands).
+- Product ideas from the owner: the landing page (e.g. embedding the demo videos) and client reminders — need a spec.
