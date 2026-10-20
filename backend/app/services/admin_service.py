@@ -5,13 +5,14 @@
 """
 
 import uuid
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import now_utc
 from app.core.errors import BayHasActiveBookings, Conflict, InvalidRequest, NotFound
 from app.models import (
     ACTIVE_STATUSES,
@@ -73,7 +74,7 @@ async def update_bay(
 
     changes = data.model_dump(exclude_unset=True)
     if changes.get("is_active") is False and bay.is_active:
-        now = now or datetime.now(timezone.utc)
+        now = now or now_utc()
         upcoming = await session.scalar(
             select(func.count())
             .select_from(Booking)
@@ -157,7 +158,7 @@ async def update_organization(
 
 
 def _today(org: Organization, now: datetime | None) -> date:
-    return (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(org.timezone)).date()
+    return (now or now_utc()).astimezone(ZoneInfo(org.timezone)).date()
 
 
 async def get_week(session: AsyncSession, org: Organization) -> list[DaySchedule]:

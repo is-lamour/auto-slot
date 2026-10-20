@@ -6,6 +6,7 @@ from sqlalchemy import ColumnElement, and_, func, literal_column, not_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import now_utc
 from app.core.config import get_settings
 from app.core.errors import (
     DuplicateBooking,
@@ -50,7 +51,8 @@ ALLOWED_TRANSITIONS: dict[BookingStatus, set[BookingStatus]] = {
 
 
 def _now() -> datetime:
-    return datetime.now(UTC)
+    # Через core.clock: в dev время может быть остановлено (DEV_FIXED_NOW), см. там же
+    return now_utc()
 
 
 def _sqlstate(exc: DBAPIError) -> str | None:

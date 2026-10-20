@@ -49,6 +49,19 @@ TEST_DATABASE_URL=postgresql+asyncpg://user:pass@host/db pytest   # другая
 Покрыто: математика слотов, телефоны, констрейнт БД, публичное API, гонки (20 параллельных запросов
 на один слот), Telegram (рендер, кнопки, права, идемпотентность), истечение `pending`, webhook, rate limit.
 
+### Демо-ролики (Playwright)
+
+```bash
+cd frontend
+npm run video       # два ролика WebM: клиент с телефона (390×844) и администратор СТО (1920×1080)
+npm run video:mp4   # MP4 H.264 в tests/video/out (нужен ffmpeg в PATH: winget install Gyan.FFmpeg)
+```
+
+Свой стенд (порты 8200 / 5193, БД `autoslot_video_e2e`, сид `demo`), время остановлено на вторник 3 ноября 2026,
+10:00 по Алматы — и на сервере (`DEV_FIXED_NOW`), и в браузере, поэтому повторная запись даёт тот же ролик.
+Другой момент: `VIDEO_FIXED_NOW=2026-12-01T10:00:00+05:00 npm run video` (будний день). Сценарии —
+`frontend/tests/video/*.video.ts`, в обычный `npx playwright test` они не входят.
+
 ## Фронтенд (клиентский виджет записи)
 
 React + Vite + TypeScript + Tailwind. Запуск рядом с backend (см. выше):

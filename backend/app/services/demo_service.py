@@ -15,6 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import now_utc
 from app.core.config import get_settings
 from app.core.errors import DomainError, NotFound
 from app.core.permissions import BOOKINGS_CANCEL, BOOKINGS_READ, BOOKINGS_WRITE
@@ -112,6 +113,8 @@ async def purge_stale_demo_bookings(
     Строго в пределах переданного СТО — чужие организации не затрагиваются. Шаблонные демо-записи
     тоже удаляются и возвращаются при следующем входе (ensure_demo_bookings). Не коммитит; возвращает число удалённых.
     """
+    # Настоящее время, а не core.clock: created_at ставит БД по своим часам, и с остановленным «сейчас» в будущем
+    # очистка удалила бы только что созданные записи
     cutoff = (now or datetime.now(UTC)) - max_age
     result = await session.execute(
         delete(Booking).where(Booking.organization_id == org.id, Booking.created_at < cutoff)
@@ -149,7 +152,7 @@ async def ensure_demo_bookings(session: AsyncSession, org: Organization, *, now:
     - записи посетителей (с настоящими телефонами) не трогаются; пересечение по посту пропускает запись.
     Не коммитит. Возвращает число созданных записей.
     """
-    now = now or datetime.now(UTC)
+    now = now or now_utc()  # «сегодня» демо-записей — по часам предметной области (DEV_FIXED_NOW в dev)
     tz = ZoneInfo(org.timezone)
     services = list(
         await session.scalars(

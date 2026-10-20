@@ -17,6 +17,10 @@ frontend/tests/e2e/screenshots/*
 frontend/tests/e2e/.auth/
 frontend/tests/e2e/.report/
 frontend/tests/e2e/.results/
+# Демо-ролики (npm run video / video:mp4): записи и сессия видеостенда
+frontend/tests/video/.results/
+frontend/tests/video/.auth/
+frontend/tests/video/out/
 
 # Prod env copies
 .env.prod

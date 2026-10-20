@@ -1,3 +1,4 @@
+from datetime import datetime
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
@@ -80,12 +81,22 @@ class Settings(BaseSettings):
     expiry_worker_enabled: bool = True
     expiry_interval_seconds: int = 60
 
+    # --- Остановленные часы (только dev: запись демо-видео, ручная проверка) -----------------------
+    # DEV_FIXED_NOW=2026-11-03T10:00:00+05:00 — записи, слоты и «сегодня» считаются от этого момента (core/clock.py).
+    # Обязательно с часовым поясом. В prod запрещено: остановленное время сломало бы живые записи
+    dev_fixed_now: datetime | None = None
+
     @model_validator(mode="after")
     def _require_jwt_secret_in_prod(self) -> "Settings":
         if self.app_env == "prod" and (self.jwt_secret is None or len(self.jwt_secret.get_secret_value()) < 32):
             raise ValueError("В prod обязателен JWT_SECRET длиной не менее 32 символов")
         if self.superadmin_api_key is not None and len(self.superadmin_api_key.get_secret_value()) < 32:
             raise ValueError("SUPERADMIN_API_KEY должен быть не короче 32 символов")
+        if self.dev_fixed_now is not None:
+            if self.app_env == "prod":
+                raise ValueError("DEV_FIXED_NOW запрещён в prod: время записей и слотов должно идти по настоящим часам")
+            if self.dev_fixed_now.tzinfo is None:
+                raise ValueError("DEV_FIXED_NOW нужен с часовым поясом, например 2026-11-03T10:00:00+05:00")
         return self
 
     @property
