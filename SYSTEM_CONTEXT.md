@@ -5,6 +5,7 @@ SaaS online-booking platform for auto services (car repair, oil change, tire fit
 - Architecture: Multi-tenant (Single Tenant Booking Widget flow via `/b/{slug}`, Admin Panel via `/admin`).
 - Stack: FastAPI (Python 3.11+), PostgreSQL 16 (SQLAlchemy 2.0 async, Alembic), aiogram 3.x, React (Vite, TS, Tailwind CSS).
 - Testing Environment:
+  - **Current (Sprint 3 closed, section 43):** pytest **1061 passed, 0 skipped**, vitest **637**, Playwright **21** (`npx playwright test`) + **2** video scenarios (`npm run video`), Alembic head **`0018`**. Run backend tests with `TEST_DATABASE_URL=postgresql+asyncpg://autoslot:autoslot@127.0.0.1:15432/autoslot_test`; the bash tests find Git Bash in the user profile too (`tests/bash_support.py`), so nothing is skipped on this laptop any more. The lines below are the history before Sprint 3.
   - Backend: Docker PG on port 15432 (`autoslot-test-pg`). 967 tests: 959 passed + 8 skipped on the Windows work laptop (`test_disk_check.py` needs bash; with bash all 967 pass). Section 38 added 17 in `tests/test_public_images.py`. Latest Alembic migration: `0018` (section 38). Earlier: 950 (section 37 added 24: `test_bind_token.py` 11, `test_demo_purge.py` 5, `test_disk_check.py` 8; section 31 added 27 in `tests/test_seed.py` and `tests/test_demo_login.py`; sections 21-22 earlier; section 23 is frontend-only). Latest Alembic migration: `0017` (section 37).
   - Frontend: 628 tests passing (vitest; section 38 added 7 in `code-splitting.test.tsx`; section 37 added 16: 13 in `api-errors.test.ts`, +3 net in `superadmin.test.tsx`; section 36 added 16, section 35 added 15, section 34 added 29, section 33 added 41, section 31 added 23), `tsc --noEmit` clean, `npm run build` succeeds.
   - **E2E (Playwright, mobile Chromium 390x844):** `cd frontend; npm run e2e` (= `npx playwright test`). 19 tests pass in ~2.2 min (the 15th-19th are `tests/e2e/mobile-overflow.spec.ts` at 360x740, section 38; the 13th and 14th are `tests/e2e/superadmin-layout.spec.ts`, section 23; the 12th, `tests/e2e/superadmin-delete.spec.ts`, is described in section 22; the 10th, `tests/e2e/network.spec.ts`, is described in section 20, the 11th, `tests/e2e/support.spec.ts`, in section 21) (the first three are described here, the rest in sections 11-12 and 16): `tests/e2e/booking.spec.ts` (driver flow -> ticket `/b/nomad-auto/t/<token>`, reached via the "Посмотреть талон" banner because the widget stays on `/b/:slug` after booking) and `tests/e2e/admin.spec.ts` (master grid + Quick Booking) and `tests/e2e/branding.spec.ts` (real file upload of logo/banner resized in Chromium, client sees them, address -> maps menu). One command starts everything via `webServer`: backend on :8100 and vite on :5183, own DB `autoslot_e2e` on the test Postgres (:15432, container `autoslot-test-pg` must be running), recreated every run by `backend/app/scripts/e2e_prepare.py` (migrations, seed, `telegram_chat_id`, real JWT -> `tests/e2e/.auth/admin.json` storageState). The script refuses to drop any DB not ending in `_e2e`. Screenshots `tests/e2e/screenshots/{ticket,admin,branding}.png`, reports and `.auth` are git-ignored (`.gitkeep` kept). vitest excludes `tests/e2e`.
@@ -1179,3 +1180,27 @@ Merged fast-forward into `main` as `60e78f1` and pushed (`origin/main` = `60e78f
 - New dev-only `DEV_FIXED_NOW` (forbidden in prod), `E2E_SEED_PROFILE` (e2e_prepare), `VIDEO_FIXED_NOW` and `E2E_VIDEO_DATABASE_URL` (video config). No migration (head `0018`), no new dependencies (ffmpeg is optional and only for `video:mp4`).
 
 **Metrics:** backend pytest **1061 passed, 0 skipped** (1046 + 15; the aiogram `RuntimeWarning` is pre-existing), frontend vitest **637** (unchanged), `tsc --noEmit` clean, `npm run build` clean, Playwright **21 passed** (regular suite, one full run after the `servers.ts` refactor), video run **2 passed**. **Not verified:** the videos on the landing page and in messengers; voice-over / music / titles (out of scope); recording on Linux / macOS (the stand uses the Windows venv path `.venv/Scripts/python.exe`, as the regular E2E already does).
+
+Merged fast-forward into `main` as `ffe6836` and pushed (`origin/main` = `ffe6836`).
+
+## 43. Sprint 3 closed (2026-10-20)
+
+All four items were accepted by the architect and the owner and are in `main` (fast-forward, pushed):
+
+| Item | Section | Commit |
+|---|---|---|
+| 1. Superadmin key rotation script (`scripts/rotate-superadmin-key.sh`) | 39 | `f348580` |
+| 2. Append-only S3 backups in KZ, 7/4/3 by prefixes + bucket lifecycle | 40 | `66cba01` |
+| 3. Bookings export to Excel (`GET /api/v1/admin/bookings/export`) | 41 | `60e78f1` |
+| 4. Playwright demo videos, dev-only frozen clock (`DEV_FIXED_NOW`) | 42 | `ffe6836` |
+
+**Final metrics (`main` @ `ffe6836`, Windows work laptop):** backend pytest **1061 passed, 0 skipped** (1 pre-existing aiogram `RuntimeWarning`), frontend vitest **637**, `tsc --noEmit` and `npm run build` clean, Playwright **21 passed** (regular suite) + **2 passed** (video scenarios, `npm run video`), Alembic head **`0018`** (no migration in Sprint 3). Sprint 3 baseline was pytest 959 + 8 skipped, vitest 628, Playwright 19.
+
+**Production is still on `e3cf5f0` (Sprint 2).** Checklist for the next deploy (`scripts/update.sh` on the server):
+1. **Image rebuild is required:** new backend dependency `xlsxwriter==3.2.9`; `update.sh` already runs `docker compose up -d --build` (and takes the `pre-update` dump first). No migration, so the rollback is `git checkout e3cf5f0 && docker compose up -d --build` (no restore needed).
+2. **No new required env variables.** Remove `BACKUP_S3_KEEP_DAYS` from the server `.env` if present (now ignored; `preflight.sh` warns). Do **not** set `DEV_FIXED_NOW` on the server: the backend refuses to start with it in `APP_ENV=prod`.
+3. **Backups (owner, with the admin key of the bucket, not from the server):** S3 bucket in a KZ region with versioning and the lifecycle JSON from `DEPLOY.md` section 7 (prefixes include the folder of `BACKUP_S3_REMOTE`, e.g. `db/daily/`); server key without delete rights; `rclone config … no_check_bucket=true`; `BACKUP_S3_REMOTE` in `.env`. Then `bash scripts/preflight.sh` (must show the append-only `[ OK ]`), `bash scripts/backup.sh`, `bash scripts/restore-drill.sh --from-s3`, `bash scripts/install-cron.sh`.
+4. **Key rotation:** after the deploy, run `bash scripts/rotate-superadmin-key.sh` once to verify it on the real backend healthcheck and the real Telegram alert; save the printed key in the password manager.
+5. **Smoke after the deploy:** "Скачать Excel" in "История" (desktop and an iPhone in Safari), open the file in Excel / Google Sheets; the `/superadmin` login with the new key.
+
+**Open follow-ups (not in Sprint 3):** a native speaker review of the new Kazakh strings (export modal and XLSX headers); the `screen` option type error in `playwright.config.ts` / `mobile-overflow.spec.ts` (pre-existing, current Playwright types no longer have it); the unused `Organization` import in `api/v1/endpoints/admin.py` (pre-existing); the video stand and the regular E2E use the Windows venv path only.
