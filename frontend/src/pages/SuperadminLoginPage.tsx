@@ -118,8 +118,9 @@ export default function SuperadminLoginPage() {
       </form>
 
       <p className="text-sm text-muted-foreground">
-        Ключ — это значение <code>SUPERADMIN_API_KEY</code> в файле <code>.env</code> на сервере. Потеряли — задайте там
-        новый: прежние входы сразу перестанут действовать.
+        Ключ — это значение <code>SUPERADMIN_API_KEY</code> в файле <code>.env</code> на сервере. Потеряли — смените его
+        на сервере командой <code>bash scripts/rotate-superadmin-key.sh</code>: прежние входы сразу перестанут
+        действовать.
       </p>
 
       {import.meta.env.DEV && (

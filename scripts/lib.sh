@@ -21,6 +21,26 @@ env_get() {
     | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
 
+# Записывает NAME=VALUE в .env: все строки NAME=… заменяются одной (на месте первой), нет такой — дописывается в конец.
+# Атомарно: временный файл в том же каталоге (права 600) и mv, поэтому оборванная запись не оставит полфайла.
+# Значение уходит в awk через окружение, а не аргументом: аргументы процесса видны всем пользователям сервера в `ps`
+# (и awk -v разбирал бы в значении обратные слэши).
+env_set() {
+  local name="$1" tmp
+  tmp="$(mktemp "$(dirname "$ENV_FILE")/.env.tmp-XXXXXX")" || return 1
+  chmod 600 "$tmp"
+  if ! ENV_SET_NAME="$name" ENV_SET_VALUE="$2" awk '
+      BEGIN { prefix = ENVIRON["ENV_SET_NAME"] "="; value = ENVIRON["ENV_SET_VALUE"] }
+      index($0, prefix) == 1 { if (!done) { print prefix value; done = 1 } next }
+      { print }
+      END { if (!done) print prefix value }
+    ' "$ENV_FILE" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  mv -f "$tmp" "$ENV_FILE"
+}
+
 BACKUP_DIR="$(env_get BACKUP_DIR)"
 BACKUP_DIR="${BACKUP_DIR:-/opt/autoslot-backups}"
 LOG="$BACKUP_DIR/backup.log"
@@ -31,6 +51,26 @@ dc() { docker compose "$@"; }
 # db_sh не читает stdin — иначе `docker compose exec` забрал бы себе ввод самого скрипта; db_sh_in читает (дамп).
 db_sh() { dc exec -T db sh -c "$1" < /dev/null; }
 db_sh_in() { dc exec -T db sh -c "$1"; }
+
+# Ждёт, пока контейнер сервиса не станет здоровым: healthy по healthcheck, а без healthcheck (dev-compose) — running.
+# 0 — готов; 1 — unhealthy, остановлен или не дождались за TIMEOUT секунд (starting, restarting после падения).
+wait_healthy() {
+  local service="$1" timeout="$2" waited=0 id state
+  while :; do
+    id="$(dc ps -q "$service" 2>/dev/null | head -n 1)"
+    if [ -n "$id" ]; then
+      state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" \
+        2>/dev/null || true)"
+      case "$state" in
+        healthy | running) return 0 ;;
+        unhealthy | exited | dead) return 1 ;;
+      esac
+    fi
+    [ "$waited" -lt "$timeout" ] || return 1
+    sleep 2
+    waited=$((waited + 2))
+  done
+}
 
 say() {
   echo "$(date '+%F %T') $*" | tee -a "$LOG"

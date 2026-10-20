@@ -1049,3 +1049,30 @@ Baseline before the sprint (work laptop, after pulling `c6add22`): pytest 942 pa
 - **Live since this release:** lazy landing / admin / superadmin / invite / reset-password chunks and lazy `admin` + `landing` dictionaries (`/b/:slug` ≈ 140 kB JS gzip); Onest with 4 subsets and preload of cyrillic, cyrillic-ext and latin; `GET /api/v1/public/{slug}` returns image links instead of base64; new `GET /api/v1/public/{slug}/logo` and `/banner` with `ETag` / `304` / `Cache-Control: public, max-age=86400`; rate limits `public_org` 60/min and `public_media` 120/min per IP; the 24 px address button.
 - **Rollback:** the schema changed (`0018`): use the command printed by `update.sh` with the dump `autoslot-2026-10-19_182829-pre-update.dump` (`git checkout <previous commit> && bash scripts/restore.sh <dump> && docker compose up -d --build`). `0018` only adds two nullable columns, so `alembic downgrade 0017` is also safe (no data loss: images stay in `logo_url` / `banner_url`).
 - **Not confirmed after the deploy:** real payload and chunk set of `/b/<slug>` in the production browser (measured only locally on `vite preview`); `ETag` / `304` and `Cache-Control` behind Caddy on the live domain (check with `curl -I` and a repeated request with `If-None-Match`); the 429 limits behind the real proxy (`TRUST_PROXY`); Playwright E2E (19) was run locally before the merge, not against production.
+
+## 39. Sprint 3, item 1: superadmin key rotation script (branch `feat/rotate-superadmin-key`, 2026-10-20)
+
+Sprint 3 spec agreed with the architect and the owner (4 items: key rotation, XLSX export, backups to S3 in KZ, Playwright demo video). This section covers item 1 only. **Decisions:** no DB table for keys, no grace window (rotation is the "log out everywhere" button, the old key must die at once), the key is never sent to Telegram (Telegram chats are not end-to-end and a leaked bot token would leak the key too).
+
+### 1. `scripts/rotate-superadmin-key.sh [--yes]`
+- Without `--yes` asks for confirmation; without `--yes` and without a TTY refuses (exit 2). Unknown argument: exit 2. Missing / read-only `.env` or no `backend` service in `docker compose config`: exit 1, nothing changed.
+- Flow: copy of `.env` (`.env.rotate-XXXXXX`, mode 600) -> `openssl rand -hex 32` (kept only in a shell variable) -> `env_set SUPERADMIN_API_KEY` -> `docker compose up -d --no-deps backend` -> `wait_healthy backend $ROTATE_HEALTH_TIMEOUT` (default 90 s).
+- Success: the copy is deleted, the key is printed **once to stdout** (not via `say`/`tee`, so not in `backup.log`); `backup.log` and the Telegram alert get only the fact `ключ суперадмина сменён (<user>@<host>)`.
+- Failure (compose error, `unhealthy` / `exited`, still `starting` at the timeout, Ctrl+C): the previous `.env` is moved back byte for byte, `up -d --no-deps backend` runs again with it, line in `backup.log`, alert "смена ключа суперадмина не удалась…", exit 1. The unapplied key is never printed.
+- `docker compose restart` would keep the old environment; only `up -d` re-reads `.env`. `--no-deps`: db and migrate are not touched. Downtime = backend start (Caddy answers 502 meanwhile; Telegram retries the webhook). All `/superadmin` cookie sessions die at once (key fingerprint `kfp`, `core/security.py`); Bearer scripts must switch to the new key.
+
+### 2. `scripts/lib.sh`
+- `env_set NAME VALUE`: all `NAME=` lines collapse into one at the first position (appended if missing); temp file in the same directory (mode 600) + `mv`, so a broken write never leaves half a file. The value reaches `awk` through the environment (`ENVIRON`), not argv: argv is visible to every user in `ps`, and `awk -v` would interpret backslashes. Comment lines (`# NAME=`) and `NAME_OTHER=` are untouched.
+- `wait_healthy SERVICE TIMEOUT`: `docker inspect` of the service container; `healthy`, or `running` when the container has no healthcheck (dev compose) -> 0; `unhealthy` / `exited` / `dead` -> 1 at once; otherwise polls every 2 s until the timeout.
+
+### 3. Docs
+- `docs/MANUAL_FOR_FOUNDER.md`: new subsection "Как сменить ключ" (one command instead of `nano .env`). `DEPLOY.md` (Superadmin API): rotation paragraph. `/superadmin/login` hint (`SuperadminLoginPage.tsx`) names the script.
+
+### 4. Tests
+- New `tests/test_rotate_key.py` (14, bash with stubbed `docker` / `openssl` / `curl` and a logging wrapper around the real `awk`): other `.env` lines unchanged byte for byte, no leftover temp files; only `compose up -d --no-deps backend`, never `restart`; the key appears once in stdout and **not** in `backup.log`, the alert or the argv of any child process; append when the line is missing; `running` without healthcheck is ready; `unhealthy`, timeout and a failed `up` restore the old `.env` (second `up` sees the old key); refusals before any change; `env_set` keeps special characters literally and collapses duplicates; both docs mention the script.
+- New `tests/bash_support.py` `find_bash()`: Git Bash in `Program Files`, in `%LOCALAPPDATA%\Programs\Git` (installed without admin rights, as on this laptop) or next to `git` from `PATH`; never WSL `System32\bash.exe`. `tests/test_disk_check.py` uses it now: its 8 tests were **always skipped on this laptop** before (only `Program Files` was checked) and now run and pass.
+
+### Env / flags / migrations
+- New optional `ROTATE_HEALTH_TIMEOUT` (script only, default 90). No backend env, no endpoints, no migration (head stays `0018`), no new dependencies. CI `bash -n scripts/*.sh` covers the new script.
+
+**Metrics:** backend pytest **981 passed, 0 skipped** (was 959 passed + 8 skipped: +14 new, +8 no longer skipped; the one aiogram `RuntimeWarning` in `test_telegram.py` is pre-existing), frontend vitest **628** (unchanged), `tsc --noEmit` clean, `bash -n scripts/*.sh` clean. Playwright E2E (19) not re-run (no UI flow changed, only one hint text on `/superadmin/login`, not pinned by any test). **Not verified:** the script on the real VPS (`docker inspect` health of the prod backend, the real Telegram alert) — run `bash scripts/rotate-superadmin-key.sh` on the server after deploying.

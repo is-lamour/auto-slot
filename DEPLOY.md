@@ -108,6 +108,8 @@ docker compose run --rm backend python -m app.scripts.seed --slug my-sto --name 
 
 В `.env` задайте `SUPERADMIN_API_KEY` (не короче 32 символов, `openssl rand -hex 32`) и перезапустите backend. Без ключа эндпоинт отвечает 404.
 
+**Смена ключа:** `bash scripts/rotate-superadmin-key.sh` (или `--yes` без вопроса). Скрипт генерирует ключ, атомарно заменяет строку в `.env` (права 600), выполняет `docker compose up -d --no-deps backend` и ждёт `healthy` (до 90 с, `ROTATE_HEALTH_TIMEOUT`). Ключ печатается один раз в терминал, в `backup.log` и Telegram уходит только факт смены (`пользователь@хост`). Если backend не поднялся, прежний `.env` возвращается, backend пересоздаётся с ним, а в чат уходит алерт. `docker compose restart` для смены ключа не подходит: он перезапускает контейнер со старым окружением. Все сессии `/superadmin` гаснут сразу (в cookie лежит отпечаток ключа); Bearer-скрипты нужно перевести на новый ключ.
+
 ```bash
 curl -sS -X POST https://<домен>/api/v1/superadmin/organizations \
   -H "Authorization: Bearer $SUPERADMIN_API_KEY" -H "Content-Type: application/json" \

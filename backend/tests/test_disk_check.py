@@ -1,18 +1,17 @@
 """scripts/lib.sh: check_disk останавливает операцию при нехватке места и шлёт алерт; update.sh чистит кэш сборки."""
 
 import os
-import shutil
 import stat
 import subprocess
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-GIT_BASH = Path(r"C:\Program Files\Git\bin\bash.exe")
-BASH = str(GIT_BASH) if GIT_BASH.exists() else shutil.which("bash")
+from tests.bash_support import BASH
 
-pytestmark = pytest.mark.skipif(BASH is None or os.name == "nt" and not GIT_BASH.exists(), reason="нужен bash")
+ROOT = Path(__file__).resolve().parents[2]
+
+pytestmark = pytest.mark.skipif(BASH is None, reason="нужен bash (на Windows — Git Bash)")
 
 GB = 1024 * 1024  # КБ в ГБ (df -Pk считает в КБ)
 
