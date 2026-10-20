@@ -3,7 +3,9 @@
 #
 #   bash scripts/preflight.sh
 #
-# Ничего не меняет и не запускает. Печатает по строке на проверку:
+# На сервере ничего не меняет и не запускает. В хранилище бэкапов (если задан BACKUP_S3_REMOTE) пишет пробный файл
+# <папка>/daily/.preflight-probe и пробует его удалить: удаление должно быть ЗАПРЕЩЕНО (ключ append-only).
+# Файл остаётся в хранилище, его уберёт правило lifecycle для daily/. Печатает по строке на проверку:
 #   [ OK ]  — в порядке      [WARN]  — запуск возможен, но обратите внимание      [FAIL]  — запускать нельзя
 # Код возврата не 0, если есть хотя бы один FAIL.
 set -uo pipefail
@@ -135,6 +137,21 @@ if [ -n "$REMOTE" ] && have rclone; then
   else
     bad "хранилище $REMOTE недоступно (rclone config; rclone lsf $REMOTE)"
   fi
+  # Append-only: ключ сервера должен уметь записать копию, но не удалить её. Иначе взлом сервера или ошибка
+  # в скрипте сотрут и все копии вне его
+  PROBE="$REMOTE/daily/.preflight-probe"
+  if printf 'autoslot preflight %s %s\n' "$(hostname)" "$(date '+%F %T')" | rclone rcat "$PROBE" > /dev/null 2>&1; then
+    if rclone deletefile "$PROBE" > /dev/null 2>&1; then
+      bad "ключ rclone может УДАЛЯТЬ копии в $REMOTE: выдайте ему только запись и чтение (DEPLOY.md, раздел 7)"
+    else
+      ok "ключ rclone пишет в $REMOTE/daily, но удалить копию не может (append-only)"
+    fi
+  else
+    bad "не удалось записать пробный файл $PROBE — backup.sh не сможет выгрузить копию"
+  fi
+fi
+if [ -n "$(env_get BACKUP_S3_KEEP_DAYS)" ]; then
+  warn "BACKUP_S3_KEEP_DAYS больше не используется: срок хранения копий в S3 задают правила lifecycle бакета (DEPLOY.md, раздел 7). Уберите строку из $ENV_FILE"
 fi
 CHAT="$(env_get ALERT_TELEGRAM_CHAT_ID)"
 if [ -n "$TOKEN" ] && [ -n "$CHAT" ]; then

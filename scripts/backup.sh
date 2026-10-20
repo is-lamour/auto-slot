@@ -6,12 +6,17 @@
 # Настройки — в .env или переменными окружения:
 #   BACKUP_S3_REMOTE     куда выгружать: <remote rclone>:<бакет>/<папка>, например autoslot-s3:autoslot-backups/db
 #   BACKUP_PASSPHRASE    пароль шифрования копии для S3 (gpg, AES-256). Хранить ещё и ВНЕ сервера
-#   BACKUP_S3_KEEP_DAYS  сколько дней хранить копии в S3      (по умолчанию 30)
 #   BACKUP_DIR           куда складывать локальные дампы      (по умолчанию /opt/autoslot-backups)
 #   BACKUP_KEEP_DAYS     сколько дней хранить локальные дампы (по умолчанию 14)
 #   BACKUP_MIN_BYTES     дамп меньше этого — ошибка           (по умолчанию 10240)
 #
 # Локальный дамп лежит нешифрованным (права 600): им откатывают обновление. В S3 уходит только шифрованная копия.
+#
+# Копии в S3 раскладываются по префиксам (ротация 7/4/3): каждый день — в daily/, по воскресеньям ещё и в weekly/,
+# первого числа — ещё и в monthly/. Скрипт в хранилище ничего не удаляет: у ключа rclone нет права на удаление
+# (append-only), а старые копии убирают правила lifecycle бакета (DEPLOY.md, раздел 7). Взлом сервера или ошибка
+# в скрипте не сотрут копии вне его.
+#
 # Код возврата не 0 = полноценного бэкапа НЕТ: строка «ОШИБКА» в backup.log и алерт в Telegram.
 #
 # Локальный режим: пока BACKUP_S3_REMOTE пуст, дамп остаётся только на сервере (с той же ротацией) — это строка
@@ -24,7 +29,6 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 KEEP_DAYS="$(env_get BACKUP_KEEP_DAYS)"; KEEP_DAYS="${KEEP_DAYS:-14}"
-S3_KEEP_DAYS="$(env_get BACKUP_S3_KEEP_DAYS)"; S3_KEEP_DAYS="${S3_KEEP_DAYS:-30}"
 MIN_BYTES="$(env_get BACKUP_MIN_BYTES)"; MIN_BYTES="${MIN_BYTES:-10240}"
 REMOTE="$(env_get BACKUP_S3_REMOTE)"; REMOTE="${REMOTE%/}"
 PASSPHRASE="$(env_get BACKUP_PASSPHRASE)"
@@ -61,35 +65,45 @@ mv "$TMP" "$FINAL"
 chmod 600 "$FINAL"
 
 # 4. Копия вне сервера: шифруем и выгружаем в S3. Дамп на том же диске не спасёт при потере VPS
+
+# Выгружает файл в DEST/NAME и убеждается, что он лежит в хранилище и того же размера. Ничего не удаляет
+upload_one() {
+  local src="$1" dest="$2" name="$3" local_size remote_size
+  rclone copyto "$src" "$dest/$name" || { echo "rclone не смог выгрузить копию в $dest"; return 1; }
+  local_size="$(stat -c %s "$src")"
+  remote_size="$(rclone lsf --format s --files-only --include "$name" "$dest" | head -n 1)"
+  [ "$remote_size" = "$local_size" ] \
+    || { echo "копия в $dest не найдена или другого размера (${remote_size:-нет файла} вместо $local_size)"; return 1; }
+}
+
 upload() {
   [ -n "$REMOTE" ] || { echo "не задан BACKUP_S3_REMOTE"; return 1; }
   [ -n "$PASSPHRASE" ] || { echo "не задан BACKUP_PASSPHRASE"; return 1; }
-  local name
+  local name prefix prefixes
   name="$(basename "$ENCRYPTED")"
   gpg --batch --yes --quiet --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 \
     --symmetric --cipher-algo AES256 --output "$ENCRYPTED" "$FINAL" 3<<<"$PASSPHRASE" \
     || { echo "gpg не смог зашифровать дамп"; return 1; }
-  rclone copyto "$ENCRYPTED" "$REMOTE/$name" \
-    || { echo "rclone не смог выгрузить копию в $REMOTE"; return 1; }
-  # Убеждаемся, что файл действительно лежит в хранилище и того же размера
-  local local_size remote_size
-  local_size="$(stat -c %s "$ENCRYPTED")"
-  remote_size="$(rclone lsf --format s --files-only --include "$name" "$REMOTE" | head -n 1)"
-  [ "$remote_size" = "$local_size" ] \
-    || { echo "копия в $REMOTE не найдена или другого размера ($remote_size вместо $local_size)"; return 1; }
+  # Страховочным дампам (pre-*) хватает daily/: в недельный и месячный ряд идут только плановые
+  prefixes="daily"
+  [[ "$LABEL" == pre-* ]] || prefixes="$(gfs_prefixes "${STAMP:0:10}")"
+  # Отдельная выгрузка в каждый префикс, а не серверное копирование: ключу хватает права на запись
+  for prefix in $prefixes; do
+    upload_one "$ENCRYPTED" "$REMOTE/$prefix" "$name" || return 1
+  done
   rm -f "$ENCRYPTED"
-  # Старые копии в S3 удаляем только после успешной новой
-  rclone delete --min-age "${S3_KEEP_DAYS}d" --include 'autoslot-*.dump.gpg' "$REMOTE" \
-    || echo "$(date '+%F %T') предупреждение: не удалось удалить старые копии в $REMOTE" >> "$LOG"
+  echo "$prefixes"
 }
 
-OFFSITE="выгружен в $REMOTE"
 if [ -z "$REMOTE" ] && [[ "$LABEL" != pre-* ]]; then
   # Локальный режим: хранилище ещё не подключено. Это не сбой бэкапа, поэтому без алерта и с кодом 0;
   # о том, что копий вне сервера нет, раз в неделю напоминает restore-drill.sh
   say "WARN: BACKUP_S3_REMOTE не задан — копия только на этом сервере, при его потере бэкапа не будет"
   OFFSITE="только локально"
-elif ! REASON="$(upload 2>&1)"; then
+elif REASON="$(upload 2>&1)"; then
+  # Последняя строка вывода upload — префиксы, куда легла копия
+  OFFSITE="выгружен в $REMOTE ($(echo "$REASON" | tail -n 1 | sed 's/ /, /g'))"
+else
   rm -f "$ENCRYPTED"
   REASON="$(echo "$REASON" | tail -n 1)"
   case "$LABEL" in

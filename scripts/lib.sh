@@ -158,6 +158,15 @@ stop_app_services() {
   done
 }
 
+# Префиксы S3 для копии от даты ГГГГ-ММ-ДД (ротация 7/4/3): daily — всегда, weekly — в воскресенье, monthly — 1-го числа.
+# Сколько копий в каждом префиксе живёт, решают правила lifecycle бакета, а не скрипты (DEPLOY.md, раздел 7)
+gfs_prefixes() {
+  local prefixes="daily"
+  [ "$(date -d "$1" +%u)" = 7 ] && prefixes="$prefixes weekly"
+  [ "${1:8:2}" = 01 ] && prefixes="$prefixes monthly"
+  echo "$prefixes"
+}
+
 # Расшифровка копии из S3: пароль из BACKUP_PASSPHRASE передаётся через отдельный дескриптор, не аргументом
 gpg_decrypt() {
   local src="$1" dst="$2" pass

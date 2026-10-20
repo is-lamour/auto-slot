@@ -1076,3 +1076,37 @@ Sprint 3 spec agreed with the architect and the owner (4 items: key rotation, XL
 - New optional `ROTATE_HEALTH_TIMEOUT` (script only, default 90). No backend env, no endpoints, no migration (head stays `0018`), no new dependencies. CI `bash -n scripts/*.sh` covers the new script.
 
 **Metrics:** backend pytest **981 passed, 0 skipped** (was 959 passed + 8 skipped: +14 new, +8 no longer skipped; the one aiogram `RuntimeWarning` in `test_telegram.py` is pre-existing), frontend vitest **628** (unchanged), `tsc --noEmit` clean, `bash -n scripts/*.sh` clean. Playwright E2E (19) not re-run (no UI flow changed, only one hint text on `/superadmin/login`, not pinned by any test). **Not verified:** the script on the real VPS (`docker inspect` health of the prod backend, the real Telegram alert) — run `bash scripts/rotate-superadmin-key.sh` on the server after deploying.
+
+Merged fast-forward into `main` as `f348580` and pushed (`origin/main` = `f348580`).
+
+## 40. Sprint 3, item 2: backups to S3 in KZ, append-only key, 7/4/3 rotation by prefixes (branch `feat/backup-s3-gfs`, 2026-10-20)
+
+**Decisions (agreed):** S3-compatible storage with a region in Kazakhstan (Yandex Cloud KZ / PS.kz) — the dumps hold personal data of clients; bucket **with versioning**; the server's rclone key may write and read but **not delete** (`PutObject`, `GetObject`, `ListBucket`); retention 7 daily / 4 weekly / 3 monthly is enforced by **bucket lifecycle rules**, never by the scripts. A hacked server or a script bug can no longer wipe the off-site copies; versioning covers overwrites, which `PutObject` still allows.
+
+### 1. `scripts/backup.sh`
+- `rclone delete` and `BACKUP_S3_KEEP_DAYS` removed: the script deletes nothing in S3 (an old `BACKUP_S3_KEEP_DAYS` in `.env` is ignored).
+- The encrypted copy is uploaded with a separate `rclone copyto` into each prefix of `gfs_prefixes "${STAMP:0:10}"`: `<folder>/daily/` always, `weekly/` on Sundays, `monthly/` on the 1st (no server-side copy, so no `CopyObject` right is needed). `upload_one SRC DEST NAME` verifies every copy with `rclone lsf --format s` (size must match). Any failed prefix (also weekly or monthly after daily succeeded) = error, alert, exit 1. `pre-*` dumps go to `daily/` only; their upload failure stays a warning (as before).
+- The OK line names the prefixes: `выгружен в <remote> (daily, weekly)`. Local retention (`BACKUP_KEEP_DAYS`, 14) and the local mode without `BACKUP_S3_REMOTE` are unchanged.
+
+### 2. `scripts/lib.sh`
+- `gfs_prefixes YYYY-MM-DD` -> `daily`, `daily weekly`, `daily monthly` or `daily weekly monthly` (`date -d … +%u` = 7, day `01`).
+
+### 3. `scripts/restore-drill.sh --from-s3`
+- Takes the latest copy from `<folder>/daily/`; if `daily/` is empty or does not exist yet (right after the switch), falls back to the folder root (copies of the old scheme). Neither -> error with alert. Freshness check (36 h) unchanged: a stale `daily/` is still an error even if the root has something newer.
+
+### 4. `scripts/preflight.sh`
+- Writes the probe `<folder>/daily/.preflight-probe` (`rclone rcat`) and tries `rclone deletefile` on it: delete succeeded -> `[FAIL]` "ключ rclone может УДАЛЯТЬ копии"; denied -> `[ OK ] … append-only`; probe not written -> `[FAIL]`. The probe stays and expires by the `daily` lifecycle rule. `BACKUP_S3_KEEP_DAYS` set -> `[WARN]` obsolete. The script header now says it writes to the bucket.
+
+### 5. Docs and env
+- `DEPLOY.md` section 7: the 7/4/3 scheme; bucket requirements (versioning, append-only key: Yandex Cloud role `storage.uploader` on the bucket only, or a bucket policy JSON for other providers); lifecycle JSON with prefixes **including the folder** of `BACKUP_S3_REMOTE` (`db/daily/` 8 days, `db/weekly/` 29, `db/monthly/` 93 — one day of slack each because lifecycle runs once a day; `NoncurrentVersionExpiration` 30 days; `db/autoslot-` 30 days = automatic one-time cleanup of the old root copies; abort incomplete multipart uploads after 1 day); `aws s3api put-bucket-versioning` / `put-bucket-lifecycle-configuration` run with the **owner's admin key, not from the server**; `rclone config … no_check_bucket=true`; optional immediate cleanup of the root with the admin remote; download path `db/daily/…`, `--s3-version-at` for an overwritten copy. Section 2 (rclone remote) points to it.
+- `.env.prod.example`: `BACKUP_S3_KEEP_DAYS` removed, comments on versioning / append-only / prefixes.
+
+### 6. Tests
+- New `tests/test_backup_script.py` (27, bash): S3 = a local directory behind an `rclone` stub (`copyto`, `lsf`, `rcat`, `deletefile`, `delete`; failure / short upload / "can delete" switches); stubs for `docker`, `gpg`, `df`, `curl`; a `date` wrapper fakes only the backup stamp, so Sundays and the 1st are tested on fixed dates. Covers: `gfs_prefixes` (5 dates); copies land in exactly the expected prefixes (4 dates); no delete-like rclone command ever runs and old copies survive even with `BACKUP_S3_KEEP_DAYS=1`; size mismatch, failed daily, failed weekly after daily succeeded, gpg failure; `pre-update` only in `daily/` even on Sunday the 1st, its failure is a warning; local mode makes no rclone calls; drill: latest from `daily/` (wins over a newer root copy), fallback to root, no copies, stale daily; preflight: append-only OK, deletable FAIL, probe not written FAIL, obsolete-variable WARN; `DEPLOY.md` / `.env.prod.example` contents.
+- **Mutation check:** with `backup.sh` and `restore-drill.sh` from `main` 12 of these tests fail (the other 15 test behaviour that must hold on both versions).
+- `tests/bash_support.py`: shared `write_stub` and `STUB_PRELUDE` (also remembers the real `date`); `test_rotate_key.py` uses them.
+
+### Env / flags / migrations
+- Removed: `BACKUP_S3_KEEP_DAYS`. No new variables, no backend or compose changes, no migration (head `0018`), no new dependencies.
+
+**Metrics:** backend pytest **1008 passed, 0 skipped** (981 + 27; the aiogram `RuntimeWarning` is pre-existing), `bash -n scripts/*.sh` clean. Frontend not touched (vitest **628** carried over from section 39, not re-run). Playwright (19) not re-run (no UI change). **Not verified (needs the owner on the real provider):** bucket versioning and lifecycle actually applied; the append-only key really denies `deletefile` (`preflight.sh` shows it); `backup.sh` + `restore-drill.sh --from-s3` against the real bucket; the exact Yandex Cloud KZ endpoint and the `storage.uploader` scope; `install-cron.sh` re-run after `BACKUP_S3_REMOTE` is set.

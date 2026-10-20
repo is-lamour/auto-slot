@@ -6,6 +6,7 @@ Git for Windows ставится и в Program Files, и (без прав адм
 
 import os
 import shutil
+import stat
 from pathlib import Path
 
 
@@ -23,3 +24,16 @@ def find_bash() -> str | None:
 
 
 BASH = find_bash()
+
+# Начало команды bash для тестов: настоящие awk и date запоминаются до подмены PATH (их обёртки можно положить
+# в заглушки), каталог заглушек STUB_DIR встаёт первым в PATH. cygpath переводит C:/... в /c/... для Git Bash
+STUB_PRELUDE = (
+    'REAL_AWK="$(command -v awk)"; REAL_DATE="$(command -v date)"; export REAL_AWK REAL_DATE; '
+    'export PATH="$(cygpath -u "$STUB_DIR" 2>/dev/null || echo "$STUB_DIR"):$PATH"; '
+)
+
+
+def write_stub(path: Path, body: str) -> None:
+    """Исполняемая bash-заглушка команды (LF: с CRLF bash её не выполнит)."""
+    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8", newline="\n")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)

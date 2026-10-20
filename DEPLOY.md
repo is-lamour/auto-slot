@@ -75,7 +75,7 @@ echo "BACKUP_PASSPHRASE=$(openssl rand -base64 32)"
 
 **Все секреты из `.env` сохраните в менеджере паролей.** Особенно `BACKUP_PASSPHRASE`: если сервер потерян, без этого пароля копии из S3 не расшифровать.
 
-Хранилище бэкапов: `rclone config` → новый remote типа `s3` (провайдер `Other`, ключи и endpoint — из панели хостинга), назовите его, например, `autoslot-s3`. В `.env`: `BACKUP_S3_REMOTE=autoslot-s3:<бакет>/db`. Проверка: `rclone lsf autoslot-s3:<бакет>`.
+Хранилище бэкапов: `rclone config` → новый remote типа `s3` (провайдер `Other`, `no_check_bucket=true`, ключи и endpoint — из панели хостинга), назовите его, например, `autoslot-s3`. В `.env`: `BACKUP_S3_REMOTE=autoslot-s3:<бакет>/db`. Проверка: `rclone lsf autoslot-s3:<бакет>`. Бакет — с версионированием, ключ сервера — без права удаления, lifecycle 7/4/3 (раздел 7).
 
 ### Проверка сервера перед запуском
 
@@ -179,23 +179,69 @@ git checkout <ПРЕЖНИЙ_КОММИТ> && bash scripts/restore.sh /opt/autos
 Бэкап делает `scripts/backup.sh`:
 
 1. Дамп (формат custom) пишется во временный файл и проверяется: `pg_dump` завершился без ошибки, файл не меньше 10 КБ, `pg_restore --list` читает его и видит таблицу `bookings`.
-2. Копия шифруется (`gpg`, AES-256, пароль `BACKUP_PASSPHRASE`) и выгружается через `rclone` в `BACKUP_S3_REMOTE`; скрипт сверяет, что файл появился в хранилище и того же размера.
-3. Старые файлы удаляются **только после** успешного нового: локальные дампы старше 14 дней, копии в S3 старше 30 дней.
+2. Копия шифруется (`gpg`, AES-256, пароль `BACKUP_PASSPHRASE`) и выгружается через `rclone` в `BACKUP_S3_REMOTE` по схеме **7/4/3**: каждый день — в `<папка>/daily/`, по воскресеньям ещё и в `weekly/`, 1-го числа ещё и в `monthly/` (отдельная выгрузка в каждый префикс). Для каждой копии скрипт сверяет, что файл появился в хранилище и того же размера. Страховочные дампы `pre-update` / `pre-restore` уходят только в `daily/`.
+3. Локальные дампы старше 14 дней удаляются **только после** успешного нового. **В S3 скрипт ничего не удаляет:** у ключа сервера нет права на удаление, старые копии убирают правила lifecycle бакета (ниже). Взлом сервера или ошибка в скрипте не сотрут копии вне его.
 
 Локальный дамп лежит нешифрованным с правами 600 — им откатывают обновление. В S3 уходит только шифрованная копия. При любой ошибке — код возврата не 0, строка `ОШИБКА` в `/opt/autoslot-backups/backup.log` и **алерт в Telegram**. Если хранилище задано, а выгрузка не удалась, это ошибка (исключение — страховочные дампы `pre-update` и `pre-restore`: им достаточно локального файла).
 
 **Локальный режим (S3 ещё не подключён).** Пока `BACKUP_S3_REMOTE` пуст, `backup.sh` сохраняет только локальный дамп с той же ротацией (14 дней, `BACKUP_KEEP_DAYS`), пишет в лог строку `WARN` и завершается с кодом 0, без алерта. Воскресная проверка в cron в этом режиме разворачивает последний локальный дамп и присылает в Telegram напоминание, что копий вне сервера нет. Это временный режим: дамп лежит на одном диске с базой и при потере сервера пропадает вместе с ней.
 
-**Подключение S3.** Хранилище — в Казахстане (см. раздел 0). Ключи доступа, endpoint и бакет возьмите в панели провайдера:
+**Подключение S3.** Хранилище — в Казахстане (см. раздел 0): в дампах телефоны и имена клиентов, это персональные данные. Подходит любой S3-совместимый сервис с регионом в РК (Яндекс Облако, регион Казахстан; PS.kz и др.). Требования к бакету:
+
+1. **Версионирование включено.** Без удаления ключ сервера всё ещё может *перезаписать* объект; с версионированием прежняя версия остаётся.
+2. **Ключ сервера — только запись и чтение, без удаления** (append-only). Нужны `PutObject`, `GetObject`, `ListBucket`; не нужны и не выдаются `DeleteObject`, `DeleteObjectVersion`, `PutBucketPolicy`, `PutLifecycleConfiguration`, `PutBucketVersioning`.
+   - Яндекс Облако: отдельный сервисный аккаунт с ролью `storage.uploader` **только на этот бакет** (загрузка и чтение без удаления — сверьте с документацией роли), статический ключ доступа этого аккаунта — в `rclone config`.
+   - Другой S3-провайдер: отдельный пользователь и политика бакета (формат `Principal` у каждого провайдера свой):
+
+     ```json
+     {
+       "Version": "2012-10-17",
+       "Statement": [{
+         "Effect": "Allow",
+         "Principal": { "<тип>": "<id пользователя бэкапов>" },
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:ListBucket"],
+         "Resource": ["arn:aws:s3:::<бакет>", "arn:aws:s3:::<бакет>/*"]
+       }]
+     }
+     ```
+
+3. **Правила lifecycle** держат 7 ежедневных, 4 недельных и 3 месячных копии. Префиксы включают папку из `BACKUP_S3_REMOTE` (ниже — `db`). Сроки на день больше 7 / 28 / 92: lifecycle проходит раз в сутки, запас гарантирует нужное число копий. С версионированием истёкшая копия сначала становится прежней версией и удаляется через `NoncurrentDays`. Правило `db/autoslot-` за 30 дней уберёт копии прежней схемы из корня папки (разовая очистка, ничего запускать не нужно):
+
+   ```json
+   {
+     "Rules": [
+       { "ID": "daily-7",   "Status": "Enabled", "Filter": { "Prefix": "db/daily/" },   "Expiration": { "Days": 8 },  "NoncurrentVersionExpiration": { "NoncurrentDays": 30 } },
+       { "ID": "weekly-4",  "Status": "Enabled", "Filter": { "Prefix": "db/weekly/" },  "Expiration": { "Days": 29 }, "NoncurrentVersionExpiration": { "NoncurrentDays": 30 } },
+       { "ID": "monthly-3", "Status": "Enabled", "Filter": { "Prefix": "db/monthly/" }, "Expiration": { "Days": 93 }, "NoncurrentVersionExpiration": { "NoncurrentDays": 30 } },
+       { "ID": "legacy-root", "Status": "Enabled", "Filter": { "Prefix": "db/autoslot-" }, "Expiration": { "Days": 30 }, "NoncurrentVersionExpiration": { "NoncurrentDays": 30 } },
+       { "ID": "abort-multipart", "Status": "Enabled", "Filter": { "Prefix": "" }, "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 } }
+     ]
+   }
+   ```
+
+Версионирование и lifecycle включаются **админским** ключом владельца бакета — в консоли провайдера или `aws` CLI с вашего компьютера, не с сервера (у ключа сервера на это прав нет):
 
 ```bash
-rclone config create autoslot-s3 s3 provider=Other \
+aws --endpoint-url https://<endpoint> s3api put-bucket-versioning --bucket <бакет> --versioning-configuration Status=Enabled
+aws --endpoint-url https://<endpoint> s3api put-bucket-lifecycle-configuration --bucket <бакет> --lifecycle-configuration file://lifecycle.json
+aws --endpoint-url https://<endpoint> s3api get-bucket-lifecycle-configuration --bucket <бакет>   # проверить
+```
+
+Затем на сервере (ключ — append-only из п. 2; `no_check_bucket=true`: rclone не пытается создать бакет, на это у ключа нет прав):
+
+```bash
+rclone config create autoslot-s3 s3 provider=Other no_check_bucket=true \
   access_key_id=<КЛЮЧ> secret_access_key=<СЕКРЕТ> endpoint=https://<endpoint-провайдера> acl=private
 rclone lsf autoslot-s3:<бакет>                                      # доступ есть
 # в .env:  BACKUP_S3_REMOTE=autoslot-s3:<бакет>/db
+bash scripts/preflight.sh                                           # «удалить копию не может (append-only)» — [ OK ]
 bash scripts/backup.sh && bash scripts/restore-drill.sh --from-s3   # вся цепочка: выгрузка, скачивание, расшифровка
 bash scripts/install-cron.sh                                        # переставит воскресную проверку на копию из S3
 ```
+
+`preflight.sh` пишет пробный файл `db/daily/.preflight-probe` и пробует его удалить: если удаление прошло, это `[FAIL]` — у ключа лишние права. Пробный файл уберёт правило `daily-7`.
+
+Хотите убрать старые копии из корня папки сразу, не дожидаясь `legacy-root`: **после** первой копии в `daily/` и успешного `restore-drill.sh --from-s3` выполните с админским remote, не с ключом сервера: `rclone delete --max-depth 1 --include 'autoslot-*.dump.gpg' <админ-remote>:<бакет>/db`.
 
 Каталог `/opt/autoslot-backups` должен принадлежать пользователю, от которого идут бэкапы. Если его нет или он чужой, скрипты ничего не делают и печатают готовую команду `sudo mkdir … && sudo chown … && sudo chmod 700 …`.
 
@@ -212,7 +258,7 @@ bash scripts/install-cron.sh
 
 Она ставит в `crontab` ежедневный бэкап в 03:30 и учебное восстановление по воскресеньям в 04:30 (время — по часам сервера): из S3, а пока `BACKUP_S3_REMOTE` не задан — из последнего локального дампа. После подключения S3 запустите её ещё раз. Убрать: `bash scripts/install-cron.sh --remove`.
 
-Настройки — в `.env`: `BACKUP_S3_REMOTE`, `BACKUP_PASSPHRASE`, `BACKUP_S3_KEEP_DAYS` (30), `BACKUP_KEEP_DAYS` (14), `BACKUP_DIR`, `BACKUP_MIN_BYTES`, `BACKUP_MAX_AGE_HOURS` (36, см. ниже). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
+Настройки — в `.env`: `BACKUP_S3_REMOTE`, `BACKUP_PASSPHRASE`, `BACKUP_KEEP_DAYS` (14, только локальные дампы), `BACKUP_DIR`, `BACKUP_MIN_BYTES`, `BACKUP_MAX_AGE_HOURS` (36, см. ниже). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
 
 ### Учебное восстановление
 
@@ -227,7 +273,7 @@ bash scripts/restore-drill.sh --from-s3  # скачать последнюю к�
 
 ### Восстановление
 
-Из локального дампа или из копии в S3 (скачайте её: `rclone copy autoslot-s3:<бакет>/db/<файл>.dump.gpg .`):
+Из локального дампа или из копии в S3 (скачайте её: `rclone copy autoslot-s3:<бакет>/db/daily/<файл>.dump.gpg .`; копии старше недели — в `weekly/` и `monthly/`). Если копию перезаписали, прежнюю версию из версионированного бакета достаёт `rclone copy --s3-version-at "<дата и время до перезаписи>" …`:
 
 ```bash
 bash scripts/restore.sh /opt/autoslot-backups/autoslot-ДАТА_ВРЕМЯ.dump

@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.bash_support import BASH
+from tests.bash_support import BASH, STUB_PRELUDE
+from tests.bash_support import write_stub as _stub
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = (ROOT / "scripts/rotate-superadmin-key.sh").as_posix()
@@ -47,11 +48,6 @@ esac
 """
 
 
-def _stub(path: Path, body: str) -> None:
-    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8", newline="\n")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-
-
 class Env:
     def __init__(self, tmp_path: Path, env_text: str | None = ENV_TEXT):
         self.tmp = tmp_path
@@ -81,12 +77,8 @@ class Env:
             "ROTATE_HEALTH_TIMEOUT": "0",
             **(extra_env or {}),
         }
-        prelude = (
-            'REAL_AWK="$(command -v awk)"; export REAL_AWK; '
-            'export PATH="$(cygpath -u "$STUB_DIR" 2>/dev/null || echo "$STUB_DIR"):$PATH"; '
-        )
         return subprocess.run(
-            [BASH, "-c", prelude + command, "bash", *args],
+            [BASH, "-c", STUB_PRELUDE + command, "bash", *args],
             env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
         )
 

@@ -2,7 +2,7 @@
 # Учебное восстановление: доказывает, что из бэкапа действительно можно поднять базу. Боевую БД не трогает.
 #
 #   bash scripts/restore-drill.sh            # последний локальный дамп
-#   bash scripts/restore-drill.sh --from-s3  # последняя копия из S3: скачать, расшифровать, развернуть
+#   bash scripts/restore-drill.sh --from-s3  # последняя копия из S3 (daily/): скачать, расшифровать, развернуть
 #
 # Проверяет заодно свежесть бэкапа: если последний дамп старше BACKUP_MAX_AGE_HOURS (по умолчанию 36),
 # значит ежедневный бэкап перестал выполняться — это ошибка с алертом, даже если сам дамп исправен.
@@ -45,13 +45,20 @@ trap 'fail "прервано (строка $LINENO)"' ERR
 # 1. Берём последний бэкап. Имена начинаются с даты и времени, поэтому сортировка по имени = по возрасту
 if [ "$FROM_S3" -eq 1 ]; then
   [ -n "$REMOTE" ] || fail "не задан BACKUP_S3_REMOTE"
-  NAME="$(rclone lsf --files-only --include 'autoslot-*.dump.gpg' "$REMOTE" | sort | tail -n 1)" \
-    || fail "не удалось получить список копий в $REMOTE"
-  [ -n "$NAME" ] || fail "в $REMOTE нет ни одной копии autoslot-*.dump.gpg"
-  rclone copyto "$REMOTE/$NAME" "$WORK/$NAME" || fail "не удалось скачать $NAME из $REMOTE"
+  latest_copy() { rclone lsf --files-only --include 'autoslot-*.dump.gpg' "$1" | sort | tail -n 1; }
+  # Ежедневные копии лежат в daily/ (backup.sh). Пока там пусто — сразу после перехода на префиксы — берём копию
+  # прежней схемы из корня папки; их со временем уберёт lifecycle бакета. Пустой или ещё не созданный daily/ не ошибка
+  DIR="$REMOTE/daily"
+  NAME="$(latest_copy "$DIR" 2>/dev/null)" || NAME=""
+  if [ -z "$NAME" ]; then
+    DIR="$REMOTE"
+    NAME="$(latest_copy "$DIR")" || fail "не удалось получить список копий в $REMOTE"
+  fi
+  [ -n "$NAME" ] || fail "ни в $REMOTE/daily, ни в $REMOTE нет ни одной копии autoslot-*.dump.gpg"
+  rclone copyto "$DIR/$NAME" "$WORK/$NAME" || fail "не удалось скачать $NAME из $DIR"
   DUMP="$WORK/${NAME%.gpg}"
   gpg_decrypt "$WORK/$NAME" "$DUMP" || fail "не удалось расшифровать $NAME (верный BACKUP_PASSPHRASE?)"
-  ORIGIN="$REMOTE/$NAME"
+  ORIGIN="$DIR/$NAME"
 else
   DUMP="$(find "$BACKUP_DIR" -maxdepth 1 -name 'autoslot-*.dump' | sort | tail -n 1)"
   [ -n "$DUMP" ] || fail "в $BACKUP_DIR нет ни одного дампа autoslot-*.dump"
