@@ -7,7 +7,7 @@ import { installCursor } from "./cursor";
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
     await page.clock.setFixedTime(new Date(VIDEO_FIXED_NOW));
-    await installCursor(page, testInfo.project.name === "phone" ? "touch" : "pointer");
+    await installCursor(page, testInfo.project.name.startsWith("phone") ? "touch" : "pointer");
     await use(page);
   },
 });

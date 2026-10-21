@@ -49,6 +49,21 @@ export default defineConfig({
       },
     },
     {
+      // Мастер и владелец в админке с телефона (для вертикального промо-ролика): видят заявку из ролика phone.
+      // После desktop-1080: тот ролик сам подтверждает заявку и ждёт её неподтверждённой
+      name: "phone-admin",
+      testMatch: ["telegram-card.video.ts", "master-phone.video.ts", "owner-phone.video.ts"],
+      dependencies: ["desktop-1080"],
+      use: {
+        ...devices["Pixel 7"],
+        viewport: PHONE,
+        isMobile: true,
+        hasTouch: true,
+        storageState: VIDEO_ADMIN_STATE,
+        video: { mode: "on", size: PHONE },
+      },
+    },
+    {
       // Администратор СТО на ноутбуке: видит запись, которую только что сделал клиент в ролике phone
       name: "desktop-1080",
       testMatch: "admin-calendar.video.ts",

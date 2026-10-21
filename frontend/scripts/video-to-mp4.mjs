@@ -15,6 +15,9 @@ const OUT = path.join(FRONTEND, "tests", "video", "out");
 const ROLLS = [
   { prefix: "client-booking", name: "client-booking-phone", scale: 2 },
   { prefix: "admin-calendar", name: "admin-calendar-desktop", scale: 1 },
+  { prefix: "telegram-card", name: "telegram-card-phone", scale: 2 },
+  { prefix: "master-phone", name: "master-phone", scale: 2 },
+  { prefix: "owner-phone", name: "owner-phone", scale: 2 },
 ];
 
 function fail(message) {

@@ -12,6 +12,7 @@
     "e2e": "playwright test",
     "video": "playwright test -c playwright.video.config.ts",
     "video:mp4": "node scripts/video-to-mp4.mjs",
+    "video:promo": "node scripts/video-promo.mjs",
     "mobile:tunnel": "node scripts/mobile-tunnel.mjs",
     "mobile:tunnel:build": "node scripts/mobile-tunnel.mjs --build",
     "mobile:tunnel:docker": "node scripts/mobile-tunnel.mjs --build --docker-backend"
