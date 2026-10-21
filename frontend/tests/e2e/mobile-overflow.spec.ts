@@ -121,6 +121,9 @@ for (const lang of ["kk", "ru"] as const) {
     for (const path of ["/offer", "/privacy", "/consent"]) {
       await page.goto(`${path}?lang=${lang}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      // Документ действительно на выбранном языке (а не принудительно на русском)
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      await expect(page.getByRole("article")).toHaveAttribute("lang", lang);
       await checkScreen(page, `${lang} ${path}`);
     }
   });

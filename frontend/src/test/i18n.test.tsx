@@ -122,10 +122,10 @@ describe("выбор языка: ?lang= → localStorage → ru", () => {
     expect(detectInitialLanguage("/auth/reset-password", "")).toBe("kk");
   });
 
-  it("локализованные пути: лендинг, запись, талон, витрина сети", () => {
-    for (const p of ["/", "/b/demo", "/b/demo/t/abc", "/c/net", "/admin", "/admin/login", "/admin/auth", "/invite/accept", "/auth/reset-password"])
+  it("локализованные пути: лендинг, запись, талон, витрина сети, документы", () => {
+    for (const p of ["/", "/b/demo", "/b/demo/t/abc", "/c/net", "/admin", "/admin/login", "/admin/auth", "/invite/accept", "/auth/reset-password", "/offer", "/privacy", "/consent"])
       expect(isLocalizedPath(p), p).toBe(true);
-    for (const p of ["/superadmin", "/superadmin/login", "/administrator", "/nope", "/bx"]) expect(isLocalizedPath(p), p).toBe(false);
+    for (const p of ["/superadmin", "/superadmin/login", "/administrator", "/nope", "/bx", "/offers", "/privacy/x"]) expect(isLocalizedPath(p), p).toBe(false);
   });
 
   it("недоступное хранилище не ломает выбор: язык живёт в памяти", () => {

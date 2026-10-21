@@ -5,6 +5,8 @@
    Модуль не знает про i18next: это чистая логика и маленькое хранилище для useSyncExternalStore,
    как в colorScheme.ts. Применяет выбор компонент LanguageProvider. */
 
+import { LEGAL_PATHS } from "@/legal/paths";
+
 export type Language = "ru" | "kk";
 
 export const LANGUAGE_KEY = "autoslot_language";
@@ -21,11 +23,22 @@ export const INTL_LOCALE: Record<Language, string> = { ru: "ru-KZ", kk: "kk-KZ" 
 
 export const isLanguage = (v: unknown): v is Language => v === "ru" || v === "kk";
 
-/** Страницы с переключением языка: лендинг, запись, талон, витрина сети (этап 1) и кабинет СТО с входом,
-    приглашением и сбросом пароля (этап 2). Суперадминка (/superadmin*) и неизвестные адреса — только русский. */
+const LEGAL_PAGE_PATHS = new Set(Object.values(LEGAL_PATHS));
+
+/** Страницы с переключением языка: лендинг, запись, талон, витрина сети (этап 1), кабинет СТО с входом,
+    приглашением и сбросом пароля (этап 2) и документы /offer, /privacy, /consent (есть казахский перевод).
+    Суперадминка (/superadmin*) и неизвестные адреса — только русский. */
 export function isLocalizedPath(pathname: string): boolean {
   const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
-  return pathname === "/" || under("/b") || under("/c") || under("/admin") || under("/invite") || under("/auth");
+  return (
+    pathname === "/" ||
+    LEGAL_PAGE_PATHS.has(pathname) ||
+    under("/b") ||
+    under("/c") ||
+    under("/admin") ||
+    under("/invite") ||
+    under("/auth")
+  );
 }
 
 /** Значение ?lang= из строки запроса; всё, кроме ru и kk, игнорируется. */

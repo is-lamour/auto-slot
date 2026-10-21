@@ -6,6 +6,7 @@ import i18n from "@/i18n";
 import { CONSENT_VERSION, LEGAL_DOCS, type LegalBlock } from "@/legal/documents";
 import { LEGAL_DOCS_KK } from "@/legal/documents.kk";
 import { LEGAL_PATHS } from "@/legal/paths";
+import { setStoredLanguage } from "@/lib/language";
 import Landing from "@/pages/Landing";
 import LegalPage from "@/pages/LegalPage";
 
@@ -90,6 +91,20 @@ describe("документы на сайте", () => {
     // Цифры (ИИН, счёт, телефон, сроки, проценты) в переводе те же, что в оригинале
     const digits = (d: typeof ru) => JSON.stringify(d).match(/\d+/g)!.sort();
     expect(digits(kk)).toEqual(digits(ru));
+  });
+
+  it("как у посетителя: выбранный на сайте казахский действует на страницах документов (через LanguageProvider)", async () => {
+    // Регрессия: адреса документов не были в isLocalizedPath — LanguageProvider принудительно включал русский
+    setStoredLanguage("kk");
+    for (const [id, path] of Object.entries(LEGAL_PATHS)) {
+      window.history.pushState({}, "", path);
+      const { unmount } = render(<App />);
+      expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(LEGAL_DOCS_KK[id as keyof typeof LEGAL_DOCS_KK].title);
+      expect(screen.getByRole("navigation", { name: "Құжаттар" })).toBeInTheDocument(); // подвал тоже на казахском
+      expect(document.documentElement.lang).toBe("kk");
+      unmount();
+    }
+    window.history.pushState({}, "", "/");
   });
 
   it("маршруты /offer, /privacy, /consent открываются в приложении", async () => {
