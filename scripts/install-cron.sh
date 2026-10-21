@@ -4,10 +4,12 @@
 #   bash scripts/install-cron.sh            # поставить или обновить
 #   bash scripts/install-cron.sh --remove   # убрать
 #
-#   03:30 ежедневно      — scripts/backup.sh (дамп, шифрование, копия в S3)
-#   04:30 по воскресеньям — scripts/restore-drill.sh --from-s3 (скачать копию из S3 и развернуть её);
-#                           пока BACKUP_S3_REMOTE не задан — без --from-s3 (последний локальный дамп).
-#                           Настроили S3 — запустите скрипт ещё раз, строка заменится.
+#   03:30 ежедневно       — scripts/backup.sh (дамп, шифрование, копии в S3 и/или на Google Drive)
+#   xx:15 каждый час      — scripts/backup.sh hourly (только если задан BACKUP_GDRIVE_REMOTE: копия в hourly/ на Drive)
+#   04:30 по воскресеньям — scripts/restore-drill.sh --from-s3 (скачать копию из S3 и развернуть её)
+#   04:45 по воскресеньям — scripts/restore-drill.sh --from-gdrive (то же с Google Drive)
+#                           Пока не задано ни одно хранилище — в 04:30 проверяется последний локальный дамп.
+#                           Подключили хранилище — запустите скрипт ещё раз, строки заменятся.
 #
 # Повторный запуск дублей не создаёт: свой блок между метками скрипт заменяет целиком, чужие строки не трогает.
 # Время — по часам сервера (`timedatectl`). О сбоях сообщают сами скрипты: backup.log и алерт в Telegram.
@@ -31,23 +33,35 @@ fi
 
 ensure_backup_dir
 ERRORS="$BACKUP_DIR/cron-errors.log"
-# Без хранилища проверять по воскресеньям можно только локальный дамп
-DRILL="bash scripts/restore-drill.sh"
-[ -z "$(env_get BACKUP_S3_REMOTE)" ] || DRILL="$DRILL --from-s3"
+S3="$(env_get BACKUP_S3_REMOTE)"
+GDRIVE="$(env_get BACKUP_GDRIVE_REMOTE)"
+# Учебные восстановления: из каждого хранилища; без хранилищ проверять можно только локальный дамп
+DRILLS=()
+[ -z "$S3" ] || DRILLS+=("30 4 * * 0|bash scripts/restore-drill.sh --from-s3")
+[ -z "$GDRIVE" ] || DRILLS+=("45 4 * * 0|bash scripts/restore-drill.sh --from-gdrive")
+[ "${#DRILLS[@]}" -gt 0 ] || DRILLS+=("30 4 * * 0|bash scripts/restore-drill.sh")
 {
   printf '%s\n' "$CLEANED" | sed '/./,$!d'
   echo "$BEGIN"
   echo "30 3 * * * cd $ROOT && bash scripts/backup.sh >/dev/null 2>>$ERRORS"
-  echo "30 4 * * 0 cd $ROOT && $DRILL >/dev/null 2>>$ERRORS"
+  # Ежечасно — только на Google Drive: в S3 для часовых копий нет правила lifecycle
+  [ -z "$GDRIVE" ] || echo "15 * * * * cd $ROOT && bash scripts/backup.sh hourly >/dev/null 2>>$ERRORS"
+  for drill in "${DRILLS[@]}"; do
+    echo "${drill%%|*} cd $ROOT && ${drill#*|} >/dev/null 2>>$ERRORS"
+  done
   echo "$END"
 } | crontab -
 
 echo "Расписание установлено:"
 crontab -l | sed -n "/^${BEGIN}\$/,/^${END}\$/p"
 echo
-if [ -z "$(env_get BACKUP_S3_REMOTE)" ]; then
-  echo "ВНИМАНИЕ: BACKUP_S3_REMOTE не задан — бэкапы остаются только на этом сервере, по воскресеньям проверяется"
-  echo "локальный дамп и приходит напоминание. Когда настроите S3 (DEPLOY.md, раздел 7), запустите этот скрипт ещё раз."
+if [ -z "$S3" ] && [ -z "$GDRIVE" ]; then
+  echo "ВНИМАНИЕ: не задано хранилище копий (BACKUP_S3_REMOTE, BACKUP_GDRIVE_REMOTE) — бэкапы остаются только на этом"
+  echo "сервере, по воскресеньям проверяется локальный дамп и приходит напоминание. Когда настроите S3 или Google Drive"
+  echo "(DEPLOY.md, раздел 7), запустите этот скрипт ещё раз."
   echo
 fi
-echo "Проверьте вручную прямо сейчас: bash scripts/backup.sh && $DRILL"
+CHECK="bash scripts/backup.sh"
+[ -z "$GDRIVE" ] || CHECK="$CHECK && bash scripts/backup.sh hourly"
+for drill in "${DRILLS[@]}"; do CHECK="$CHECK && ${drill#*|}"; done
+echo "Проверьте вручную прямо сейчас: $CHECK"

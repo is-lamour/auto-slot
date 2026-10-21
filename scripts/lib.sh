@@ -167,6 +167,25 @@ gfs_prefixes() {
   echo "$prefixes"
 }
 
+# Секунды эпохи по метке времени копии ГГГГ-ММ-ДД_ЧЧММСС (с неё начинается имя после «autoslot-»; хвост игнорируется)
+stamp_epoch() {
+  local s="$1"
+  [[ "$s" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6} ]] || return 1
+  date -d "${s:0:10} ${s:11:2}:${s:13:2}:${s:15:2}" +%s 2>/dev/null
+}
+
+# Ошибка rclone из-за отозванного или истёкшего токена Google Drive (OAuth). Это самый вероятный тихий сбой
+# выгрузки на Drive, поэтому о нём — отдельный понятный текст (rclone_token_hint), а не «не смог выгрузить»
+rclone_token_dead() {
+  grep -qiE 'invalid_grant|token (has been )?expired|expired or revoked|couldn.t fetch token' <<< "$1"
+}
+
+# Что делать с недействительным токеном: remote:путь -> подсказка с командой переавторизации
+rclone_token_hint() {
+  local name="${1%%:*}"
+  echo "токен доступа к $name: недействителен (отозван или истёк) — переавторизуйте: rclone config reconnect $name: (DEPLOY.md, раздел 7)"
+}
+
 # Расшифровка копии из S3: пароль из BACKUP_PASSPHRASE передаётся через отдельный дескриптор, не аргументом
 gpg_decrypt() {
   local src="$1" dst="$2" pass

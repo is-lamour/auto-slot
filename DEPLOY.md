@@ -11,7 +11,7 @@
 - **Сервер и хранилище бэкапов — в Казахстане** (Hoster.kz, PS.kz, Cloud24 и т. п.): в базе лежат телефоны клиентов, это персональные данные, и зона `.kz` тоже требует размещения в стране. Актуальные требования уточните у регистратора.
 - Домен, у которого **A-записи `домен` и `www.домен` указывают на IP сервера** (иначе сертификат не выпустится). `www` нужен только для редиректа на основной адрес.
 - Бот от [@BotFather](https://t.me/BotFather): токен и username. Для прода — отдельный бот, не тот, что в разработке.
-- S3-совместимое хранилище (бакет + ключи доступа) для копий бэкапа вне сервера.
+- S3-совместимое хранилище (бакет + ключи доступа) для копий бэкапа вне сервера. Временная альтернатива на пилоте — Google Drive владельца (раздел 7, «Google Drive»; копии за пределами РК — с оговорками).
 - Чат Telegram для технических алертов: ваш личный чат с ботом или отдельная группа, куда добавлен бот.
 
 ### Быстрый путь: `scripts/bootstrap_server.sh`
@@ -73,9 +73,9 @@ echo "BACKUP_PASSPHRASE=$(openssl rand -base64 32)"
 
 Впишите результаты, `DOMAIN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `ALERT_TELEGRAM_CHAT_ID`. Без обязательных значений compose откажется стартовать и скажет, чего не хватает.
 
-**Все секреты из `.env` сохраните в менеджере паролей.** Особенно `BACKUP_PASSPHRASE`: если сервер потерян, без этого пароля копии из S3 не расшифровать.
+**Все секреты из `.env` сохраните в менеджере паролей.** Особенно `BACKUP_PASSPHRASE`: если сервер потерян, без этого пароля копии вне сервера (S3, Google Drive) не расшифровать.
 
-Хранилище бэкапов: `rclone config` → новый remote типа `s3` (провайдер `Other`, `no_check_bucket=true`, ключи и endpoint — из панели хостинга), назовите его, например, `autoslot-s3`. В `.env`: `BACKUP_S3_REMOTE=autoslot-s3:<бакет>/db`. Проверка: `rclone lsf autoslot-s3:<бакет>`. Бакет — с версионированием, ключ сервера — без права удаления, lifecycle 7/4/3 (раздел 7).
+Хранилище бэкапов: `rclone config` → новый remote типа `s3` (провайдер `Other`, `no_check_bucket=true`, ключи и endpoint — из панели хостинга), назовите его, например, `autoslot-s3`. В `.env`: `BACKUP_S3_REMOTE=autoslot-s3:<бакет>/db`. Проверка: `rclone lsf autoslot-s3:<бакет>`. Бакет — с версионированием, ключ сервера — без права удаления, lifecycle 7/4/3 (раздел 7). Вместо S3 или вместе с ним — Google Drive с копией каждый час (`BACKUP_GDRIVE_REMOTE`, раздел 7, «Google Drive»).
 
 ### Проверка сервера перед запуском
 
@@ -179,12 +179,12 @@ git checkout <ПРЕЖНИЙ_КОММИТ> && bash scripts/restore.sh /opt/autos
 Бэкап делает `scripts/backup.sh`:
 
 1. Дамп (формат custom) пишется во временный файл и проверяется: `pg_dump` завершился без ошибки, файл не меньше 10 КБ, `pg_restore --list` читает его и видит таблицу `bookings`.
-2. Копия шифруется (`gpg`, AES-256, пароль `BACKUP_PASSPHRASE`) и выгружается через `rclone` в `BACKUP_S3_REMOTE` по схеме **7/4/3**: каждый день — в `<папка>/daily/`, по воскресеньям ещё и в `weekly/`, 1-го числа ещё и в `monthly/` (отдельная выгрузка в каждый префикс). Для каждой копии скрипт сверяет, что файл появился в хранилище и того же размера. Страховочные дампы `pre-update` / `pre-restore` уходят только в `daily/`.
-3. Локальные дампы старше 14 дней удаляются **только после** успешного нового. **В S3 скрипт ничего не удаляет:** у ключа сервера нет права на удаление, старые копии убирают правила lifecycle бакета (ниже). Взлом сервера или ошибка в скрипте не сотрут копии вне его.
+2. Копия шифруется (`gpg`, AES-256, пароль `BACKUP_PASSPHRASE`) и выгружается через `rclone` в каждое заданное хранилище — `BACKUP_S3_REMOTE` (S3 в Казахстане) и/или `BACKUP_GDRIVE_REMOTE` (Google Drive, ниже) — по схеме **7/4/3**: каждый день — в `<папка>/daily/`, по воскресеньям ещё и в `weekly/`, 1-го числа ещё и в `monthly/` (отдельная выгрузка в каждый префикс). Для каждой копии скрипт сверяет, что файл появился в хранилище и того же размера. Страховочные дампы `pre-update` / `pre-restore` уходят только в `daily/`. Сбой любого заданного хранилища — ошибка, даже если в другое копия легла.
+3. Локальные дампы старше 14 дней удаляются **только после** успешного нового. **В S3 скрипт ничего не удаляет:** у ключа сервера нет права на удаление, старые копии убирают правила lifecycle бакета (ниже). Взлом сервера или ошибка в скрипте не сотрут копии в S3. На Google Drive таких правил нет — там старые копии удаляет сам скрипт (подробности ниже).
 
-Локальный дамп лежит нешифрованным с правами 600 — им откатывают обновление. В S3 уходит только шифрованная копия. При любой ошибке — код возврата не 0, строка `ОШИБКА` в `/opt/autoslot-backups/backup.log` и **алерт в Telegram**. Если хранилище задано, а выгрузка не удалась, это ошибка (исключение — страховочные дампы `pre-update` и `pre-restore`: им достаточно локального файла).
+Локальный дамп лежит нешифрованным с правами 600 — им откатывают обновление. Наружу уходит только шифрованная копия. При любой ошибке — код возврата не 0, строка `ОШИБКА` в `/opt/autoslot-backups/backup.log` и **алерт в Telegram**. Если хранилище задано, а выгрузка не удалась, это ошибка (исключение — страховочные дампы `pre-update` и `pre-restore`: им достаточно локального файла).
 
-**Локальный режим (S3 ещё не подключён).** Пока `BACKUP_S3_REMOTE` пуст, `backup.sh` сохраняет только локальный дамп с той же ротацией (14 дней, `BACKUP_KEEP_DAYS`), пишет в лог строку `WARN` и завершается с кодом 0, без алерта. Воскресная проверка в cron в этом режиме разворачивает последний локальный дамп и присылает в Telegram напоминание, что копий вне сервера нет. Это временный режим: дамп лежит на одном диске с базой и при потере сервера пропадает вместе с ней.
+**Локальный режим (хранилище ещё не подключено).** Пока не заданы ни `BACKUP_S3_REMOTE`, ни `BACKUP_GDRIVE_REMOTE`, `backup.sh` сохраняет только локальный дамп с той же ротацией (14 дней, `BACKUP_KEEP_DAYS`), пишет в лог строку `WARN` и завершается с кодом 0, без алерта. Воскресная проверка в cron в этом режиме разворачивает последний локальный дамп и присылает в Telegram напоминание, что копий вне сервера нет. Это временный режим: дамп лежит на одном диске с базой и при потере сервера пропадает вместе с ней.
 
 **Подключение S3.** Хранилище — в Казахстане (см. раздел 0): в дампах телефоны и имена клиентов, это персональные данные. Подходит любой S3-совместимый сервис с регионом в РК (Яндекс Облако, регион Казахстан; PS.kz и др.). Требования к бакету:
 
@@ -243,6 +243,87 @@ bash scripts/install-cron.sh                                        # перес
 
 Хотите убрать старые копии из корня папки сразу, не дожидаясь `legacy-root`: **после** первой копии в `daily/` и успешного `restore-drill.sh --from-s3` выполните с админским remote, не с ключом сервера: `rclone delete --max-depth 1 --include 'autoslot-*.dump.gpg' <админ-remote>:<бакет>/db`.
 
+### Google Drive (копия каждый час)
+
+Вместо S3 или вместе с ним копии можно складывать на Google Drive владельца. Что получится:
+
+- В папке на Drive (ниже — `AutoSlot-backups`) появятся `hourly/` — копия **каждый час** в xx:15, хранится 48 ч; `daily/` — каждый день в 03:30, 8 дней; `weekly/` — по воскресеньям, 29 дней; `monthly/` — 1-го числа, 93 дня. Всего около 65 файлов, каждый размером с дамп (сейчас десятки КБ).
+- Старые копии удаляет сам `backup.sh` после успешной выгрузки, по дате в имени файла (у Drive нет правил хранения, как lifecycle у S3). Удалённое ещё 30 дней лежит в корзине Drive.
+- Сервер получает доступ **`drive.file`**: он видит и меняет **только файлы, которые создал сам**. Остальное содержимое вашего Drive ему не видно — можно использовать и основной аккаунт.
+- Копии зашифрованы тем же `BACKUP_PASSPHRASE`, что и для S3.
+
+**Ограничения — осознанно, до первой настоящей СТО:**
+
+- **От взлома сервера копии на Drive не защищены.** Google не умеет выдать «запись без удаления», и токен сервера может удалить свои копии; корзина не спасает — через API файл удаляется сразу и навсегда. Защита — архив, недоступный серверу (скрипт Google Apps Script от имени владельца копирует копии в папку, которую токен сервера не видит), — сделать перед первой настоящей СТО. `preflight.sh` напоминает об этом строкой `[WARN]`.
+- **Копии хранятся за пределами Казахстана** (серверы Google). Они зашифрованы, но внутри персональные данные клиентов СТО; допустимо ли это — уточнить у юриста до первой настоящей СТО (см. раздел 0).
+
+**Шаг 1. Своё OAuth-приложение в Google Cloud** — один раз, в браузере на ноутбуке, под тем Google-аккаунтом, куда пойдут копии. Общий client ID rclone Google отключает в 2026 году, поэтому нужен свой (`preflight.sh` без него покажет `[FAIL]`). Названия пунктов консоли со временем меняются — ищите ближайшие по смыслу.
+
+1. [console.cloud.google.com](https://console.cloud.google.com/) → список проектов вверху → **New project**, имя `autoslot-backups` → Create. Дальше всё — внутри этого проекта.
+2. **APIs & Services → Library** → найдите **Google Drive API** → **Enable**.
+3. **Google Auth Platform** (в старом интерфейсе — OAuth consent screen) → **Get started**: App name `AutoSlot backups`, ваш email, Audience — **External**, контактный email → Create.
+4. **Data access → Add or remove scopes** → отметьте только `…/auth/drive.file` («See, edit, create, and delete only the specific Google Drive files you use with this app») → Update → **Save**.
+5. **Clients → Create client** → Application type **Desktop app**, имя `rclone` → Create. **Client ID** и **Client secret** сохраните в менеджере паролей (не в чат и не в репозиторий).
+6. **Audience → PUBLISH APP** → Confirm. **Обязательно:** пока приложение в статусе Testing, Google отзывает доступ через 7 дней, и копии молча перестанут выгружаться (придёт алерт). Проходить проверку Google (verification) не нужно — это личное приложение; при входе будет предупреждение «Google hasn't verified this app», это нормально.
+
+**Шаг 2. rclone на ноутбуке** (Windows, права администратора не нужны): с [rclone.org/downloads](https://rclone.org/downloads/) скачайте `rclone-…-windows-amd64.zip` и распакуйте, например, в `%USERPROFILE%\rclone`. Он нужен только для одной команды `rclone authorize` в шаге 3 — у сервера нет браузера, вход в Google делается на ноутбуке.
+
+**Шаг 3. Remote на сервере** — под `deploy`, в `/opt/autoslot`:
+
+```bash
+rclone version     # запомните версию (на Ubuntu 24.04 из apt — 1.60.x)
+rclone config
+```
+
+Ответы на вопросы `rclone config`:
+
+- `n` (New remote) → name: `autoslot-gdrive`
+- Storage: `drive` (Google Drive)
+- `client_id`: Client ID из шага 1; `client_secret`: Client secret из шага 1
+- `scope`: **`drive.file`** (впишите текстом или выберите номер этого пункта)
+- `service_account_file`: пусто (Enter); Edit advanced config: `n`
+- Use auto config / web browser: **`n`** — rclone напечатает команду вида `rclone authorize "drive" "eyJ…"`
+- На ноутбуке в PowerShell перейдите в папку с `rclone.exe` и выполните эту команду целиком, заменив начало на `.\rclone.exe`: `.\rclone.exe authorize "drive" "eyJ…"`. Откроется браузер: войдите в нужный аккаунт → «Google hasn't verified this app» → **Advanced** → **Go to AutoSlot backups (unsafe)** → **Continue**. В PowerShell появится блок между `Paste the following into your remote machine --->` и `<---End paste` — это токен: скопируйте его (в чат не отправляйте)
+- На сервере вставьте токен в приглашение `config_token>`
+- Configure this as a Shared Drive: `n` → Keep this remote: `y` → `q`
+
+Токен rclone хранит в `~/.config/rclone/rclone.conf` пользователя `deploy` (права 600), не в `.env`. Если сервер не принимает токен из-за разницы версий, скачайте на ноутбук ту же версию, что показал `rclone version` на сервере (все версии — [downloads.rclone.org](https://downloads.rclone.org/)).
+
+**Шаг 4. Включить и проверить:**
+
+```bash
+rclone lsf autoslot-gdrive:                    # пусто: ваших файлов сервер не видит, только свои
+# в .env:  BACKUP_GDRIVE_REMOTE=autoslot-gdrive:AutoSlot-backups
+bash scripts/preflight.sh                      # «свой client_id, доступ drive.file» и «запись … работает» — [ OK ]
+bash scripts/backup.sh && bash scripts/backup.sh hourly
+bash scripts/restore-drill.sh --from-gdrive    # скачать копию с Drive, расшифровать и развернуть — вся цепочка
+bash scripts/install-cron.sh                   # добавит ежечасный бэкап и воскресную проверку с Drive
+tail -5 /opt/autoslot-backups/backup.log
+```
+
+В веб-интерфейсе Drive появится папка `AutoSlot-backups` с `daily/` и `hourly/`. Файлы `.dump.gpg` зашифрованы: без `BACKUP_PASSPHRASE` их не открыть.
+
+**Алерты.** Сбой выгрузки — алерт в Telegram. О сбое часовой копии — не чаще раза в 6 часов, а когда выгрузка снова заработала, приходит одно сообщение «часовые копии БД снова выгружаются». Самый вероятный сбой — Google отозвал доступ (приложение осталось в Testing, доступ удалён в настройках безопасности аккаунта): тогда в алерте прямо написано «токен доступа к autoslot-gdrive: недействителен» и команда для переавторизации.
+
+**Новый токен** (когда пришёл такой алерт):
+
+```bash
+rclone config reconnect autoslot-gdrive:       # Use auto config? -> n, дальше как в шаге 3: rclone authorize на ноутбуке
+bash scripts/backup.sh hourly && tail -2 /opt/autoslot-backups/backup.log
+```
+
+Проверить, что этот алерт действительно приходит: [myaccount.google.com/permissions](https://myaccount.google.com/permissions) → AutoSlot backups → удалить доступ → `bash scripts/backup.sh hourly` → в Telegram «токен … недействителен» → `rclone config reconnect autoslot-gdrive:`.
+
+**Восстановление с Drive:**
+
+```bash
+rclone lsf autoslot-gdrive:AutoSlot-backups/hourly | sort | tail -n 3        # последние часовые копии
+rclone copy autoslot-gdrive:AutoSlot-backups/hourly/<файл>.dump.gpg /opt/autoslot-backups/
+bash scripts/restore.sh /opt/autoslot-backups/<файл>.dump.gpg
+```
+
+Копии старше 48 часов — в `daily/`, `weekly/`, `monthly/`. Можно и без rclone: скачайте файл из Drive в браузере и перенесите на сервер (`scp <файл> deploy@<IP>:/opt/autoslot-backups/`).
+
 Каталог `/opt/autoslot-backups` должен принадлежать пользователю, от которого идут бэкапы. Если его нет или он чужой, скрипты ничего не делают и печатают готовую команду `sudo mkdir … && sudo chown … && sudo chmod 700 …`.
 
 ```bash
@@ -256,9 +337,9 @@ tail -3 /opt/autoslot-backups/backup.log             # последняя стр
 bash scripts/install-cron.sh
 ```
 
-Она ставит в `crontab` ежедневный бэкап в 03:30 и учебное восстановление по воскресеньям в 04:30 (время — по часам сервера): из S3, а пока `BACKUP_S3_REMOTE` не задан — из последнего локального дампа. После подключения S3 запустите её ещё раз. Убрать: `bash scripts/install-cron.sh --remove`.
+Она ставит в `crontab` ежедневный бэкап в 03:30, ежечасный `backup.sh hourly` в xx:15 (только если задан `BACKUP_GDRIVE_REMOTE`) и учебное восстановление по воскресеньям (время — по часам сервера): в 04:30 из S3, в 04:45 с Google Drive, а пока не задано ни одно хранилище — в 04:30 из последнего локального дампа. После подключения хранилища запустите её ещё раз. Убрать: `bash scripts/install-cron.sh --remove`.
 
-Настройки — в `.env`: `BACKUP_S3_REMOTE`, `BACKUP_PASSPHRASE`, `BACKUP_KEEP_DAYS` (14, только локальные дампы), `BACKUP_DIR`, `BACKUP_MIN_BYTES`, `BACKUP_MAX_AGE_HOURS` (36, см. ниже). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
+Настройки — в `.env`: `BACKUP_S3_REMOTE`, `BACKUP_GDRIVE_REMOTE`, `BACKUP_PASSPHRASE`, `BACKUP_KEEP_DAYS` (14, только локальные дампы), `BACKUP_DIR`, `BACKUP_MIN_BYTES`, `BACKUP_MAX_AGE_HOURS` (36, см. ниже). В дампах — телефоны клиентов и токены привязки Telegram: храните их как секрет.
 
 ### Учебное восстановление
 
@@ -267,6 +348,7 @@ bash scripts/install-cron.sh
 ```bash
 bash scripts/restore-drill.sh            # последний локальный дамп
 bash scripts/restore-drill.sh --from-s3  # скачать последнюю копию из S3, расшифровать и развернуть — вся цепочка
+bash scripts/restore-drill.sh --from-gdrive  # то же с Google Drive (самая свежая из hourly/ и daily/)
 ```
 
 Скрипт заодно проверяет свежесть: если последнему бэкапу больше 36 часов, значит ежедневный бэкап перестал выполняться — это ошибка с алертом. **Выполните оба варианта один раз до запуска** (без S3 — только первый); дальше проверку раз в неделю запускает cron.
@@ -285,7 +367,7 @@ docker compose up -d --build
 
 Если текущая база повреждена и не дампится, добавьте `--no-safety-dump`.
 
-**Сервер потерян целиком.** Новый VPS → разделы 1–2 (тот же `.env` из менеджера паролей, тот же `BACKUP_PASSPHRASE`) → `docker compose up -d --build` → скачать последнюю копию из S3 → `bash scripts/restore.sh <файл>.dump.gpg` → `docker compose up -d` → `bash scripts/install-cron.sh`. Сертификат Caddy выпустит заново, вебхук Telegram backend поставит сам.
+**Сервер потерян целиком.** Новый VPS → разделы 1–2 (тот же `.env` из менеджера паролей, тот же `BACKUP_PASSPHRASE`) → `docker compose up -d --build` → скачать последнюю копию из S3 или с Google Drive (для Drive — заново шаг 3 подраздела «Google Drive» или скачать файл в браузере) → `bash scripts/restore.sh <файл>.dump.gpg` → `docker compose up -d` → `bash scripts/install-cron.sh`. Сертификат Caddy выпустит заново, вебхук Telegram backend поставит сам.
 
 ## 8. Мониторинг, логи и алерты
 

@@ -5,7 +5,10 @@
 #
 # На сервере ничего не меняет и не запускает. В хранилище бэкапов (если задан BACKUP_S3_REMOTE) пишет пробный файл
 # <папка>/daily/.preflight-probe и пробует его удалить: удаление должно быть ЗАПРЕЩЕНО (ключ append-only).
-# Файл остаётся в хранилище, его уберёт правило lifecycle для daily/. Печатает по строке на проверку:
+# Файл остаётся в хранилище, его уберёт правило lifecycle для daily/.
+# Google Drive (если задан BACKUP_GDRIVE_REMOTE): по настройкам rclone проверяет свой client_id и доступ drive.file
+# (токен и client_secret не читаются и не печатаются), пишет и сразу удаляет <папка>/.preflight-probe.
+# Печатает по строке на проверку:
 #   [ OK ]  — в порядке      [WARN]  — запуск возможен, но обратите внимание      [FAIL]  — запускать нельзя
 # Код возврата не 0, если есть хотя бы один FAIL.
 set -uo pipefail
@@ -56,9 +59,21 @@ elif [ "${#SA_KEY}" -lt 32 ]; then
 else
   ok "SUPERADMIN_API_KEY задан"
 fi
-for name in ALERT_TELEGRAM_CHAT_ID BACKUP_S3_REMOTE BACKUP_PASSPHRASE; do
-  if [ -n "$(env_get "$name")" ]; then ok "$name задан"; else warn "$name не задан"; fi
+if [ -n "$(env_get ALERT_TELEGRAM_CHAT_ID)" ]; then ok "ALERT_TELEGRAM_CHAT_ID задан"; else warn "ALERT_TELEGRAM_CHAT_ID не задан"; fi
+OFFSITE_SET=0
+for name in BACKUP_S3_REMOTE BACKUP_GDRIVE_REMOTE; do
+  if [ -n "$(env_get "$name")" ]; then ok "$name задан"; OFFSITE_SET=1; fi
 done
+if [ "$OFFSITE_SET" -eq 0 ]; then
+  warn "не задано хранилище копий (BACKUP_S3_REMOTE, BACKUP_GDRIVE_REMOTE) — бэкапы только на этом сервере"
+fi
+if [ -n "$(env_get BACKUP_PASSPHRASE)" ]; then
+  ok "BACKUP_PASSPHRASE задан"
+elif [ "$OFFSITE_SET" -eq 1 ]; then
+  bad "BACKUP_PASSPHRASE не задан — копии вне сервера не зашифровать, backup.sh будет падать"
+else
+  warn "BACKUP_PASSPHRASE не задан"
+fi
 
 echo "── Сеть ──"
 TOKEN="$(env_get TELEGRAM_BOT_TOKEN)"
@@ -149,6 +164,50 @@ if [ -n "$REMOTE" ] && have rclone; then
   else
     bad "не удалось записать пробный файл $PROBE — backup.sh не сможет выгрузить копию"
   fi
+fi
+GDRIVE="$(env_get BACKUP_GDRIVE_REMOTE)"; GDRIVE="${GDRIVE%/}"
+if [ -n "$GDRIVE" ] && have rclone; then
+  GD_NAME="${GDRIVE%%:*}"
+  GD_CONF="$(rclone config file 2>/dev/null | tail -n 1)"
+  # Одно значение из секции [имя] файла настроек rclone. Читаем только type, scope и client_id: токен и client_secret
+  # не читаются и в вывод не попадают
+  gd_conf() {
+    [ -r "$GD_CONF" ] || return 0
+    awk -v section="[$GD_NAME]" -v key="$1" '
+      { sub(/\r$/, "") }
+      /^\[/ { inside = ($0 == section); next }
+      inside && $0 ~ "^" key "[ \t]*=" { sub(/^[^=]*=[ \t]*/, ""); print; exit }
+    ' "$GD_CONF"
+  }
+  GD_TYPE="$(gd_conf type)"
+  if [ -z "$GD_TYPE" ]; then
+    bad "remote $GD_NAME: не найден в настройках rclone (${GD_CONF:-?}) — создайте его по DEPLOY.md, раздел 7"
+  elif [ "$GD_TYPE" != drive ]; then
+    bad "remote $GD_NAME: не Google Drive (type = $GD_TYPE)"
+  else
+    GD_SCOPE="$(gd_conf scope)"
+    GD_OK=1
+    if [ -z "$(gd_conf client_id)" ]; then
+      bad "у remote $GD_NAME: нет своего client_id — общий client ID rclone Google отключает в 2026 году, копии перестанут выгружаться (DEPLOY.md, раздел 7)"
+      GD_OK=0
+    fi
+    if [ "$GD_SCOPE" != drive.file ]; then
+      bad "у remote $GD_NAME: доступ «${GD_SCOPE:-drive}» — токен видит весь ваш Google Drive. Нужен drive.file: создайте remote заново (DEPLOY.md, раздел 7)"
+      GD_OK=0
+    fi
+    [ "$GD_OK" -eq 0 ] || ok "Google Drive $GD_NAME: — свой client_id, доступ drive.file (видит только свои файлы)"
+  fi
+  # Запись: пробный файл пишем и сразу удаляем (токен Drive удалять может — так устроен Drive)
+  GD_PROBE="$GDRIVE/.preflight-probe"
+  if GD_OUT="$(printf 'autoslot preflight %s %s\n' "$(hostname)" "$(date '+%F %T')" | rclone rcat "$GD_PROBE" 2>&1)"; then
+    rclone deletefile "$GD_PROBE" > /dev/null 2>&1 || true
+    ok "запись в $GDRIVE работает (пробный файл записан и удалён)"
+  elif rclone_token_dead "$GD_OUT"; then
+    bad "$(rclone_token_hint "$GDRIVE")"
+  else
+    bad "не удалось записать пробный файл $GD_PROBE — backup.sh не сможет выгрузить копию (rclone lsf $GDRIVE)"
+  fi
+  warn "копии на Google Drive сервер может удалить: при взломе сервера они не защищены. Перед первой настоящей СТО — архив, недоступный серверу (DEPLOY.md, раздел 7)"
 fi
 if [ -n "$(env_get BACKUP_S3_KEEP_DAYS)" ]; then
   warn "BACKUP_S3_KEEP_DAYS больше не используется: срок хранения копий в S3 задают правила lifecycle бакета (DEPLOY.md, раздел 7). Уберите строку из $ENV_FILE"

@@ -116,8 +116,8 @@ cat << EOF
 Сервер подготовлен. Дальше работайте под пользователем $APP_USER:  su - $APP_USER  (или ssh $APP_USER@<IP>)
 
 1. Впишите в $APP_DIR/.env: TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, ALERT_TELEGRAM_CHAT_ID,
-   BACKUP_S3_REMOTE (после \`rclone config\` под $APP_USER).
-2. Сохраните все секреты из .env в менеджере паролей. Без BACKUP_PASSPHRASE копии из S3 не расшифровать.
+   BACKUP_S3_REMOTE и/или BACKUP_GDRIVE_REMOTE (после \`rclone config\` под $APP_USER, DEPLOY.md раздел 7).
+2. Сохраните все секреты из .env в менеджере паролей. Без BACKUP_PASSPHRASE копии вне сервера не расшифровать.
 3. Повторяйте  bash scripts/preflight.sh , пока не останется ни одного FAIL.
 4. Запуск:  docker compose up -d --build   затем  bash scripts/install-cron.sh
 EOF
