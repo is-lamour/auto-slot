@@ -53,7 +53,9 @@ test("клиент: услуга, время, данные с номером 777
   await glideTo(page, kkPlate);
   await beat(page, 1800);
 
-  // 5. Запись → «Өтінім жіберілді» (СТО подтверждает вручную)
+  // 5. Галочка согласия на обработку данных → запись → «Өтінім жіберілді» (СТО подтверждает вручную)
+  await glideClick(page, page.getByRole("checkbox", { name: /дербес деректерімді/ }));
+  await beat(page, 600);
   await glideClick(page, page.getByRole("button", { name: "Жазылу", exact: true }));
   await expect(page.getByRole("heading", { name: "Өтінім жіберілді" })).toBeVisible();
   await beat(page, 2500);

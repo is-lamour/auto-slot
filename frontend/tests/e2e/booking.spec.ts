@@ -26,7 +26,10 @@ test("водитель записывается на замену масла и 
   await page.getByLabel("Автомобиль").fill("Toyota Camry");
   await page.getByLabel("Госномер").fill("123ABC02");
 
-  // 4. Отправка → экран «Вы записаны» (запись лежит в localStorage устройства)
+  // 4. Согласие на обработку данных (без него запись не уходит) → экран «Вы записаны» (запись лежит в localStorage устройства)
+  await page.getByRole("button", { name: "Записаться", exact: true }).click();
+  await expect(page.getByText("Отметьте согласие, чтобы записаться")).toBeVisible();
+  await page.getByRole("checkbox", { name: /персональных данных/ }).check();
   await page.getByRole("button", { name: "Записаться", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Вы записаны|Заявка отправлена/ })).toBeVisible();
   await expect(page.getByText("Замена масла и фильтров")).toBeVisible();

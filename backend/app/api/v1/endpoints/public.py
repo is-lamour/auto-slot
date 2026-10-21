@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
-from app.core.errors import InvalidRequest, NotFound
+from app.core.errors import ConsentRequired, InvalidRequest, NotFound
 from app.core.rate_limit import rate_limit
 from app.models import Booking
 from app.schemas.admin_config import decode_image
@@ -206,6 +206,8 @@ async def create_booking(
         # Скрытое поле заполняют только боты. Отказ общий, без подсказки, что именно не так
         log.warning("Honeypot filled: booking for %s rejected", slug)
         raise InvalidRequest("Не удалось отправить запись. Позвоните в СТО")
+    if not payload.consent:
+        raise ConsentRequired("Подтвердите согласие на обработку персональных данных")
     org = await organization_service.get_public_by_slug(session, slug)
     service = await booking_service.get_active_service(session, org, payload.service_id)
     booking, token = await booking_service.create_booking(
@@ -219,6 +221,7 @@ async def create_booking(
         car_brand_model=payload.car_brand_model,
         car_plate=payload.car_plate,
         comment=payload.comment,
+        consent_version=booking_service.CLIENT_CONSENT_VERSION,
     )
     await session.commit()  # коммитим ДО фоновой задачи: она читает запись своей сессией
     background.add_task(telegram.notify_new_booking, booking.id)

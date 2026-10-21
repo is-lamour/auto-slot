@@ -82,7 +82,11 @@ function build(t: TFunction<"admin">) {
       submit: t("invite.submit"),
       submitting: t("invite.submitting"),
       haveAccount: t("invite.haveAccount"),
+      consentBefore: t("invite.consentBefore"),
+      consentPolicy: t("invite.consentPolicy"),
+      consentAfter: t("invite.consentAfter"),
       errors: {
+        consent: t("invite.errors.consent"),
         name: t("invite.errors.name"),
         phone: t("invite.errors.phone"),
         password: t("invite.errors.password"),

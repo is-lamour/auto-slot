@@ -43,6 +43,10 @@ MAX_ACTIVE_BOOKINGS_PER_PHONE = 2
 NOTIFY_RETRY_WINDOW = timedelta(hours=24)
 NOTIFY_RETRY_GRACE = timedelta(seconds=60)
 
+# Редакция текста согласия на обработку персональных данных (страница /consent, дата в её шапке).
+# Меняется вместе с текстом в frontend/src/legal — по ней видно, с какой редакцией согласился клиент
+CLIENT_CONSENT_VERSION = "2026-10-21"
+
 # Разрешённые переходы статусов
 ALLOWED_TRANSITIONS: dict[BookingStatus, set[BookingStatus]] = {
     BookingStatus.PENDING: {BookingStatus.CONFIRMED, BookingStatus.REJECTED, BookingStatus.CANCELLED},
@@ -339,6 +343,7 @@ async def create_booking(
     car_plate: str | None = None,
     comment: str | None = None,
     source: BookingSource = BookingSource.CLIENT_WIDGET,
+    consent_version: str | None = None,
     now: datetime | None = None,
 ) -> tuple[Booking, str]:
     """Создаёт запись и flush'ит её (commit — на вызывающем). Возвращает (запись, manage_token).
@@ -384,6 +389,8 @@ async def create_booking(
             status=status,
             source=source,
             manage_token_hash=hash_token(token),
+            consent_at=now if consent_version else None,
+            consent_version=consent_version,
             **service_snapshot(org, service),
         )
         try:

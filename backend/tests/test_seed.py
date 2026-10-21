@@ -79,6 +79,7 @@ async def test_demo_station_widget_is_open_and_full_booking_cycle_works(client, 
             "client_name": "Асхат",
             "client_phone": "+7 701 555 12 34",
             "car_brand_model": "Toyota Camry 70, 2021",
+            "consent": True,
         },
     )
     assert r.status_code == 201, r.text

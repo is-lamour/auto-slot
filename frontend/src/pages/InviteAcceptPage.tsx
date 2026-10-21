@@ -5,8 +5,10 @@ import { acceptInvite, previewInvite } from "@/api/admin";
 import { ApiError } from "@/api/client";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { ConsentCheckbox, ConsentLink } from "@/components/ui/ConsentCheckbox";
 import { Field, Input } from "@/components/ui/Field";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { LEGAL_PATHS } from "@/legal/paths";
 import { hasPersistentToken, setToken } from "@/lib/adminSession";
 import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { useTa } from "@/lib/useTa";
@@ -15,7 +17,7 @@ import { DEFAULT_COUNTRY, isCompletePhoneFor, splitE164, toE164For, type Country
 import type { AccessToken, InvitePreview } from "@/types";
 
 type State = { status: "loading" } | { status: "ready"; invite: InvitePreview } | { status: "invalid" };
-type FormErrors = Partial<Record<"name" | "phone" | "password", string>>;
+type FormErrors = Partial<Record<"name" | "phone" | "password" | "consent", string>>;
 
 const PASSWORD_MIN = 8;
 
@@ -31,6 +33,7 @@ export default function InviteAcceptPage() {
   const [country, setCountry] = useState<CountryId>(DEFAULT_COUNTRY);
   const [digits, setDigits] = useState("");
   const [password, setPassword] = useState("");
+  const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,6 +119,7 @@ export default function InviteAcceptPage() {
     if (!reset && name.trim().length < 2) found.name = ta.invite.errors.name;
     if (!reset && !phoneLocked && !isCompletePhoneFor(country, digits)) found.phone = ta.invite.errors.phone;
     if (password.length < PASSWORD_MIN) found.password = ta.invite.errors.password;
+    if (!consent) found.consent = ta.invite.errors.consent;
     setErrors(found);
     if (Object.keys(found).length) return;
 
@@ -220,6 +224,20 @@ export default function InviteAcceptPage() {
             />
           )}
         </Field>
+
+        <ConsentCheckbox
+          name="consent"
+          checked={consent}
+          onChange={(checked) => {
+            setConsent(checked);
+            if (checked) setErrors(({ consent: _c, ...rest }) => rest);
+          }}
+          error={errors.consent}
+        >
+          {ta.invite.consentBefore}
+          <ConsentLink href={LEGAL_PATHS.privacy}>{ta.invite.consentPolicy}</ConsentLink>
+          {ta.invite.consentAfter}
+        </ConsentCheckbox>
 
         {formError && <Alert>{formError}</Alert>}
         <Button type="submit" loading={busy} className="w-full">

@@ -75,6 +75,8 @@ class BookingCreate(BaseModel):
     car_brand_model: str = Field(min_length=2, max_length=120)
     car_plate: str | None = Field(default=None, max_length=20)
     comment: str | None = Field(default=None, max_length=500)
+    # Галочка «согласен на обработку персональных данных» (/consent). Без неё запись не принимается
+    consent: bool = Field(default=False, description="Клиент отметил согласие на обработку персональных данных")
     # Поле-ловушка: в форме оно скрыто, человек его не заполняет. Непустое значение = бот (см. public.create_booking)
     user_note: str | None = Field(default=None, max_length=500)
 

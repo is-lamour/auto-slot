@@ -1,7 +1,9 @@
 import { MessageSquarePlus, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ConsentCheckbox, ConsentLink } from "@/components/ui/ConsentCheckbox";
 import { Field, Input, inputClass } from "@/components/ui/Field";
+import { LEGAL_PATHS } from "@/legal/paths";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { formatDateShort } from "@/lib/dates";
 import { formatDuration, formatPrice } from "@/lib/format";
@@ -19,12 +21,15 @@ export interface FormValues {
   comment: string;
 }
 
-export type FormErrors = Partial<Record<"name" | "phone" | "car", string>>;
+export type FormErrors = Partial<Record<"name" | "phone" | "car" | "consent", string>>;
 
 interface Props {
   id: string;
   values: FormValues;
   errors: FormErrors;
+  /** Галочка согласия: не хранится вместе с данными водителя — отмечается заново при каждой записи */
+  consent: boolean;
+  onConsent: (checked: boolean) => void;
   service: ServicePublic;
   currency?: string;
   date: ISODate;
@@ -38,7 +43,7 @@ interface Props {
   onSubmit: () => void;
 }
 
-export function StepDetails({ id, values, errors, service, currency, date, time, autoConfirm, trap, onTrap, onChange, onEditTime, onSubmit }: Props) {
+export function StepDetails({ id, values, errors, consent, onConsent, service, currency, date, time, autoConfirm, trap, onTrap, onChange, onEditTime, onSubmit }: Props) {
   const { t } = useTranslation("client");
   const [commentOpen, setCommentOpen] = useState(values.comment.length > 0);
 
@@ -174,9 +179,15 @@ export function StepDetails({ id, values, errors, service, currency, date, time,
         </label>
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        {autoConfirm ? t("details.autoConfirm") : t("details.manualConfirm")} {t("consent")}
-      </p>
+      <ConsentCheckbox name="consent" checked={consent} onChange={onConsent} error={errors.consent}>
+        {t("consentCheck.before")}
+        <ConsentLink href={LEGAL_PATHS.consent}>{t("consentCheck.link")}</ConsentLink>
+        {t("consentCheck.middle")}
+        <ConsentLink href={LEGAL_PATHS.privacy}>{t("consentCheck.policy")}</ConsentLink>
+        {t("consentCheck.after")}
+      </ConsentCheckbox>
+
+      <p className="text-sm text-muted-foreground">{autoConfirm ? t("details.autoConfirm") : t("details.manualConfirm")}</p>
     </form>
   );
 }

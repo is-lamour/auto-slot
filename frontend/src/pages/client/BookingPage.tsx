@@ -58,11 +58,12 @@ const saveClient = (v: FormValues) => {
   }
 };
 
-function validate(v: FormValues, t: TFunction<"client">): FormErrors {
+function validate(v: FormValues, consent: boolean, t: TFunction<"client">): FormErrors {
   const errors: FormErrors = {};
   if (v.name.trim().length < 2) errors.name = t("errors.name");
   if (!isCompletePhoneFor(v.phoneCountry, v.phone)) errors.phone = phoneErrorFor(v.phoneCountry);
   if (v.car.trim().length < 2) errors.car = t("errors.car");
+  if (!consent) errors.consent = t("consentCheck.error");
   return errors;
 }
 
@@ -128,6 +129,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
   const [date, setDate] = useState<ISODate | null>(null);
   const [time, setTime] = useState<string | null>(null);
   const [form, setForm] = useState<FormValues>(loadSaved);
+  const [consent, setConsent] = useState(false);
   const [trap, setTrap] = useState(""); // скрытое поле-ловушка от ботов, см. StepDetails
   const [errors, setErrors] = useState<FormErrors>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -203,10 +205,10 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
 
   const submit = async () => {
     if (!service || !date || !time || submitting) return;
-    const found = validate(form, t);
+    const found = validate(form, consent, t);
     setErrors(found);
     setServerError(null);
-    const firstBad = (["name", "phone", "car"] as const).find((k) => found[k]);
+    const firstBad = (["name", "phone", "car", "consent"] as const).find((k) => found[k]);
     if (firstBad) {
       const el = document.querySelector<HTMLElement>(`[name="${firstBad === "phone" ? "tel-national" : firstBad}"]`);
       el?.focus();
@@ -224,6 +226,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
         car_brand_model: form.car.trim(),
         car_plate: form.plate || null,
         comment: form.comment.trim() || null,
+        consent: true,
         ...(trap ? { user_note: trap } : {}),
       });
       saveClient(form);
@@ -250,6 +253,9 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
         }
         setErrors(mapped);
         setServerError(Object.keys(mapped).length ? null : localizeApiError(err));
+      } else if (err?.code === "consent_required") {
+        setConsent(false);
+        setErrors({ consent: t("consentCheck.error") });
       } else if (err?.code === "online_booking_unavailable") {
         reload(); // СТО отключило запись, пока клиент заполнял форму: покажем заглушку со звонком
       } else if (err?.status === 429) {
@@ -269,6 +275,7 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
     setTime(null);
     setNotice(null);
     setForm((f) => ({ ...f, comment: "" }));
+    setConsent(false); // согласие — на каждую запись
     go("service", true);
   };
 
@@ -390,6 +397,11 @@ export default function BookingPage({ notFoundFallback }: BookingPageProps = {})
                       id={FORM_ID}
                       values={form}
                       errors={errors}
+                      consent={consent}
+                      onConsent={(checked) => {
+                        setConsent(checked);
+                        if (checked) setErrors(({ consent: _c, ...rest }) => rest);
+                      }}
                       service={service}
                       currency={org.currency}
                       date={date}

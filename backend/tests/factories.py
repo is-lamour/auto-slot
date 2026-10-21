@@ -144,6 +144,7 @@ def booking_payload(world: World, day: dt.date, hhmm: str, *, service: Service |
         # у каждой заявки свой номер: иначе сработает защита от дублей по телефону
         "client_phone": f"+7 701 {next(_phone_seq):07d}",
         "car_brand_model": "Toyota Camry 70, 2021",
+        "consent": True,
         **over,
     }
 

@@ -38,8 +38,9 @@ test("поддержка во вкладке не затирает вход вл
 
   // ── владелец активирует приглашение; это его обычный вход (localStorage) ─────────────
   await page.goto(`/invite/accept?token=${tokenOf(reissued.invite_url)}`);
-  await page.getByLabel("Телефон").fill("7027778899");
+  await page.getByLabel("Телефон", { exact: true }).fill("7027778899");
   await page.getByLabel("Придумайте пароль").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /персональных данных|дербес деректер/ }).check();
   await page.getByRole("button", { name: "Зарегистрироваться" }).click();
   await expect(page).toHaveURL(/\/admin$/);
   expect(await ownerStatus()).toMatchObject({ state: "active", name: "Асхат Нуров" });
@@ -85,8 +86,9 @@ test("поддержка во вкладке не затирает вход вл
   const master = await masterCtx.newPage();
   await master.goto(`/invite/accept?token=${tokenOf(masterInvite.invite_url)}`);
   await master.getByLabel("Ваше имя").fill("Руслан Диагност");
-  await master.getByLabel("Телефон").fill("7025550011");
+  await master.getByLabel("Телефон", { exact: true }).fill("7025550011");
   await master.getByLabel("Придумайте пароль").fill(PASSWORD);
+  await master.getByRole("checkbox", { name: /персональных данных|дербес деректер/ }).check();
   await master.getByRole("button", { name: "Зарегистрироваться" }).click();
   await expect(master).toHaveURL(/\/admin$/);
   await expect(master.getByText("Болат")).toBeVisible();
@@ -127,6 +129,7 @@ test("поддержка во вкладке не затирает вход вл
   await expect(fresh.getByText("Восстановление доступа")).toBeVisible();
   await expect(fresh.getByLabel("Ваше имя")).toHaveCount(0);
   await fresh.getByLabel("Новый пароль").fill("brand-new-pass-9");
+  await fresh.getByRole("checkbox", { name: /персональных данных|дербес деректер/ }).check();
   await fresh.getByRole("button", { name: "Сохранить пароль и войти" }).click();
   await expect(fresh).toHaveURL(/\/admin$/);
   await freshCtx.close();

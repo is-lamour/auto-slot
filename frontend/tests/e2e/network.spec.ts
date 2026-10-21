@@ -33,8 +33,9 @@ test("сеть: инвайт владельцу, филиалы, команда,
   await page.goto(`/invite/accept?token=${tokenOf(invite.invite_url)}`);
   await expect(page.getByText(/Вас приглашают в «Denso Service» в роли «Владелец»/)).toBeVisible();
   await expect(page.getByLabel("Ваше имя")).toHaveValue("Нурлан Сериков");
-  await page.getByLabel("Телефон").fill("7023334455");
+  await page.getByLabel("Телефон", { exact: true }).fill("7023334455");
   await page.getByLabel("Придумайте пароль").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /персональных данных|дербес деректер/ }).check();
   await page.getByRole("button", { name: "Зарегистрироваться" }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
@@ -54,7 +55,7 @@ test("сеть: инвайт владельцу, филиалы, команда,
   // ── вход по телефону и паролю (после выхода) ──────────────────────────────────────────
   await page.getByRole("button", { name: "Выйти" }).click();
   await expect(page).toHaveURL(/\/admin\/login$/);
-  await page.getByLabel("Телефон").fill("7023334455");
+  await page.getByLabel("Телефон", { exact: true }).fill("7023334455");
   await page.getByLabel("Пароль").fill("wrong-password");
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText(/Неверный телефон или пароль/);
@@ -78,8 +79,9 @@ test("сеть: инвайт владельцу, филиалы, команда,
   await master.goto(`/invite/accept?token=${tokenOf(masterUrl)}`);
   await expect(master.getByText(/в роли «Мастер»/)).toBeVisible();
   await master.getByLabel("Ваше имя").fill("Руслан Мастер");
-  await master.getByLabel("Телефон").fill("7025556677");
+  await master.getByLabel("Телефон", { exact: true }).fill("7025556677");
   await master.getByLabel("Придумайте пароль").fill(PASSWORD);
+  await master.getByRole("checkbox", { name: /персональных данных|дербес деректер/ }).check();
   await master.getByRole("button", { name: "Зарегистрироваться" }).click();
   await expect(master).toHaveURL(/\/admin$/);
   await expect(master.getByText("Denso Юг")).toBeVisible();

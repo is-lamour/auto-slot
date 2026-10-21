@@ -17,6 +17,7 @@ import AdminLayout from "@/pages/admin/AdminLayout";
 import AuthPage from "@/pages/admin/AuthPage";
 import BookingsPage from "@/pages/admin/BookingsPage";
 import type { AdminMe } from "@/types";
+import { agree } from "./consent";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -249,6 +250,7 @@ describe("приглашение при живой сессии", () => {
     await user.type(await screen.findByLabelText("Ваше имя"), "Руслан");
     await user.type(screen.getByLabelText("Телефон"), "7025556677");
     await user.type(screen.getByLabelText("Придумайте пароль"), "password-123");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
   }
 
@@ -296,6 +298,7 @@ describe("приглашение при живой сессии", () => {
     expect(screen.queryByLabelText("Телефон")).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Новый пароль"), "new-password-77");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Сохранить пароль и войти" }));
 
     await waitFor(() => expect(getToken()).toBe("new-user-jwt"));
