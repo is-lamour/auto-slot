@@ -1,7 +1,8 @@
 import type { LegalDocId } from "./paths";
 
-/* Тексты юридических документов (только на русском). Те же тексты — в PDF у владельца: правка здесь
-   = правка PDF и даты редакции. Тарифы не публикуются: их высылают СТО до первой оплаты. */
+/* Тексты юридических документов на русском (основная редакция; перевод на казахский — documents.kk.ts).
+   Те же тексты — в PDF у владельца: правка здесь = правка PDF, перевода и даты редакции.
+   Тарифы не публикуются: их высылают СТО до первой оплаты. */
 
 /** Редакция согласия на обработку данных. Сервер пишет её в каждую запись (booking_service.CLIENT_CONSENT_VERSION) —
     меняются вместе, это проверяет тест backend/tests/test_booking_consent.py */
@@ -24,10 +25,12 @@ export interface LegalDoc {
   sections: LegalSection[];
 }
 
-const IP_NAME = "Болтабаев Ислам Жасыланович";
-const IP_IIN = "050214551377";
+// Реквизиты общие для русской и казахской версий (documents.kk.ts)
+export const IP_NAME = "Болтабаев Ислам Жасыланович";
+export const IP_IIN = "050214551377";
 const IP_ADDRESS = "Республика Казахстан, г. Алматы, Бостандыкский район, ул. Радостовца, д. 223, кв. 50";
-const EMAIL = "islambaltabaev12@gmail.com";
+export const EMAIL = "islambaltabaev12@gmail.com";
+export const BANK = "АО «Kaspi Bank», БИК CASPKZKA, ИИК KZ71722S000057280459, Кбе 19";
 const CONTACTS = `Телефон / WhatsApp: +7 707 650 1190 · Telegram: @is_bss · E-mail: ${EMAIL}`;
 
 const OFFER: LegalDoc = {
@@ -165,7 +168,7 @@ const OFFER: LegalDoc = {
             `ИП БОЛТАБАЕВ (${IP_NAME})`,
             `ИИН: ${IP_IIN}`,
             `Адрес: ${IP_ADDRESS}`,
-            "Банк: АО «Kaspi Bank», БИК CASPKZKA, ИИК KZ71722S000057280459, Кбе 19",
+            `Банк: ${BANK}`,
             CONTACTS,
             "Сайт: autoslot.kz",
           ],

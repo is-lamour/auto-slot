@@ -3,12 +3,17 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import App from "@/App";
 import i18n from "@/i18n";
-import { CONSENT_VERSION, LEGAL_DOCS } from "@/legal/documents";
+import { CONSENT_VERSION, LEGAL_DOCS, type LegalBlock } from "@/legal/documents";
+import { LEGAL_DOCS_KK } from "@/legal/documents.kk";
 import { LEGAL_PATHS } from "@/legal/paths";
 import Landing from "@/pages/Landing";
 import LegalPage from "@/pages/LegalPage";
 
-/* Юридические страницы (/offer, /privacy, /consent): ссылки в подвале лендинга, содержимое, язык. */
+/* Юридические страницы (/offer, /privacy, /consent): ссылки в подвале лендинга, содержимое, русская редакция
+   и казахский перевод. */
+
+/** «Скелет» блока: тип и число пунктов — у перевода должен совпадать с русским текстом */
+const shape = (b: LegalBlock) => (typeof b === "string" ? "p" : "list" in b ? `list:${b.list.length}` : `box:${b.box.length}`);
 
 const renderAt = (path: string) =>
   render(
@@ -40,7 +45,7 @@ describe("документы на сайте", () => {
     expect(within(others).getAllByRole("link")).toHaveLength(3); // два других документа + «На главную»
     expect(within(others).queryByRole("link", { name: new RegExp(`^${doc.title}`) })).not.toBeInTheDocument();
     expect(document.title).toBe(`${doc.title} — AutoSlot`);
-    expect(screen.queryByText("Документ опубликован на русском языке.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/При расхождении текстов/)).not.toBeInTheDocument(); // пометка только у перевода
   });
 
   it("оферта: реквизиты ИП и правила возврата; тарифы на сайте не публикуются", () => {
@@ -61,12 +66,30 @@ describe("документы на сайте", () => {
     expect(CONSENT_VERSION).toBe(`${y}-${m}-${d}`); // редакция в записи = дата в шапке документа
   });
 
-  it("при казахском интерфейсе — пометка, что документ на русском; текст документа не переводится", async () => {
+  it("при казахском интерфейсе — казахский перевод с пометкой, что основная редакция русская", async () => {
     await i18n.changeLanguage("kk");
     renderAt("/privacy");
-    expect(screen.getByText("Құжат орыс тілінде жарияланған.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(LEGAL_DOCS.privacy.title);
-    expect(screen.getByRole("article")).toHaveAttribute("lang", "ru");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(LEGAL_DOCS_KK.privacy.title);
+    expect(screen.getByText(/орыс тіліндегі нұсқа басым болады/)).toBeInTheDocument();
+    expect(screen.getByText("21.10.2026 редакциясы")).toBeInTheDocument();
+    expect(screen.getByRole("article")).toHaveAttribute("lang", "kk");
+    expect(document.title).toBe(`${LEGAL_DOCS_KK.privacy.title} — AutoSlot`);
+    const others = screen.getByRole("navigation", { name: "Басқа құжаттар" });
+    expect(within(others).getByRole("link", { name: "Жария оферта" })).toHaveAttribute("href", "/offer");
+  });
+
+  it.each(Object.keys(LEGAL_PATHS))("%s: казахский перевод повторяет структуру русского текста и реквизиты", (id) => {
+    const ru = LEGAL_DOCS[id as keyof typeof LEGAL_DOCS];
+    const kk = LEGAL_DOCS_KK[id as keyof typeof LEGAL_DOCS_KK];
+    expect(kk.id).toBe(ru.id);
+    expect(kk.edition).toBe(ru.edition);
+    expect(kk.title).not.toBe(ru.title);
+    expect(kk.intro.map(shape)).toEqual(ru.intro.map(shape));
+    expect(kk.sections.map((s) => s.heading.split(".")[0])).toEqual(ru.sections.map((s) => s.heading.split(".")[0])); // номера разделов
+    expect(kk.sections.map((s) => s.blocks.map(shape))).toEqual(ru.sections.map((s) => s.blocks.map(shape)));
+    // Цифры (ИИН, счёт, телефон, сроки, проценты) в переводе те же, что в оригинале
+    const digits = (d: typeof ru) => JSON.stringify(d).match(/\d+/g)!.sort();
+    expect(digits(kk)).toEqual(digits(ru));
   });
 
   it("маршруты /offer, /privacy, /consent открываются в приложении", async () => {

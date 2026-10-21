@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { LandingHeader } from "@/components/landing/LandingHeader";
 import { LEGAL_DOCS, type LegalBlock } from "@/legal/documents";
+import { LEGAL_DOCS_KK } from "@/legal/documents.kk";
 import { LEGAL_PATHS, type LegalDocId } from "@/legal/paths";
 import { useLanguage } from "@/lib/useLanguage";
 import NotFound from "./NotFound";
@@ -31,13 +32,14 @@ function Block({ block }: { block: LegalBlock }) {
 }
 
 /** Оферта, политика конфиденциальности, согласие на обработку данных (/offer, /privacy, /consent).
-    Какой документ показать — по адресу; тексты только на русском, при казахском интерфейсе — пометка об этом. */
+    Какой документ показать — по адресу, на каком языке — по языку интерфейса. Основная редакция русская:
+    у казахского перевода пометка, что при расхождении действует русский текст. */
 export default function LegalPage() {
   const { t } = useTranslation("landing");
   const { language } = useLanguage();
   const { pathname } = useLocation();
   const id = DOC_IDS.find((d) => LEGAL_PATHS[d] === pathname);
-  const doc = id ? LEGAL_DOCS[id] : null;
+  const doc = id ? (language === "kk" ? LEGAL_DOCS_KK : LEGAL_DOCS)[id] : null;
 
   useEffect(() => {
     // Переход по ссылке из подвала лендинга не должен открывать документ с середины
@@ -52,15 +54,11 @@ export default function LegalPage() {
     <div className="client-ui min-h-dvh overflow-x-clip">
       <LandingHeader showNav={false} />
       <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 md:py-12">
-        <article lang="ru" className="space-y-6 text-[15px] leading-relaxed break-words">
+        <article lang={language} className="space-y-6 text-[15px] leading-relaxed break-words">
           <header className="space-y-2">
             <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{doc.title}</h1>
             <p className="text-sm text-muted-foreground">{t("legal.edition", { date: doc.edition })}</p>
-            {language !== "ru" && (
-              <p lang={language} className="text-sm text-muted-foreground">
-                {t("legal.ruOnly")}
-              </p>
-            )}
+            {language !== "ru" && <p className="text-sm text-muted-foreground">{t("legal.translationNote")}</p>}
           </header>
           {doc.intro.length > 0 && (
             <div className="space-y-3">
