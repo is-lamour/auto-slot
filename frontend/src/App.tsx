@@ -6,6 +6,7 @@ import { LanguageProvider } from "@/components/ui/LanguageProvider";
 import { RouteLoadingSpinner } from "@/components/ui/RouteLoadingSpinner";
 import { ToastProvider } from "@/components/ui/Toast";
 import { loadNamespace, type LazyNamespace } from "@/i18n";
+import { LEGAL_PATHS } from "@/legal/paths";
 import NotFound from "@/pages/NotFound";
 import BookingEntry from "@/pages/client/BookingEntry";
 import TicketPage from "@/pages/client/TicketPage";
@@ -17,6 +18,7 @@ const page = (load: () => Promise<{ default: ComponentType }>, ns: LazyNamespace
   lazy(() => Promise.all([load(), loadNamespace(ns)]).then(([module]) => module));
 
 const Landing = page(() => import("@/pages/Landing"), "landing");
+const LegalPage = page(() => import("@/pages/LegalPage"), "landing");
 const AdminRoutes = page(() => import("@/pages/admin/AdminRoutes"), "admin");
 const InviteAcceptPage = page(() => import("@/pages/InviteAcceptPage"), "admin");
 const ResetPasswordPage = page(() => import("@/pages/ResetPasswordPage"), "admin");
@@ -33,6 +35,9 @@ export default function App() {
         <Suspense fallback={<RouteLoadingSpinner />}>
         <Routes>
           <Route path="/" element={<Landing />} />
+          {Object.values(LEGAL_PATHS).map((path) => (
+            <Route key={path} path={path} element={<LegalPage />} />
+          ))}
           <Route path="/b/:slug" element={<BookingEntry />} />
           <Route path="/b/:slug/t/:token" element={<TicketPage />} />
           <Route path="/invite/accept" element={<InviteAcceptPage />} />

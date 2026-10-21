@@ -11,6 +11,7 @@ import Landing from "@/pages/Landing";
 import BookingPage from "@/pages/client/BookingPage";
 import type { AdminBooking, BookingCreated, OrganizationPublic } from "@/types";
 import { rangeBody } from "./slotsRange";
+import { agree } from "./consent";
 
 /* Закрытый виджет без Telegram, ошибки загрузки слотов, суточный лимит, ErrorBoundary, цена из снимка записи. */
 
@@ -81,6 +82,7 @@ async function submitBooking(user: ReturnType<typeof userEvent.setup>) {
   await user.type(await screen.findByLabelText("Как к вам обращаться"), "Болат");
   await user.type(screen.getByLabelText("Телефон"), "7011234567");
   await user.type(screen.getByLabelText("Автомобиль"), "Toyota Camry");
+  await agree(user);
   await user.click(screen.getByRole("button", { name: "Записаться" }));
 }
 
@@ -224,6 +226,7 @@ describe("поле-ловушка от ботов", () => {
     await user.type(screen.getByLabelText("Телефон"), "7011234567");
     await user.type(screen.getByLabelText("Автомобиль"), "Toyota Camry");
     fireEvent.change(document.querySelector('input[name="user_note"]')!, { target: { value: "http://spam.example" } });
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось отправить запись. Позвоните в СТО");
@@ -322,14 +325,14 @@ describe("цена и валюта из снимка записи", () => {
 });
 
 describe("главная страница", () => {
-  it("ссылки ведут только на разрешённые адреса: главная, демо-СТО, вход, WhatsApp и Telegram", () => {
+  it("ссылки ведут только на разрешённые адреса: главная, демо-СТО, вход, документы, WhatsApp и Telegram", () => {
     render(
       <MemoryRouter>
         <Landing />
       </MemoryRouter>,
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Онлайн-запись для автосервисов");
-    const allowed = /^(\/$|\/b\/test-sto|\/admin\/login|https:\/\/wa\.me\/77076501190\?text=|https:\/\/t\.me\/is_bss$|#)/;
+    const allowed = /^(\/$|\/b\/test-sto|\/admin\/login|\/(offer|privacy|consent)$|https:\/\/wa\.me\/77076501190\?text=|https:\/\/t\.me\/is_bss$|#)/;
     for (const a of screen.getAllByRole("link")) {
       expect(a.getAttribute("href")).toMatch(allowed);
     }

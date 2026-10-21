@@ -92,6 +92,7 @@ for (const lang of ["kk", "ru"] as const) {
     await page.getByLabel(t.fields.plate.label).fill("123ABC02");
     await checkScreen(page, `${lang} шаг 3 (контакты)`);
     await expectPrimaryAction(page, t.submit);
+    await page.getByRole("checkbox", { name: /персональных данных|дербес деректер/ }).check();
     await page.getByRole("button", { name: t.submit, exact: true }).click();
 
     // Экран «Вы записаны» / «Заявка отправлена» (Success.tsx)
@@ -113,6 +114,15 @@ for (const lang of ["kk", "ru"] as const) {
     await page.goto(lang === "kk" ? "/?lang=kk" : "/?lang=ru");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await checkScreen(page, `${lang} лендинг`);
+  });
+
+  test(`${lang}: документы (оферта, политика, согласие) без горизонтальной прокрутки`, async ({ page }) => {
+    // Длинные строки: ИИК, e-mail, адрес — не должны раздвигать страницу
+    for (const path of ["/offer", "/privacy", "/consent"]) {
+      await page.goto(`${path}?lang=${lang}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await checkScreen(page, `${lang} ${path}`);
+    }
   });
 }
 

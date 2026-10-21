@@ -60,6 +60,8 @@ export interface BookingCreate {
   car_brand_model: string;
   car_plate?: string | null;
   comment?: string | null;
+  /** Галочка согласия на обработку персональных данных: без true backend отвечает 422 consent_required */
+  consent: boolean;
   /** Скрытое поле-ловушка от ботов: человек его не заполняет, непустое значение backend отклоняет */
   user_note?: string;
 }

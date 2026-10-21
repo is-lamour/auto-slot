@@ -109,6 +109,10 @@ class Booking(Base):
     # SHA-256 секретного токена из ссылки на талон (/b/{slug}/t/{token}); сам токен не хранится.
     # NULL у записей, созданных мастером, и у старых записей
     manage_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # Когда клиент отметил согласие на обработку персональных данных и какую редакцию текста (/consent)
+    # он видел. NULL у записей мастера (согласие берёт сотрудник устно) и у записей до появления галочки
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consent_version: Mapped[str | None] = mapped_column(String(20))
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

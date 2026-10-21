@@ -7,6 +7,7 @@ import { addDays, todayInTz } from "@/lib/dates";
 import BookingPage from "@/pages/client/BookingPage";
 import type { BookingCreated, OrganizationPublic } from "@/types";
 import { rangeBody } from "./slotsRange";
+import { agree } from "./consent";
 
 const TZ = "Asia/Almaty";
 const TOMORROW = addDays(todayInTz(TZ), 1);
@@ -100,6 +101,7 @@ describe("телефон: выбор страны", () => {
     await u.selectOptions(screen.getByLabelText("Код страны"), "kg");
     await u.type(screen.getByLabelText("Телефон"), "555123456");
     expect(screen.getByLabelText("Телефон")).toHaveValue("555 123 456");
+    await agree(u);
     await u.click(screen.getByRole("button", { name: "Записаться" }));
     await screen.findByRole("heading", { name: "Заявка отправлена" });
     expect(posted(calls).client_phone).toBe("+996555123456");
@@ -112,6 +114,7 @@ describe("телефон: выбор страны", () => {
     await u.selectOptions(screen.getByLabelText("Код страны"), "uz");
     await u.type(screen.getByLabelText("Телефон"), "901234567");
     expect(screen.getByLabelText("Телефон")).toHaveValue("90 123 45 67");
+    await agree(u);
     await u.click(screen.getByRole("button", { name: "Записаться" }));
     await screen.findByRole("heading", { name: "Заявка отправлена" });
     expect(posted(calls).client_phone).toBe("+998901234567");
@@ -123,6 +126,7 @@ describe("телефон: выбор страны", () => {
     await toDetails(u);
     await u.selectOptions(screen.getByLabelText("Код страны"), "other");
     await u.type(screen.getByLabelText("Телефон"), "12025550100");
+    await agree(u);
     await u.click(screen.getByRole("button", { name: "Записаться" }));
     await screen.findByRole("heading", { name: "Заявка отправлена" });
     expect(posted(calls).client_phone).toBe("+12025550100");
@@ -144,6 +148,7 @@ describe("телефон: выбор страны", () => {
     await toDetails(u);
     await u.selectOptions(screen.getByLabelText("Код страны"), "kg");
     await u.type(screen.getByLabelText("Телефон"), "5551234");
+    await agree(u);
     await u.click(screen.getByRole("button", { name: "Записаться" }));
     expect(screen.getByText("Введите 9 цифр номера, например 555 123 456")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
@@ -179,6 +184,7 @@ describe("госномер: иностранный / нестандартный"
 
     await u.type(screen.getByLabelText("Госномер"), "ab 1234-cd");
     expect(screen.getByLabelText("Госномер")).toHaveValue("AB 1234-CD");
+    await agree(u);
     await u.click(screen.getByRole("button", { name: "Записаться" }));
     await screen.findByRole("heading", { name: "Заявка отправлена" });
 
@@ -203,6 +209,7 @@ describe("госномер: иностранный / нестандартный"
     mockApi("123ABC02");
     await toDetails(u);
     await u.type(screen.getByLabelText("Телефон"), "7011234567");
+    await agree(u);
     await u.click(screen.getByRole("button", { name: "Записаться" }));
     await screen.findByRole("heading", { name: "Заявка отправлена" });
     expect(screen.getByText("KZ")).toBeInTheDocument();

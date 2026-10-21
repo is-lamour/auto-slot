@@ -106,6 +106,13 @@ class InvalidRequest(DomainError):
     code = "invalid_request"
 
 
+class ConsentRequired(DomainError):
+    """Клиент не отметил согласие на обработку персональных данных — без него запись не принимается."""
+
+    status_code = 422
+    code = "consent_required"
+
+
 class ExportTooLarge(DomainError):
     """В выгрузке Excel больше записей, чем допускает export_service.EXPORT_MAX_ROWS: нужно сузить период."""
 

@@ -8,6 +8,7 @@ import AdminLayout from "@/pages/admin/AdminLayout";
 import BookingsPage from "@/pages/admin/BookingsPage";
 import LoginPage from "@/pages/admin/LoginPage";
 import type { AdminMe } from "@/types";
+import { agree } from "./consent";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -176,6 +177,26 @@ describe("страница приглашения", () => {
     expect(screen.getByLabelText("Придумайте пароль")).toHaveAttribute("type", "password");
   });
 
+  it("без согласия на обработку данных регистрация не отправляется; ссылка на политику — в новой вкладке", async () => {
+    const calls = mockApi(previewRoute());
+    const user = userEvent.setup();
+    renderApp("/invite/accept?token=tok-1234567890");
+
+    await user.type(await screen.findByLabelText("Ваше имя"), "Нурлан");
+    await user.type(screen.getByLabelText("Телефон"), "7023334455");
+    await user.type(screen.getByLabelText("Придумайте пароль"), "password-123");
+    const policy = screen.getByRole("link", { name: "Политику конфиденциальности" });
+    expect(policy).toHaveAttribute("href", "/privacy");
+    expect(policy).toHaveAttribute("target", "_blank");
+
+    await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
+    expect(screen.getByText("Отметьте согласие, чтобы продолжить")).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/invites/accept")).toBe(false);
+
+    await agree(user);
+    expect(screen.queryByText("Отметьте согласие, чтобы продолжить")).not.toBeInTheDocument();
+  });
+
   it("регистрация: отправляет имя, телефон, пароль, сохраняет JWT и ведёт в кабинет", async () => {
     const calls = mockApi(
       previewRoute(),
@@ -188,6 +209,7 @@ describe("страница приглашения", () => {
     await user.type(await screen.findByLabelText("Ваше имя"), "  Нурлан Сериков ");
     await user.type(screen.getByLabelText("Телефон"), "7023334455");
     await user.type(screen.getByLabelText("Придумайте пароль"), "password-123");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
 
     await waitFor(() => expect(getToken()).toBe("jwt-invite"));
@@ -215,6 +237,7 @@ describe("страница приглашения", () => {
     expect(phone).toHaveValue("+7 702 333 44 55");
 
     await user.type(screen.getByLabelText("Придумайте пароль"), "password-123");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
 
     await waitFor(() => expect(calls.some((c) => c.path === "/invites/accept")).toBe(true));
@@ -231,6 +254,7 @@ describe("страница приглашения", () => {
     renderApp("/invite/accept?token=tok-1234567890");
 
     await user.type(await screen.findByLabelText("Придумайте пароль"), "short");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
 
     expect(await screen.findByText("Введите имя — минимум 2 символа")).toBeInTheDocument();
@@ -253,6 +277,7 @@ describe("страница приглашения", () => {
     await user.type(await screen.findByLabelText("Ваше имя"), "Нурлан");
     await user.type(screen.getByLabelText("Телефон"), "7023334455");
     await user.type(screen.getByLabelText("Придумайте пароль"), "password-123");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
 
     expect(await screen.findByText(/номер уже зарегистрирован/)).toBeInTheDocument();
@@ -279,6 +304,7 @@ describe("страница приглашения", () => {
     await user.type(await screen.findByLabelText("Ваше имя"), "Нурлан");
     await user.type(screen.getByLabelText("Телефон"), "7023334455");
     await user.type(screen.getByLabelText("Придумайте пароль"), "password-123");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Зарегистрироваться" }));
 
     expect(await screen.findByText("Приглашение недействительно")).toBeInTheDocument();

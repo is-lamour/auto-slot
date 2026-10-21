@@ -7,6 +7,7 @@ import { addDays, todayInTz } from "@/lib/dates";
 import BookingPage from "@/pages/client/BookingPage";
 import type { BookingCreated, OrganizationPublic } from "@/types";
 import { rangeBody } from "./slotsRange";
+import { agree } from "./consent";
 
 const TZ = "Asia/Almaty";
 const TOMORROW = addDays(todayInTz(TZ), 1);
@@ -131,6 +132,7 @@ describe("страница записи", () => {
     await user.click(screen.getByLabelText("Госномер")); // фокус на табличке
     await user.keyboard("123abc02");
     expect(screen.getByLabelText("Госномер")).toHaveValue("123 ABC 02");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
 
     expect(await screen.findByRole("heading", { name: "Заявка отправлена" })).toBeInTheDocument();
@@ -158,6 +160,7 @@ describe("страница записи", () => {
     await toDetails(user);
 
     await user.click(screen.getByRole("button", { name: "Записаться" }));
+    expect(screen.getByText("Отметьте согласие, чтобы записаться")).toBeInTheDocument();
     expect(screen.getByText(/Введите имя/)).toBeInTheDocument();
     expect(screen.getByText(/Введите 10 цифр/)).toBeInTheDocument();
     expect(screen.getByText(/Укажите марку/)).toBeInTheDocument();
@@ -174,6 +177,7 @@ describe("страница записи", () => {
     renderPage();
     await toDetails(user);
     await fillValid(user);
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Это время только что заняли");
@@ -192,6 +196,7 @@ describe("страница записи", () => {
     renderPage();
     await toDetails(user);
     await fillValid(user);
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
     expect(await screen.findByText("Некорректный номер телефона")).toBeInTheDocument();
   });
@@ -202,6 +207,7 @@ describe("страница записи", () => {
     renderPage();
     await toDetails(user);
     await fillValid(user);
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Подождите минуту");
   });
@@ -286,6 +292,7 @@ describe("страница записи", () => {
     renderPage();
     await toDetails(user);
     await fillValid(user);
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
     await screen.findByRole("heading", { name: "Заявка отправлена" });
     await user.click(screen.getByRole("button", { name: "Записаться ещё" }));
@@ -293,5 +300,59 @@ describe("страница записи", () => {
     expect(within(list).getAllByRole("button")).toHaveLength(2);
     expect(screen.getByRole("heading", { name: "Выберите услугу" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Далее" })).not.toBeInTheDocument());
+  });
+});
+
+describe("согласие на обработку персональных данных", () => {
+  it("без галочки запись не уходит; ссылки на согласие и политику открываются в новой вкладке", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi();
+    renderPage();
+    await toDetails(user);
+    await fillValid(user);
+
+    const box = screen.getByRole("checkbox", { name: /обработку персональных данных/ });
+    expect(box).not.toBeChecked(); // не отмечена заранее
+    const consentLink = screen.getByRole("link", { name: "обработку персональных данных" });
+    expect(consentLink).toHaveAttribute("href", "/consent");
+    expect(consentLink).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Политику конфиденциальности" })).toHaveAttribute("href", "/privacy");
+
+    await user.click(screen.getByRole("button", { name: "Записаться" }));
+    expect(screen.getByText("Отметьте согласие, чтобы записаться")).toBeInTheDocument();
+    expect(box).toHaveFocus();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+
+    await user.click(box);
+    expect(screen.queryByText("Отметьте согласие, чтобы записаться")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Записаться" }));
+    expect(await screen.findByRole("heading", { name: "Заявка отправлена" })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ consent: true });
+  });
+
+  it("галочка не запоминается: следующая запись — снова с отметкой", async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+    await toDetails(user);
+    await fillValid(user);
+    await agree(user);
+    await user.click(screen.getByRole("button", { name: "Записаться" }));
+    await user.click(await screen.findByRole("button", { name: "Записаться ещё" }));
+    await toDetails(user);
+    expect(screen.getByRole("checkbox", { name: /обработку персональных данных/ })).not.toBeChecked();
+    expect(JSON.parse(localStorage.getItem("autoslot:client")!)).not.toHaveProperty("consent");
+  });
+
+  it("сервер отклонил запись без согласия (consent_required) — галочка снимается, рядом пояснение", async () => {
+    const user = userEvent.setup();
+    mockApi({ book: () => ({ status: 422, body: { code: "consent_required", detail: "Подтвердите согласие на обработку персональных данных" } }) });
+    renderPage();
+    await toDetails(user);
+    await fillValid(user);
+    await agree(user);
+    await user.click(screen.getByRole("button", { name: "Записаться" }));
+    expect(await screen.findByText("Отметьте согласие, чтобы записаться")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /обработку персональных данных/ })).not.toBeChecked();
   });
 });

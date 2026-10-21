@@ -8,8 +8,9 @@ import { LinkButton } from "./LinkButton";
 import { LOGIN_PATH, NAV_ITEMS, WHATSAPP_CONNECT_URL } from "./config";
 import { scrollToSection } from "./scroll";
 
-/** Липкая шапка. До md — только логотип, WhatsApp и «Вход для СТО» (без бургера); якоря появляются с md. */
-export function LandingHeader() {
+/** Липкая шапка. До md — только логотип, WhatsApp и «Вход для СТО» (без бургера); якоря появляются с md.
+    showNav=false — на страницах документов: якорей лендинга там нет. */
+export function LandingHeader({ showNav = true }: { showNav?: boolean }) {
   const { t } = useTranslation("landing");
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
@@ -22,21 +23,23 @@ export function LandingHeader() {
           <span className="hidden min-[400px]:inline">AutoSlot</span>
         </Link>
 
-        <nav aria-label={t("nav.label")} className="ml-6 hidden items-center gap-1 md:flex">
-          {NAV_ITEMS.map((item) => (
-            <a
-              key={item.id}
-              href={`#${item.id}`}
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection(item.id);
-              }}
-              className="rounded-md px-3 py-2 text-[15px] font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              {t(`nav.${item.id}`)}
-            </a>
-          ))}
-        </nav>
+        {showNav && (
+          <nav aria-label={t("nav.label")} className="ml-6 hidden items-center gap-1 md:flex">
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection(item.id);
+                }}
+                className="rounded-md px-3 py-2 text-[15px] font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                {t(`nav.${item.id}`)}
+              </a>
+            ))}
+          </nav>
+        )}
 
         <div className="ml-auto flex items-center gap-2">
           <a

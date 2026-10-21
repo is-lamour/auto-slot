@@ -9,6 +9,7 @@ import BookingPage from "@/pages/client/BookingPage";
 import TicketPage from "@/pages/client/TicketPage";
 import type { BookingCreated, BookingPublic, OrganizationPublic } from "@/types";
 import { rangeBody } from "./slotsRange";
+import { agree } from "./consent";
 
 const TZ = "Asia/Almaty";
 const TOMORROW = addDays(todayInTz(TZ), 1);
@@ -201,6 +202,7 @@ describe("главная: плашка с записью", () => {
     await user.type(await screen.findByLabelText("Как к вам обращаться"), "Болат");
     await user.type(screen.getByLabelText("Телефон"), "8 701 123 45 67");
     await user.type(screen.getByLabelText("Автомобиль"), "Toyota Camry 70, 2021");
+    await agree(user);
     await user.click(screen.getByRole("button", { name: "Записаться" }));
 
     expect(await screen.findByRole("button", { name: /Скопировать ссылку/ })).toBeInTheDocument();
@@ -276,6 +278,7 @@ describe("талон: автообновление статуса, маршру�
       await user.type(await screen.findByLabelText("Как к вам обращаться"), "Болат");
       await user.type(screen.getByLabelText("Телефон"), "8 701 123 45 67");
       await user.type(screen.getByLabelText("Автомобиль"), "Toyota Camry 70, 2021");
+      await agree(user);
       await user.click(screen.getByRole("button", { name: "Записаться" }));
       await screen.findByRole("heading", { name: "Заявка отправлена" });
       expect(ticketCalls(calls)).toBe(0);
